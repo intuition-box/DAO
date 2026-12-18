@@ -48,7 +48,7 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
     {
       name: "theme-color",
       media: "(prefers-color-scheme: dark)",
-      content: "#28292e",
+      content: "#09090b",
     },
     { property: "og:type", content: "website" },
     { property: "og:url", content: SITE_URL },

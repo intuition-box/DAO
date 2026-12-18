@@ -39,7 +39,8 @@
   --primary: var(--mint-500);
 
   /* The brand mint itself, for highlights. Never behind white text (1.35 to
-   * 1); dark text reads on it at 14.4 to 1. No Wave UI component uses it. */
+   * 1); dark text reads on it at 14.4 to 1. No Wave UI component uses it. It
+   * is the site's `primary` (#8DF1C9). */
   --accent: var(--mint-200);
 
   --font-sans: "Google Sans Flex", ui-sans-serif, system-ui, sans-serif;
@@ -62,21 +63,50 @@
 }
 
 /*
- * Graphite, by the system's choice and pinned. The mint's 500 reads at only
- * 2.4 to 3.2 to 1 against Graphite's surfaces, under the 3 to 1 a focus ring
- * needs, so the ring takes the 400, at least 3.9 to 1. Success words take the
- * 300, at least 6 to 1.
+ * Graphite, by the system's choice and pinned, takes the site's near-black
+ * palette: the page #09090B, cards #121212, popovers #1E1E1E, text #EBEBEB,
+ * muted text #B3B3B3, lines #FFFFFF0D and card edges #6666661A. The brand mint
+ * reads at 14.7 to 1 on the page, so it is the focus ring and accent. Success
+ * words take the 300, at least 6 to 1.
+ *
+ * The two blocks repeat the values because a media query cannot be folded
+ * into a class selector. The media query keeps Wave UI's `:where()` so the
+ * app's own `:root` still wins on a dark system.
  */
 @media (prefers-color-scheme: dark) {
   :where(:root:not(.paper):not(.graphite):not(.ink)) {
-    --focus: var(--mint-400);
+    --foundation: #09090b;
+    --surface: #121212;
+    --elevated: #1e1e1e;
+    --contrast: #ebebeb;
+    --muted: #b3b3b3;
+    --subtle: #8c8c8c;
+    --secondary: #212121;
+    --line: #ffffff0d;
+    --edge: #6666661a;
+    --contour: #ffffff26;
+    --highlighted: #ffffff26;
+    --neutral: #ffffff1a;
+    --focus: var(--mint-200);
     --success: var(--mint-500);
     --success-text: var(--mint-300);
   }
 }
 
 .graphite {
-  --focus: var(--mint-400);
+  --foundation: #09090b;
+  --surface: #121212;
+  --elevated: #1e1e1e;
+  --contrast: #ebebeb;
+  --muted: #b3b3b3;
+  --subtle: #8c8c8c;
+  --secondary: #212121;
+  --line: #ffffff0d;
+  --edge: #6666661a;
+  --contour: #ffffff26;
+  --highlighted: #ffffff26;
+  --neutral: #ffffff1a;
+  --focus: var(--mint-200);
   --success: var(--mint-500);
   --success-text: var(--mint-300);
 }
