@@ -29,7 +29,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 const short = shortAddress;
 
 /**
- * Intuition.box members: who is approved (an approver backs the claim with a
+ * intuition.box members: who is approved (an approver backs the claim with a
  * FOR stake), and the open vote where anyone signals who should be a member.
  */
 export default function Members({ loaderData }: Route.ComponentProps) {
@@ -51,7 +51,7 @@ export default function Members({ loaderData }: Route.ComponentProps) {
   return (
     <div className="w-full py-6">
       <h1 className="text-3xl font-semibold tracking-tight text-contrast">
-        Intuition.box members
+        intuition.box members
       </h1>
       <p className="mt-2 max-w-prose text-base leading-relaxed text-muted">
         Members pick the quest winners: each member’s vote counts once, whatever
@@ -62,7 +62,7 @@ export default function Members({ loaderData }: Route.ComponentProps) {
         <p className="font-medium text-warning">Interim rule</p>
         <p className="mt-1 max-w-2xl">
           Until we agree on clear membership rules, a small group of long-term
-          contributors chooses the Intuition.box members. A member is approved
+          contributors chooses the intuition.box members. A member is approved
           when one of them stakes FOR on the claim{" "}
           <Triple
             subject="account"

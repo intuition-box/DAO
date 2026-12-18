@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 /**
- * Seeds Intuition TESTNET with Intuition.box Quest data, signed by local OWS wallets.
+ * Seeds Intuition TESTNET with intuition.box Quest data, signed by local OWS wallets.
  *
  *   cd packages/core && bun --env-file=../../apps/web/.env scripts/seed-testnet.ts [--dry-run]
  *
@@ -390,7 +390,7 @@ const quests: Array<Thing & { by: number }> = [
     by: 1,
     name: "Give actionable feedback",
     description:
-      "Test the Intuition.box website, the Missions journey or an ecosystem app with someone new to it. Document one obstacle with evidence, and recommend one specific improvement.",
+      "Test the intuition.box website, the Missions journey or an ecosystem app with someone new to it. Document one obstacle with evidence, and recommend one specific improvement.",
     url: `${BRIEFS}#quest-1-give-actionable-feedback`,
   },
   {
@@ -404,12 +404,12 @@ const quests: Array<Thing & { by: number }> = [
     by: 7,
     name: "Missions explainer video",
     description:
-      "Create a 60 to 90 second video explaining Intuition.box Missions and showing newcomers how to get started.",
+      "Create a 60 to 90 second video explaining intuition.box Missions and showing newcomers how to get started.",
     url: `${BRIEFS}/issues?q=missions+explainer+video`,
   },
   {
     by: 8,
-    name: "Intuition.box article",
+    name: "intuition.box article",
     description:
       "Write a practical guide about choosing a Mission, proposing one, or understanding Missions versus grants.",
     url: `${BRIEFS}/issues?q=article`,
@@ -418,14 +418,14 @@ const quests: Array<Thing & { by: number }> = [
     by: 9,
     name: "Ecosystem project discovery",
     description:
-      "Research one project for the Intuition.box ecosystem directory: its purpose, verified links, current status and contribution opportunities.",
+      "Research one project for the intuition.box ecosystem directory: its purpose, verified links, current status and contribution opportunities.",
     url: `${BRIEFS}/issues?q=ecosystem+directory`,
   },
   {
     by: 10,
     name: "Builder starter kit",
     description:
-      "Curate five resources for one type of Intuition.box contributor, and explain when and how to use each.",
+      "Curate five resources for one type of intuition.box contributor, and explain when and how to use each.",
     url: `${BRIEFS}/issues?q=starter+kit`,
   },
 ];
@@ -498,7 +498,7 @@ if (!process.env.INTUITION_PIN_API_KEY)
 console.log("\n1. Team: quests 1 and 2, scheduled");
 const [bestOf, collection] = await atoms(w(1), [
   { name: "best of" },
-  { name: "Intuition.box Quest", url: "https://quest.dao.intuition.box" },
+  { name: "intuition.box Quest", url: "https://quest.dao.intuition.box" },
 ]);
 const teamQuestIds = await atoms(
   w(1),

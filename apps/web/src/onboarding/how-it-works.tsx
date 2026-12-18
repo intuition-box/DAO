@@ -325,7 +325,7 @@ function TodayVsQuest() {
               <span className="sr-only">Question</span>
             </th>
             <th className="pr-3 pb-2 font-medium">Most DAOs today</th>
-            <th className="pb-2 font-medium text-primary">Intuition.box</th>
+            <th className="pb-2 font-medium text-primary">intuition.box</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -395,7 +395,7 @@ function WithOrWithoutYou() {
 }
 
 const CHAPTERS = [
-  "Intuition.box DAO",
+  "intuition.box DAO",
   "Voting today",
   "Liquid voting",
   "The quest",
@@ -416,11 +416,11 @@ type Screen = {
 
 const SCREENS: readonly Screen[] = [
   {
-    chapter: "Intuition.box DAO",
-    title: "Intuition.box members vote on everything",
+    chapter: "intuition.box DAO",
+    title: "intuition.box members vote on everything",
     body: (
       <>
-        Intuition.box is run by its members: what it stands for, who is one of
+        intuition.box is run by its members: what it stands for, who is one of
         us, where the money goes, which work gets rewarded, and the rules
         themselves. Every decision is a claim on Intuition that members stake
         TRUST for or against, so anyone can read who decided what. We start with
@@ -491,7 +491,7 @@ const SCREENS: readonly Screen[] = [
   },
   {
     chapter: "Liquid voting",
-    title: "Most DAOs stop halfway. Intuition.box goes further",
+    title: "Most DAOs stop halfway. intuition.box goes further",
     body: (
       <>
         Here you split your voice between several delegates, in shares you set,

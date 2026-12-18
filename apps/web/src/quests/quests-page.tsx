@@ -28,7 +28,7 @@ const isFilter = (value: unknown): value is Filter =>
 const HOW = [
   {
     title: "One quest a week",
-    body: "A new quest goes live every week, with $250 for three winners. Anyone in the Intuition.box community can take it on.",
+    body: "A new quest goes live every week, with $250 for three winners. Anyone in the intuition.box community can take it on.",
   },
   {
     title: "Submit and vote",

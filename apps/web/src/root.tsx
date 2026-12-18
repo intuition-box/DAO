@@ -52,7 +52,7 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
     },
     { property: "og:type", content: "website" },
     { property: "og:url", content: SITE_URL },
-    { property: "og:site_name", content: "Intuition.box" },
+    { property: "og:site_name", content: "intuition.box" },
     { property: "og:title", content: TITLE },
     { property: "og:description", content: DESCRIPTION },
     { property: "og:image", content: OG_IMAGE },
