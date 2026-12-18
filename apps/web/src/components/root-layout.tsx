@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 
 import { Logomark, ProductBadge, Wordmark } from "@intuition-box/ui/brand";
@@ -50,6 +50,16 @@ import { useComposerHref } from "./use-composer-href";
 
 /** The cookie Wave UI's sidebar keeps its open state in, which the root loader reads. */
 export const SIDEBAR_COOKIE = "sidebar-state";
+
+/**
+ * Wave UI's 3rem icon rail leaves 32 px for 24 px icons and its 44 px rows.
+ * A 4rem rail fits 48 px square buttons, with 8 px padding around the icons.
+ * Wave UI sets the variable inline, so it is overridden through `style`.
+ * `CSSProperties` has no index signature for custom properties.
+ */
+const SIDEBAR_STYLE = {
+  "--sidebar-width-icon": "4rem",
+} as CSSProperties;
 
 export interface NavItem {
   to: string;
@@ -139,6 +149,7 @@ export function RootLayout({ children, sidebarOpen }: RootLayoutProps) {
     <SidebarProvider
       defaultOpen={sidebarOpen}
       persist={cookiePersist(SIDEBAR_COOKIE)}
+      style={SIDEBAR_STYLE}
     >
       <AppSidebar />
       <SidebarInset className="min-w-0">
@@ -193,11 +204,13 @@ function AppSidebar() {
             <SidebarMenuButton
               render={<Link to="/" aria-label="intuition.box DAO, home" />}
               onClick={() => setOpenMobile(false)}
-              className="gap-2.5"
+              className="gap-2.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0"
             >
               <Logomark size={22} className="shrink-0 text-contrast" />
-              <Wordmark className="text-base text-contrast" />
-              <ProductBadge />
+              <Wordmark className="text-base text-contrast group-data-[collapsible=icon]:hidden" />
+              <span className="group-data-[collapsible=icon]:hidden">
+                <ProductBadge />
+              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
           {link({ ...NEW, to: newHref }, "outline")}
@@ -272,9 +285,14 @@ function SidebarLink({ item, current, onNavigate, variant }: SidebarLinkProps) {
           }
         >
           <item.icon aria-hidden />
-          <span>{item.label}</span>
+          <span className="group-data-[collapsible=icon]:sr-only">
+            {item.label}
+          </span>
           {item.leaves && (
-            <ArrowUpRight aria-hidden className="ml-auto text-subtle" />
+            <ArrowUpRight
+              aria-hidden
+              className="ml-auto text-subtle group-data-[collapsible=icon]:hidden"
+            />
           )}
         </SidebarMenuButton>
       </TooltipTrigger>

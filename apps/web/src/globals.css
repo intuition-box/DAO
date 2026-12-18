@@ -13,6 +13,20 @@
   }
 }
 
+/* Folded to the icon rail, Wave UI's sidebar buttons keep their expanded row
+   height, turning the chosen page into a tall pill, and their gap before the
+   clipped label off-centers the icon. The 4rem rail leaves 48 px between its
+   8 px paddings; square the buttons to that column and center their icons.
+   The TooltipTrigger around a linked menu button takes over its data-slot, so
+   target the button itself, not the slot. */
+[data-slot="sidebar"][data-collapsible="icon"]
+  [data-slot="sidebar-menu-item"]
+  > :is(a, button) {
+  height: 3rem;
+  justify-content: center;
+  gap: 0;
+}
+
 /* Nothing scrolls the page sideways. `clip`, not `hidden`, because hidden on
    both would make the body a scroll box of its own inside the page's, which
    cuts off the bottom of a tall page and stops sticky elements sticking. */

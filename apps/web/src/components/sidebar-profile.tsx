@@ -37,7 +37,7 @@ export function SidebarProfile({ current, onNavigate }: SidebarProfileProps) {
       }
       isActive={current}
       onClick={onNavigate}
-      className="gap-3 border border-edge bg-surface"
+      className="gap-3 border border-edge bg-surface group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0"
     >
       {address ? (
         <AccountAvatar address={address} />
@@ -46,7 +46,7 @@ export function SidebarProfile({ current, onNavigate }: SidebarProfileProps) {
           <CircleUserRound aria-hidden className="size-5" />
         </span>
       )}
-      <span className="grid min-w-0 flex-1 leading-tight">
+      <span className="grid min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden">
         <span
           className={`truncate font-medium text-contrast ${address && !named ? "font-mono text-sm" : ""}`}
         >
@@ -60,7 +60,10 @@ export function SidebarProfile({ current, onNavigate }: SidebarProfileProps) {
             : "Connect a wallet to see it"}
         </span>
       </span>
-      <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
+      <ChevronRight
+        aria-hidden
+        className="size-4 shrink-0 text-subtle group-data-[collapsible=icon]:hidden"
+      />
     </SidebarMenuButton>
   );
 }
