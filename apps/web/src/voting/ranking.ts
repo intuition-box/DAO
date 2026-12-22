@@ -12,7 +12,7 @@ export type Perspective = "global" | "members" | "mine";
 
 export const PERSPECTIVES: { value: Perspective; label: string }[] = [
   { value: "global", label: "Global" },
-  { value: "members", label: "Intuition.box members" },
+  { value: "members", label: "Intuition Box members" },
   { value: "mine", label: "My current vote" },
 ];
 

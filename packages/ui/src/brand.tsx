@@ -1,5 +1,5 @@
 /**
- * intuition.box brand marks (paths from intuition.box/src/components/logomark.tsx).
+ * Intuition Box brand marks (paths from intuition.box/src/components/logomark.tsx).
  * The mark is monochrome: it takes `currentColor`.
  */
 
@@ -36,11 +36,11 @@ export function Logomark({
   );
 }
 
-/** "intuition.box" wordmark, set in the brand font. */
+/** "Intuition Box" wordmark, set in the brand font. */
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={`font-semibold tracking-tight ${className ?? ""}`}>
-      intuition.box
+      Intuition Box
     </span>
   );
 }

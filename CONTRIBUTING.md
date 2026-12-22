@@ -1,6 +1,6 @@
 # Contributing
 
-The intuition.box DAO app is built in the open, and every part of it takes contributions: the
+The Intuition Box DAO app is built in the open, and every part of it takes contributions: the
 app, the packages, the contracts, the docs. This file says what counts as a contribution, how to
 send one, and how it is reviewed.
 
@@ -10,7 +10,7 @@ send one, and how it is reviewed.
 |---|---|
 | Code, docs, specs, ADRs | this repo, [intuition-box/DAO](https://github.com/intuition-box/DAO) |
 | A new quest | a pull request in [intuition-box/quests](https://github.com/intuition-box/quests), one file under `quests/` |
-| Questions | the intuition.box Discord |
+| Questions | the Intuition Box Discord |
 
 ## What counts
 
@@ -84,7 +84,7 @@ that agents can follow it too: point yours at it.
 ## Security
 
 Do not open a public issue for a vulnerability that could put funds or keys at risk. Message a
-maintainer privately on the intuition.box Discord first.
+maintainer privately on the Intuition Box Discord first.
 
 ## Mission 11 rewards
 

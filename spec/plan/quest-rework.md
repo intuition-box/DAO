@@ -7,7 +7,7 @@ Target: deployed by Coolify (Dockerfile build pack) at https://quest.dao.intuiti
 
 Same mechanics as BuildProof (atoms + triples on Intuition, staking FOR / AGAINST an
 entry is voting for it), re-themed from hackathons to the weekly Intuition.box Quest,
-re-branded with the intuition.box identity, and the monorepo trimmed to what the app uses.
+re-branded with the Intuition Box identity, and the monorepo trimmed to what the app uses.
 
 ## Done
 

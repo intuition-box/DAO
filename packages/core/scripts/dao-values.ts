@@ -3,7 +3,7 @@ export const VALUES: { name: string; description: string }[] = [
   {
     name: "Members decide",
     description:
-      "What intuition.box stands for, who is in it and where its money goes are decided by its members, not by a core team.",
+      "What Intuition Box stands for, who is in it and where its money goes are decided by its members, not by a core team.",
   },
   {
     name: "Decisions on the graph",

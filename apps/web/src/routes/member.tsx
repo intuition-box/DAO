@@ -30,7 +30,7 @@ export const shouldRevalidate = skipQueryChanges;
 export const meta: Route.MetaFunction = ({ loaderData, matches }) =>
   itemMeta(
     loaderData ? shortAddress(loaderData.address) : "Members",
-    "Who they are on the Intuition graph, and whether they should be a member of intuition.box.",
+    "Who they are on the Intuition graph, and whether they should be a member of Intuition Box.",
     matches,
   );
 

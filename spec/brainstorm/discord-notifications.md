@@ -10,7 +10,7 @@ ADRs 0004, 0012, 0015. The app's inbox (ADR 0179) tells these events too, with t
 An owner keeps the last word on its voice (ADR 0004): it can withdraw and re-split what a delegate
 placed, and the last 24 hours are for owners only. That only works if the owner knows a delegate
 cast for it. Today a cast shows in the profile's History and nowhere else. A bot in the
-Intuition.box Discord server tells each person what happened to their voice, in time to act.
+Intuition Box Discord server tells each person what happened to their voice, in time to act.
 
 ## Events
 
@@ -39,7 +39,7 @@ The bot needs each wallet's Discord account.
 
 | Option | How | For | Against |
 | --- | --- | --- | --- |
-| **A. Atlas** | Atlas already links a Discord id and wallets on each user (`User.discordId`, `Wallet`) | no new linking step; one identity for Intuition.box | Atlas's user endpoint needs a session today: it needs a server-to-server endpoint, and consent to share the Discord id with Quest |
+| **A. Atlas** | Atlas already links a Discord id and wallets on each user (`User.discordId`, `Wallet`) | no new linking step; one identity for Intuition Box | Atlas's user endpoint needs a session today: it needs a server-to-server endpoint, and consent to share the Discord id with Quest |
 | **B. Quest's own link** | the user runs `/link` in Discord and signs a message with the wallet | no dependency on Atlas | one more step per user; a second store of the same link |
 | **C. No link** | the bot posts in a public channel, naming wallets | nothing to build on identity | noisy, and nobody is pinged |
 

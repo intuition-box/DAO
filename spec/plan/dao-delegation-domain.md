@@ -4,7 +4,7 @@
 
 ## Goal
 
-A member can delegate their vote for the whole intuition.box DAO, not only for the quests. The
+A member can delegate their vote for the whole Intuition Box DAO, not only for the quests. The
 domains become a tree:
 
 ```

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# The intuition.box DAO's app: installed with bun, built and served with Node
+# The Intuition Box DAO's app: installed with bun, built and served with Node
 # (react-router-serve), the runtime React Router supports and the one `bun run`
 # uses locally and in CI.
 #

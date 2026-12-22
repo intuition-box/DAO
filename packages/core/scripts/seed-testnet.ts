@@ -72,7 +72,7 @@ const PIN_API = "https://pin.intuition.systems/v1/graphql";
 const PREFIX = process.env.OWS_PREFIX ?? "trust-testing-account";
 const VOTE = parseEther("0.01");
 const GRAPHQL = NETWORK.graphqlUrl;
-/** Wallets 1–8 are intuition.box members; 9 and 10 vote without counting. */
+/** Wallets 1–8 are Intuition Box members; 9 and 10 vote without counting. */
 const MEMBERS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 const abi = parseAbi([
@@ -390,7 +390,7 @@ const quests: Array<Thing & { by: number }> = [
     by: 1,
     name: "Give actionable feedback",
     description:
-      "Test the Intuition.box website, the Missions journey or an ecosystem app with someone new to it. Document one obstacle with evidence, and recommend one specific improvement.",
+      "Test the Intuition Box website, the Missions journey or an ecosystem app with someone new to it. Document one obstacle with evidence, and recommend one specific improvement.",
     url: `${BRIEFS}#quest-1-give-actionable-feedback`,
   },
   {
@@ -404,12 +404,12 @@ const quests: Array<Thing & { by: number }> = [
     by: 7,
     name: "Missions explainer video",
     description:
-      "Create a 60 to 90 second video explaining Intuition.box Missions and showing newcomers how to get started.",
+      "Create a 60 to 90 second video explaining Intuition Box Missions and showing newcomers how to get started.",
     url: `${BRIEFS}/issues?q=missions+explainer+video`,
   },
   {
     by: 8,
-    name: "Intuition.box article",
+    name: "Intuition Box article",
     description:
       "Write a practical guide about choosing a Mission, proposing one, or understanding Missions versus grants.",
     url: `${BRIEFS}/issues?q=article`,
@@ -418,14 +418,14 @@ const quests: Array<Thing & { by: number }> = [
     by: 9,
     name: "Ecosystem project discovery",
     description:
-      "Research one project for the Intuition.box ecosystem directory: its purpose, verified links, current status and contribution opportunities.",
+      "Research one project for the Intuition Box ecosystem directory: its purpose, verified links, current status and contribution opportunities.",
     url: `${BRIEFS}/issues?q=ecosystem+directory`,
   },
   {
     by: 10,
     name: "Builder starter kit",
     description:
-      "Curate five resources for one type of Intuition.box contributor, and explain when and how to use each.",
+      "Curate five resources for one type of Intuition Box contributor, and explain when and how to use each.",
     url: `${BRIEFS}/issues?q=starter+kit`,
   },
 ];

@@ -1,7 +1,7 @@
 /**
  * The DAO's monthly budget as it is documented today, and what members'
  * stakes say it should be. The documented split is not on-chain: it comes
- * from intuition.box's docs ("Monthly funding: $10,000 USD"), and the Safes'
+ * from Intuition Box's docs ("Monthly funding: $10,000 USD"), and the Safes'
  * signers apply it. Members' stakes on budget lines are a signal to them, not
  * an order.
  */
@@ -22,7 +22,7 @@ export const DOCUMENTED_SPLIT: DocumentedLine[] = [
     key: "core",
     name: "Core contributors",
     usd: 6_000,
-    pays: "The people who run intuition.box full time.",
+    pays: "The people who run Intuition Box full time.",
     decidedBy: "Set when the DAO was funded. No vote yet.",
   },
   {

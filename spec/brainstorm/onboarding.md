@@ -35,7 +35,7 @@ phase a quest is in.
    owner votes, delegates add small stakes beside the owner's and never on the opposite side
    (the vault refuses it, ADR 0013); when the owner does not vote, their stakes together are 100 %
    of the owner's vote. The explanation starts with what a quest is (one week, one quest, $250,
-   Intuition.box members decide the split by voting on Intuition), then delegation.
+   Intuition Box members decide the split by voting on Intuition), then delegation.
 
    Open: "delegates weigh little beside the owner's own vote" holds only while the total per quest
    is small against what the owner stakes. Nothing enforces it today.

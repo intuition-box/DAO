@@ -6,7 +6,7 @@ import type { Route } from "./+types/activity";
 export const meta: Route.MetaFunction = ({ matches }) =>
   pageMeta(
     "Activity",
-    "What people propose, back and vote on in the intuition.box DAO, as it happens on the Intuition graph.",
+    "What people propose, back and vote on in the Intuition Box DAO, as it happens on the Intuition graph.",
     matches,
   );
 

@@ -56,7 +56,7 @@ const page = (change: Partial<ClaimFixture>, userAddress?: string) => {
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <StakeOnOne
-          title="Should intuition.box hold this value?"
+          title="Should Intuition Box hold this value?"
           intro="Stake FOR if you think so, AGAINST if not."
           claims={claims}
           isLoading={false}

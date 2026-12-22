@@ -1,5 +1,5 @@
 /*
- * intuition.box's brand on Wave UI's tokens. Import it right after Wave UI's
+ * Intuition Box's brand on Wave UI's tokens. Import it right after Wave UI's
  * stylesheet:
  *
  *   @import "tailwindcss";
@@ -15,7 +15,7 @@
 
 :where(:root) {
   /*
-   * Mint, the brand. Grown from intuition.box's mint, #8DF1C9, kept exactly
+   * Mint, the brand. Grown from Intuition Box's mint, #8DF1C9, kept exactly
    * as its 200. The other steps sit on Wave UI's Light Curve, so each one has
    * the luminance of the same step in every Wave palette: the 500 holds white
    * text, as Wave Blue's does. Its hue drifts toward teal in the dark steps,

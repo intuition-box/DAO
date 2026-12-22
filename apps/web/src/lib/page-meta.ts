@@ -1,7 +1,7 @@
 import type { MetaDescriptor } from "react-router";
 
 /** The product's name, as the browser title and link previews say it. */
-export const SITE_NAME = "intuition.box DAO";
+export const SITE_NAME = "Intuition Box DAO";
 
 /** The tags a page says in its own words; every other tag comes from the root. */
 const OWN = new Set([

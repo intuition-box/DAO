@@ -32,7 +32,7 @@ wallet has live delegations.
     and vote direction come, about 1 to 2 months out.
 - **Atlas membership**: a participant who is not a member sees "Apply on Atlas to become a
   member" with the link, in the picker and on its profile. Atlas is the source of truth on who
-  belongs to the Intuition.box DAO.
+  belongs to the Intuition Box DAO.
 
 The Atlas predicate atoms, identical on 13579 and 1155 (Atlas `src/lib/attestations/definitions.ts`,
 checked on both indexers 2026-12-08):

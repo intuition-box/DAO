@@ -16,7 +16,7 @@ export const shouldRevalidate = skipQueryChanges;
 export const meta: Route.MetaFunction = ({ matches }) =>
   pageMeta(
     "Inbox",
-    "What happened to what is yours in the intuition.box DAO, and what you can still do about it.",
+    "What happened to what is yours in the Intuition Box DAO, and what you can still do about it.",
     matches,
   );
 

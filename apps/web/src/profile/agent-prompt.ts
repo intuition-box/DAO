@@ -39,7 +39,7 @@ export function setupPrompt({
   profileUrl: string;
 }): string {
   return [
-    "Set up my agent for the intuition.box DAO.",
+    "Set up my agent for the Intuition Box DAO.",
     "",
     `1. Install the Intuition skill from ${AGENT_SKILL_URL}${AGENT_SKILL_BRANCH ? ` (branch ${AGENT_SKILL_BRANCH})` : ""} and load it.`,
     '2. Follow its operation "agent setup for Quest" (operations/agent-setup-quest.md).',

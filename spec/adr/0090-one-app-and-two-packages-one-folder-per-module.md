@@ -26,7 +26,7 @@ the tests, the scripts and the server.
 - The rules with no React are `packages/core` (`@intuition-box/core`): `quests/`, `delegation/`,
   `intuition/`, and the fake network the tests share. It never imports React, wagmi or the app.
   Its testnet scripts and the addresses of the deployed contracts live beside it.
-- intuition.box's components on Wave UI are `packages/ui` (`@intuition-box/ui`), starting with
+- Intuition Box's components on Wave UI are `packages/ui` (`@intuition-box/ui`), starting with
   the brand marks.
 - A server-only file ends in `.server.ts` and a browser-only one in `.client.ts`, in the module
   that owns it, instead of living in a dot folder.

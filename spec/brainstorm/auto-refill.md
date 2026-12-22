@@ -13,7 +13,7 @@ The voting account never runs dry for MetaMask users: their wallet streams TRUST
 - The voting account re-delegates the refill right with a caveat restricting the transfer to
   itself. Delegates put the refill chain first in their `redeemDelegations` and pay its gas.
 - Other wallets: a hint that MetaMask enables auto-refill; packs otherwise.
-- Narrative: automate DAO deposits through Intuition.box governance; suggested allocation
+- Narrative: automate DAO deposits through Intuition Box governance; suggested allocation
   between 0 and 10 % of the maximum reward.
 
 ## Checked on chain (2026-12-06)

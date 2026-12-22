@@ -153,7 +153,7 @@ function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              render={<Link to="/" aria-label="intuition.box DAO, home" />}
+              render={<Link to="/" aria-label="Intuition Box DAO, home" />}
               onClick={() => setOpenMobile(false)}
               className="gap-2.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0"
             >

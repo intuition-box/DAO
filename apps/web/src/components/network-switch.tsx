@@ -67,7 +67,7 @@ export function MainnetWarning() {
       <AlertDescription>
         This is still a work in progress and under review. Don’t use it on
         mainnet for your main wallet yet. Only do that if you fully understand
-        how intuition.box DAO delegation works under the hood.
+        how Intuition Box DAO delegation works under the hood.
       </AlertDescription>
     </Alert>
   );
