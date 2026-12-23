@@ -1,6 +1,6 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0166 and 0167). It
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0165 to 0167). It
 lands on a new proxy on 1155, before the quests open (ADRs 0158, proposed, and 0163), with no
 deployment on 13579 (ADR 0161).
 
@@ -181,23 +181,30 @@ On 1155, before the quests open, each write signed by the lead developer. Nothin
    new implementation, a new Timelock at delay 0 and a new proxy, the Safe its owner, pauser and
    only admin, `is domain of`
    (`0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83`) among its settings (ADR
-   0166). Each is verified on the explorer.
+   0166). Each is verified on the explorer once it accepts the verification (ADR 0165).
 2. **The rehearsal on the deployed contracts:** `MainnetLaunch.fork.t.sol`, with
-   `LAUNCH_ENFORCER` and `LAUNCH_DEPLOYER`, on a fork taken after the deployment and before the
-   Safe's batch (`contracts/.env.example`). It checks that their code is the build's and their
-   settings the script's pins, prints the Safe batch's calls to compare with Den's, and runs the
-   launch's votes on them.
-3. **The Safe's batch,** after Den's hash check:
+   `LAUNCH_ENFORCER`, `LAUNCH_DEPLOYER` and `LAUNCH_DEPLOY_BLOCK`, on a fork taken after the
+   deployment and before the Safe's batch (`contracts/.env.example`). It checks that their code is
+   the build's, their settings the script's pins, their addresses the deployer's next three
+   creations, and from their logs that the Safe alone holds a role or the admin flag (ADR 0165).
+   It prints the Safe's transaction and its `safeTxHash` to compare with Den's and the signing
+   device's, and runs the launch's votes on the deployed contracts.
+3. **The Safe's batch,** after the hash check, one transaction to MultiSendCallOnly
+   (`0xA1dabEF33b3B82c7814B6D82A79e50F4AC44102B`, operation 1):
    - the vault's minimum on the three links the graph batch created, which the Safe does not hold:
      - `(Intuition.box Quest, is domain of, DAO)` `0x5cb0b983121d9e5cdbbfd29f3007dd1e28458c18073c9a3f6a10b4fec4e4b5b0`
      - `(Quest #1, is subdomain of, Intuition.box Quest)` `0xbf29f4545475a9a987eab526bb685e120a2afbd677aa80a7a66cc930259fdfb5`
      - `(Quest #2, is subdomain of, Intuition.box Quest)` `0xded194a10c93d1966a680744bb11bdd455b0fc05c66a524b014862f09c7aa263`
-   - if the user chooses it when the batch is prepared, `pause()` on the v2 proxy.
+   - if the user chooses it when the batch is prepared, `pause()` on the v2 proxy
+     (`LAUNCH_PAUSE_V2` in the rehearsal).
 4. **The manifest** names the new proxy, Timelock and implementation, and `isDomainOfId`.
 5. **The app goes live** from `main`, with #100 and #110 to #113 merged: it signs the 224-byte
    terms from its first signature.
 6. **Before the opening:** a live own vote through a manager link with the 224-byte terms, and a
-   delegated vote simulated on the live proxy, which stops at the window check (ADR 0161).
+   delegated vote simulated on the live proxy, whose witnesses name the Safe (ADR 0161). Before
+   the Safe schedules the quest it stops at one of three errors, and only these:
+   `ScheduleAtomMissing` while nobody created the date atoms, `ScheduleTripleMissing` once they
+   exist, `ScheduleNotHeld` if another account created the schedule triples.
 7. **The Safe schedules the quests:** quests 1 and 2, whose links the batch backs; from quest 3, the
    scheduling batch backs the quest's link (#113).
 8. **The first window:** a delegated vote and a carrier's vote, live.

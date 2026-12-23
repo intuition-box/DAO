@@ -2,17 +2,21 @@
 pragma solidity >=0.8.23 <0.9.0;
 
 import {console2} from "forge-std/console2.sol";
+import {VmSafe} from "forge-std/Vm.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
-import {Delegation, Caveat} from "@delegation-framework/utils/Types.sol";
+import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
+import {Delegation, Caveat, ModeCode} from "@delegation-framework/utils/Types.sol";
 import {DeleGatorCore} from "@delegation-framework/DeleGatorCore.sol";
 
 import {DeployQuestVoteEnforcer, ISafe} from "../../script/DeployQuestVoteEnforcer.s.sol";
+import {RaiseUpgradeDelay} from "../../script/RaiseUpgradeDelay.s.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
 import {QuestVoteEnforcerV2Mock} from "../mocks/QuestVoteEnforcerV2Mock.sol";
@@ -33,6 +37,45 @@ interface ISafeSettings {
     function enableModule(address module) external;
 }
 
+/// @notice What a Safe 1.3.0 signs and runs: its nonce, the hash its signers sign, and the
+///         transaction that hash names.
+interface ISafeTransactions {
+    /// @notice The nonce the Safe's next transaction takes.
+    function nonce() external view returns (uint256);
+    /// @notice The EIP-712 hash of a transaction, the `safeTxHash` the signers sign.
+    function getTransactionHash(
+        address to,
+        uint256 value,
+        bytes calldata data,
+        uint8 operation,
+        uint256 safeTxGas,
+        uint256 baseGas,
+        uint256 gasPrice,
+        address gasToken,
+        address refundReceiver,
+        uint256 nonce
+    ) external view returns (bytes32);
+    /// @notice Runs a transaction its signatures approve.
+    function execTransaction(
+        address to,
+        uint256 value,
+        bytes calldata data,
+        uint8 operation,
+        uint256 safeTxGas,
+        uint256 baseGas,
+        uint256 gasPrice,
+        address gasToken,
+        address payable refundReceiver,
+        bytes memory signatures
+    ) external payable returns (bool);
+}
+
+/// @notice Safe 1.3.0's batch contract, which runs the calls it is given, packed, one after the other.
+interface IMultiSend {
+    /// @notice Runs each packed call: operation, to, value, data length, data.
+    function multiSend(bytes memory transactions) external payable;
+}
+
 /// @notice The vault's general settings, for its minimum deposit.
 interface IMultiVaultConfig {
     /// @notice The admin, the protocol multisig, the fee denominator, the trust bonding, the
@@ -49,19 +92,26 @@ interface IMultiVaultConfig {
 ///           when the fork's block predates it (spec ADRs 0127, 0134).
 ///         - The deploy script deploys v3 on a new proxy, with the settings it pins, `is domain of`
 ///           among them, and the Safe its only admin.
-///         - The Safe's batch backs the tree's three links.
+///         - The Safe's batch backs the tree's three links, and pauses v2 when `LAUNCH_PAUSE_V2` is
+///           true.
 ///         - Then the links the app signs on v3 vote (spec ADR 0159): the manager link, delegations
 ///           on every quest and on one quest, relays and a carrier's vote, in and outside the
 ///           window. The Safe schedules, pauses and upgrades.
-///         With `LAUNCH_ENFORCER` naming the deployed proxy and `LAUNCH_DEPLOYER` the wallet that
-///         deployed it, on a fork taken after the deployment and before the Safe's batch, the suite
-///         runs on the deployed contracts, checks that their code is the build's and their settings
-///         the pins, and prints the batch for the signers to compare with Den's. Runs only when
-///         `INTUITION_MAINNET_RPC` is set, against a local anvil fork; skipped otherwise. The check
-///         of the links nobody holds yet skips itself once the Safe holds them.
+///         With `LAUNCH_ENFORCER` naming the deployed proxy, `LAUNCH_DEPLOYER` the wallet that
+///         deployed it and `LAUNCH_DEPLOY_BLOCK` the block of its first transaction, on a fork taken
+///         after the deployment and before the Safe uses the new Timelock, the suite runs on the
+///         deployed contracts. It checks that their code is the build's, their settings the pins
+///         and their powers the Safe's alone, and prints the batch and the hash the signers sign.
+///         Runs only when `INTUITION_MAINNET_RPC` is set, against a local anvil fork; skipped
+///         otherwise. The check of the links nobody holds yet skips itself once the Safe holds them.
 contract MainnetLaunchForkTest is DelegationFork {
     IMultiVault internal constant MAINNET_VAULT = IMultiVault(0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e);
     address internal constant SAFE = 0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658;
+    /// The v2 proxy, deployed on 1155 on 2026-12-23 and named by no app: the batch may pause it
+    /// (spec ADR 0163).
+    QuestVoteEnforcer internal constant V2_PROXY = QuestVoteEnforcer(0x22AD5425b1e64e48D57f869C84b09853c31EdDC6);
+    /// Safe 1.3.0's MultiSendCallOnly, its EIP-155 deployment, which the graph batch used on 1155.
+    address internal constant MULTISEND_CALL_ONLY = 0xA1dabEF33b3B82c7814B6D82A79e50F4AC44102B;
     /// The atoms the graph's triples link, read on 1155 at block 12848864 (2026-12-22).
     bytes32 internal constant DAO_ATOM = 0x5dc027fe54ecf0c80c68c69ee2875d8cde2fbd969387845a516016b2784b4b52;
     bytes32 internal constant INTUITION_BOX = 0x2cf7041d688c5c89d3a3771388d500214ba46c74e91d45f1c40081693ff8f34c;
@@ -103,6 +153,10 @@ contract MainnetLaunchForkTest is DelegationFork {
     /// The wallet that deployed the launch's contracts: `LAUNCH_DEPLOYER` with `LAUNCH_ENFORCER`,
     /// else the script's wallet on the fork.
     address internal launchDeployer;
+    /// The block of the deployment's first transaction, `LAUNCH_DEPLOY_BLOCK`, with `LAUNCH_ENFORCER`.
+    uint256 internal deployBlock;
+    /// Whether the Safe's batch also pauses v2: `LAUNCH_PAUSE_V2`, false when unset.
+    bool internal pauseV2;
 
     TimelockController internal timelock;
     QuestVoteEnforcer internal implementation;
@@ -135,8 +189,10 @@ contract MainnetLaunchForkTest is DelegationFork {
         beforeTheGraph = vm.snapshotState();
         deployed = vm.envOr("LAUNCH_ENFORCER", address(0));
         launchDeployer = deployer;
+        pauseV2 = vm.envOr("LAUNCH_PAUSE_V2", false);
         if (deployed != address(0)) {
             launchDeployer = vm.envAddress("LAUNCH_DEPLOYER");
+            deployBlock = vm.envUint("LAUNCH_DEPLOY_BLOCK");
             assertGt(deployed.code.length, 0, "LAUNCH_ENFORCER holds no code at the fork's block");
         }
         // Once the graph exists, the Safe pays its own batch with what it holds (4.1 TRUST on
@@ -237,19 +293,53 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertEq(links[2], QUEST_2_LINK, "quest 2's link is not the plan's");
     }
 
-    /// The Safe's batch after the deployment, call by call, as Den sends it (spec ADRs 0163, 0166):
-    /// the vault's minimum on each of the tree's three links (spec ADR 0154). `initialize` set
-    /// `is domain of`, so the batch calls neither the new proxy nor its Timelock.
+    /// The Safe's batch after the deployment, as `LAUNCH_PAUSE_V2` asks.
     function _theSafesBatch() internal view returns (address[] memory to, uint256[] memory value, bytes[] memory data) {
+        return _theSafesBatch(pauseV2);
+    }
+
+    /// The Safe's batch after the deployment, call by call, as Den sends it (spec ADRs 0163, 0166):
+    /// the vault's minimum on each of the tree's three links (spec ADR 0154), then, when
+    /// `withThePause`, the pause of v2. `initialize` set `is domain of`, so the batch calls neither
+    /// the new proxy nor its Timelock.
+    function _theSafesBatch(bool withThePause)
+        internal
+        view
+        returns (address[] memory to, uint256[] memory value, bytes[] memory data)
+    {
         (,,,, uint256 minDeposit,,,) = IMultiVaultConfig(address(vault)).getGeneralConfig();
         bytes32[3] memory links = _theTreesLinks();
-        to = new address[](3);
-        value = new uint256[](3);
-        data = new bytes[](3);
+        uint256 count = withThePause ? 4 : 3;
+        to = new address[](count);
+        value = new uint256[](count);
+        data = new bytes[](count);
         for (uint256 i; i < links.length; ++i) {
             to[i] = address(vault);
             value[i] = minDeposit;
             data[i] = abi.encodeCall(IMultiVault.deposit, (SAFE, links[i], curveId, 0));
+        }
+        if (withThePause) {
+            to[3] = address(V2_PROXY);
+            data[3] = abi.encodeCall(QuestVoteEnforcer.pause, ());
+        }
+    }
+
+    /// The Safe's batch as its signers sign it: one transaction to MultiSendCallOnly, run by
+    /// delegatecall (operation 1), its calls packed as `multiSend` reads them, with no gas refund,
+    /// at the Safe's next nonce (finding G-2).
+    function _theSafesTransaction() internal view returns (bytes memory payload, uint256 nonce, bytes32 safeTxHash) {
+        payload = abi.encodeCall(IMultiSend.multiSend, (_theSafesPackedCalls()));
+        nonce = ISafeTransactions(SAFE).nonce();
+        safeTxHash = ISafeTransactions(SAFE)
+            .getTransactionHash(MULTISEND_CALL_ONLY, 0, payload, 1, 0, 0, 0, address(0), address(0), nonce);
+    }
+
+    /// The batch's calls packed as `multiSend` reads them: operation, to, value, data length, data.
+    function _theSafesPackedCalls() internal view returns (bytes memory packed) {
+        (address[] memory to, uint256[] memory value, bytes[] memory data) = _theSafesBatch();
+        for (uint256 i; i < to.length; ++i) {
+            // operation 0, a call: MultiSendCallOnly refuses any other
+            packed = abi.encodePacked(packed, uint8(0), to[i], value[i], data[i].length, data[i]);
         }
     }
 
@@ -672,8 +762,11 @@ contract MainnetLaunchForkTest is DelegationFork {
         _redeemAs(delegate.dm, ctx, exec);
     }
 
-    /// Before the Safe schedules any quest, a delegated vote finds no date atom: the state of the
-    /// launch's step 6, where the simulated vote stops (spec ADR 0161).
+    /// Before the Safe schedules a quest, a delegated vote whose witnesses name the Safe stops at one
+    /// of three errors, and only these, the stops of the launch's step 6 (spec ADR 0161, finding
+    /// G-5): `ScheduleAtomMissing` while nobody created the date atoms, here; `ScheduleTripleMissing`
+    /// once they exist (`RevertWhen_TheSafeHasNotScheduledTheQuest`); `ScheduleNotHeld` once another
+    /// account created the schedule triples (`RevertWhen_TheScheduleIsAnotherAccounts`).
     function test_Launch_RevertWhen_NoQuestIsScheduledYet() public {
         _launch();
         Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
@@ -696,6 +789,34 @@ contract MainnetLaunchForkTest is DelegationFork {
             abi.encodeWithSelector(QuestVoteEnforcer.ScheduleTripleMissing.selector, QUEST_2, STARTS_ON, startAtom)
         );
         _redeemAs(delegate.dm, ctx, exec);
+    }
+
+    /// A schedule an app admin created, which the Safe does not hold, does not count: the third stop
+    /// of the launch's step 6 (finding G-5).
+    function test_Launch_RevertWhen_TheScheduleIsAnotherAccounts() public {
+        _launch();
+        vm.deal(APP_ADMIN, 1 ether);
+        _scheduleBy(APP_ADMIN, QUEST_1, start, end);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        (bytes[] memory ctx, bytes[] memory exec) = _vote(_chain2(voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        bytes32 startAtom = vault.calculateAtomId(bytes(vm.toString(start)));
+        bytes32 startTriple = vault.calculateTripleId(QUEST_1, STARTS_ON, startAtom);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleNotHeld.selector, startTriple, SAFE));
+        _redeemAs(delegate.dm, ctx, exec);
+    }
+
+    /// A delegated vote above the delegation's cap per quest is refused, and the same vote at the
+    /// cap passes (spec ADR 0012, finding G-4).
+    function test_Launch_RevertWhen_ADelegatedVoteExceedsItsCap() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        bytes[] memory ctx = _asList(_context(_chain2(voice, _link(owner)), _args(QUEST_1)));
+        bytes[] memory above = _asList(_depositExec(owner.wallet, entryOnQuest1, CAP + 1));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CapExceeded.selector, CAP + 1, CAP));
+        _redeemAs(delegate.dm, ctx, above);
+        _redeemAs(delegate.dm, ctx, _asList(_depositExec(owner.wallet, entryOnQuest1, CAP)));
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(voice), QUEST_1), "the vote at the cap did not pass");
     }
 
     /// A delegation the owner's delegation account signs with no caveat, as its agent signer could
@@ -851,13 +972,16 @@ contract MainnetLaunchForkTest is DelegationFork {
     ////////////////////////////// The deployed contracts and the Safe's batch (spec ADR 0163) //////////////////////////////
 
     /// With `LAUNCH_ENFORCER`, the deployed contracts are those this build creates, with the settings
-    /// the script pins: OpenZeppelin's proxy and Timelock, this build's implementation behind the
-    /// proxy, and the Safe alone in every role (spec ADRs 0110, 0138, 0163, 0166).
+    /// the script pins: OpenZeppelin's proxy and Timelock and this build's implementation behind the
+    /// proxy, created by `LAUNCH_DEPLOYER` at three nonces in a row, and the Safe alone in every role
+    /// (spec ADRs 0110, 0138, 0163, 0166). Neither the Timelock's roles nor the admin list can be
+    /// listed on chain, so the logs since `LAUNCH_DEPLOY_BLOCK` show who was given one (finding G-1).
     function test_Deployed_TheCodeIsTheBuildsAndTheSettingsThePins() public {
         if (deployed == address(0)) vm.skip(true, "LAUNCH_ENFORCER is not set");
         DeployQuestVoteEnforcer.Deployment memory d = _deployment();
         address impl = address(d.implementation);
         TimelockController t = d.timelock;
+        _assertCreatedInARow(impl, address(t), deployed);
         assertEq(deployed.code, type(ERC1967Proxy).runtimeCode, "the proxy is not OpenZeppelin's ERC1967Proxy");
         assertEq(address(t).code, type(TimelockController).runtimeCode, "the Timelock is not OpenZeppelin's");
         assertEq(impl.code, _builtImplementationAt(impl), "the implementation is not this build's");
@@ -865,21 +989,82 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertEq(d.enforcer.owner(), SAFE, "the Safe does not keep the admin list");
         assertEq(d.enforcer.pendingOwner(), address(0), "an owner is pending");
         assertEq(d.enforcer.pauser(), SAFE, "the Safe is not the pauser");
+        assertEq(d.enforcer.timelock(), address(t), "the proxy names another Timelock");
         assertTrue(d.enforcer.isAdmin(SAFE), "the Safe is not an admin");
         assertFalse(d.enforcer.isAdmin(launchDeployer), "the deploying wallet is an admin");
         assertFalse(d.enforcer.paused(), "the enforcer is paused");
         assertEq(uint64(uint256(vm.load(deployed, INITIALIZABLE))), 1, "the proxy is not at version 1");
         assertEq(uint64(uint256(vm.load(impl, INITIALIZABLE))), type(uint64).max, "the implementation can be set up");
         assertEq(t.getMinDelay(), 0, "the Timelock has a delay");
-        assertTrue(t.hasRole(t.PROPOSER_ROLE(), SAFE), "the Safe cannot schedule");
-        assertTrue(t.hasRole(t.CANCELLER_ROLE(), SAFE), "the Safe cannot cancel");
-        assertTrue(t.hasRole(t.EXECUTOR_ROLE(), SAFE), "the Safe cannot execute");
-        assertTrue(t.hasRole(t.DEFAULT_ADMIN_ROLE(), address(t)), "the Timelock is not its own admin");
-        bytes32[4] memory roles = [t.DEFAULT_ADMIN_ROLE(), t.PROPOSER_ROLE(), t.CANCELLER_ROLE(), t.EXECUTOR_ROLE()];
-        for (uint256 i; i < roles.length; ++i) {
-            assertFalse(t.hasRole(roles[i], launchDeployer), "the deploying wallet kept a role");
-            assertFalse(t.hasRole(roles[i], address(0)), "anyone holds a role");
+        _assertTheTimelocksLogs(t);
+        _assertTheProxysLogs(impl);
+    }
+
+    /// `LAUNCH_DEPLOYER` created the implementation, the Timelock and the proxy at three nonces in a
+    /// row, in the script's order: a Timelock or a proxy it did not create, v2's among them, fails.
+    function _assertCreatedInARow(address impl, address t, address proxy) internal view {
+        uint64 next = vm.getNonce(launchDeployer);
+        bool found;
+        for (uint64 n; n + 3 <= next && !found; ++n) {
+            if (vm.computeCreateAddress(launchDeployer, n) != impl) continue;
+            found = true;
+            assertEq(vm.computeCreateAddress(launchDeployer, n + 1), t, "the deployer did not create the Timelock next");
+            assertEq(vm.computeCreateAddress(launchDeployer, n + 2), proxy, "the deployer did not create the proxy next");
+            console2.log(string.concat("created at the deployer's nonces ", vm.toString(n), " to ", vm.toString(n + 2)));
         }
+        assertTrue(found, "LAUNCH_DEPLOYER did not create the implementation");
+    }
+
+    /// Every log `emitter` emitted from `LAUNCH_DEPLOY_BLOCK` to the fork's block, as the delay's
+    /// script reads them.
+    function _logsSinceTheDeployment(address emitter) internal returns (VmSafe.EthGetLogs[] memory) {
+        return new RaiseUpgradeDelay().logsOf(emitter, deployBlock, block.number);
+    }
+
+    /// The Timelock's logs are its constructor's and nothing else (OpenZeppelin 5.0.2): the admin role
+    /// to itself, the proposer, canceller and executor roles to the Safe, and its delay set to 0. No
+    /// other grant, no role revoked, no operation scheduled.
+    function _assertTheTimelocksLogs(TimelockController t) internal {
+        VmSafe.EthGetLogs[] memory logs = _logsSinceTheDeployment(address(t));
+        assertEq(logs.length, 5, "the Timelock emitted other logs than its constructor's");
+        _assertGrant(logs[0], t.DEFAULT_ADMIN_ROLE(), address(t));
+        _assertGrant(logs[1], t.PROPOSER_ROLE(), SAFE);
+        _assertGrant(logs[2], t.CANCELLER_ROLE(), SAFE);
+        _assertGrant(logs[3], t.EXECUTOR_ROLE(), SAFE);
+        assertEq(logs[4].topics.length, 1, "not the delay's log");
+        assertEq(logs[4].topics[0], TimelockController.MinDelayChange.selector, "not the delay's log");
+        assertEq(logs[4].data, abi.encode(uint256(0), uint256(0)), "the delay was not set to 0");
+    }
+
+    function _assertGrant(VmSafe.EthGetLogs memory log, bytes32 role, address account) internal pure {
+        assertEq(log.topics.length, 4, "not a grant");
+        assertEq(log.topics[0], IAccessControl.RoleGranted.selector, "not a grant");
+        assertEq(log.topics[1], role, "another role was granted");
+        assertEq(log.topics[2], bytes32(uint256(uint160(account))), "a role was granted to another account");
+    }
+
+    /// The proxy's logs since the deployment: one upgrade, to the implementation, at its creation;
+    /// every admin set is the Safe; no transfer of the admin list started.
+    function _assertTheProxysLogs(address impl) internal {
+        VmSafe.EthGetLogs[] memory logs = _logsSinceTheDeployment(deployed);
+        uint256 upgrades;
+        uint256 admins;
+        for (uint256 i; i < logs.length; ++i) {
+            bytes32 topic = logs[i].topics[0];
+            if (topic == IERC1967.Upgraded.selector) {
+                ++upgrades;
+                assertEq(logs[i].topics[1], bytes32(uint256(uint160(impl))), "an upgrade to another implementation");
+            } else if (topic == QuestVoteEnforcer.AdminSet.selector) {
+                ++admins;
+                assertEq(logs[i].topics[1], bytes32(uint256(uint160(SAFE))), "an admin other than the Safe was set");
+            } else {
+                assertNotEq(
+                    topic, Ownable2StepUpgradeable.OwnershipTransferStarted.selector, "a transfer of the list started"
+                );
+            }
+        }
+        assertEq(upgrades, 1, "the proxy was upgraded since its deployment");
+        assertGt(admins, 0, "no admin was set");
     }
 
     /// The Safe's batch, printed call by call for the signers to compare with the transactions Den
@@ -906,6 +1091,68 @@ contract MainnetLaunchForkTest is DelegationFork {
             assertGt(vault.getShares(SAFE, links[i], curveId), 0, "the Safe does not hold a link");
         }
         assertEq(enforcer.IS_DOMAIN_OF_ID(), IS_DOMAIN_OF_PINNED, "is domain of is not the pin");
+        assertEq(V2_PROXY.paused(), pauseV2, "v2's pause is not the batch's");
+    }
+
+    /// The batch as the signers sign it (finding G-2): the transaction's fields and its
+    /// `safeTxHash`, printed for the signers to compare with Den's and with their device's. Then it
+    /// runs as the Safe runs it, by delegatecall into MultiSendCallOnly, approved by one signer,
+    /// from the Safe's own balance.
+    function test_Batch_TheSafesTransactionAndItsHash() public {
+        _deployAndOnboard();
+        (bytes memory payload, uint256 nonce, bytes32 safeTxHash) = _theSafesTransaction();
+        console2.log(string.concat("to ", vm.toString(MULTISEND_CALL_ONLY), ", value 0, operation 1 (delegatecall)"));
+        console2.log("safeTxGas 0, baseGas 0, gasPrice 0, gasToken and refundReceiver the zero address");
+        console2.log(string.concat("nonce ", vm.toString(nonce)));
+        console2.log(string.concat("data ", vm.toString(payload)));
+        console2.log(string.concat("safeTxHash ", vm.toString(safeTxHash)));
+        (, uint256[] memory value,) = _theSafesBatch();
+        uint256 total;
+        for (uint256 i; i < value.length; ++i) {
+            total += value[i];
+        }
+        // setUp's 10 TRUST taken back, so the Safe pays with what it holds at the fork's block
+        if (hadTheGraph) vm.deal(SAFE, SAFE.balance - 10 ether);
+        uint256 balance = SAFE.balance;
+        address signer = ISafe(SAFE).getOwners()[0];
+        // a signature of type 1, approved by the signer who sends the transaction
+        bytes memory approval = abi.encodePacked(bytes32(uint256(uint160(signer))), bytes32(0), uint8(1));
+        vm.prank(signer, signer);
+        bool ok = ISafeTransactions(SAFE)
+            .execTransaction(MULTISEND_CALL_ONLY, 0, payload, 1, 0, 0, 0, address(0), payable(address(0)), approval);
+        assertTrue(ok, "the Safe's transaction failed");
+        assertEq(ISafeTransactions(SAFE).nonce(), nonce + 1, "the Safe's nonce did not move");
+        assertEq(SAFE.balance, balance - total, "the Safe paid more than the batch's values");
+        bytes32[3] memory links = _theTreesLinks();
+        for (uint256 i; i < links.length; ++i) {
+            assertGt(vault.getShares(SAFE, links[i], curveId), 0, "the Safe does not hold a link");
+        }
+        assertEq(V2_PROXY.paused(), pauseV2, "v2's pause is not the batch's");
+        ok = _redeemOp(
+            owner,
+            _asList(_context(_chain1(_link(owner)), _args(QUEST_2))),
+            _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE))
+        );
+        assertTrue(ok, "the own vote failed after the Safe's transaction");
+    }
+
+    /// The batch with the pause of v2 (spec ADR 0163, finding G-3): v2 refuses every redemption, and
+    /// v3's votes pass.
+    function test_Batch_ThePauseOfV2StopsV2Only() public {
+        _deployAndOnboard();
+        (address[] memory to, uint256[] memory value, bytes[] memory data) = _theSafesBatch(true);
+        _sendAsTheSafe(to, value, data);
+        assertTrue(V2_PROXY.paused(), "v2 is not paused");
+        vm.prank(address(MANAGER));
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        V2_PROXY.beforeHook("", "", ModeCode.wrap(bytes32(0)), "", bytes32(0), owner.va, owner.dm);
+        assertFalse(enforcer.paused(), "v3 is paused");
+        bool ok = _redeemOp(
+            owner,
+            _asList(_context(_chain1(_link(owner)), _args(QUEST_2))),
+            _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE))
+        );
+        assertTrue(ok, "v3's own vote failed with v2 paused");
     }
 
     ////////////////////////////// The links the app signs on v3, voting (spec ADR 0159) //////////////////////////////
@@ -995,6 +1242,7 @@ contract MainnetLaunchForkTest is DelegationFork {
             _vote(_chain3(relay, voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
         _redeemAs(third.dm, ctx, exec);
         assertTrue(enforcer.isUsed(address(MANAGER), _hash(relay), QUEST_1), "the relay is not used");
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(voice), QUEST_1), "the voice is not used");
         assertGt(vault.getShares(owner.wallet, entryOnQuest1, curveId), 0, "no shares on the owner");
         assertEq(vault.getShares(third.wallet, entryOnQuest1, curveId), 0, "shares on the third wallet");
         (ctx, exec) = _vote(_chain3(wider, voice, _link(owner)), _args(QUEST_2), entryOnQuest2);
@@ -1005,6 +1253,31 @@ contract MainnetLaunchForkTest is DelegationFork {
         );
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.SessionTooDeep.selector, 1, 0));
         _redeemAs(third.dm, ctx, exec);
+    }
+
+    /// A relay narrower than the voice it passes on: cast on its quest, it uses the voice there, so
+    /// the delegate cannot cast it again on that quest (spec ADR 0004); its own terms refuse the
+    /// other quest, where the delegate still casts the voice (finding G-4).
+    function test_Launch_ARelayUsesTheVoiceAndIsBoundByItsOwnTerms() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        _scheduleBy(SAFE, QUEST_2, start, end);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        Delegation memory relay = _relayOnTree(delegate, voice, third, QUEST_1, DEPTH_ONE_QUEST, 2);
+        (bytes[] memory ctx, bytes[] memory exec) =
+            _vote(_chain3(relay, voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        _redeemAs(third.dm, ctx, exec);
+        bytes32 voiceHash = _hash(voice);
+        assertTrue(enforcer.isUsed(address(MANAGER), voiceHash, QUEST_1), "the voice is not used");
+        (ctx, exec) = _vote(_chain2(voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, voiceHash, QUEST_1));
+        _redeemAs(delegate.dm, ctx, exec);
+        (ctx, exec) = _vote(_chain3(relay, voice, _link(owner)), _args(QUEST_2), entryOnQuest2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, QUEST_1));
+        _redeemAs(third.dm, ctx, exec);
+        (ctx, exec) = _vote(_chain2(voice, _link(owner)), _args(QUEST_2), entryOnQuest2);
+        _redeemAs(delegate.dm, ctx, exec);
+        assertTrue(enforcer.isUsed(address(MANAGER), voiceHash, QUEST_2), "the voice is not used on quest 2");
     }
 
     /// A carrier's vote, as the app sends it: the delegate's browser key submits one user operation

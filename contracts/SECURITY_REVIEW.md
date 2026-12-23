@@ -3986,3 +3986,106 @@ matters only if the user chooses the pause; G-4 and G-5 change no outcome. With 
 tree pass's conditions on the upgrade's two batches come down to these: D-1 and D-2 are settled,
 this suite replaces the upgrade rehearsal, and the app goes live after the batch (the plan's
 step 5).
+
+## The fixes of the launch rehearsal's G-1 to G-5, I-1, and `is domain of` set by `initialize` (2026-12-23, spec ADRs 0165-0167)
+
+**Commit:** on `feat/graph-domains`, after `2c24b51b`
+**Scope:** `src/QuestVoteEnforcer.sol`, `script/DeployQuestVoteEnforcer.s.sol`, every test that
+builds a `Config`, `test/QuestVoteEnforcer.t.sol`, `test/QuestVoteEnforcer.faults.t.sol`,
+`test/QuestVoteEnforcer.layout.t.sol`, the two upgrade mocks,
+`test/fork/MainnetLaunch.fork.t.sol`, `test/fork/DelegationManager.fork.t.sol`,
+`storage-layout/QuestVoteEnforcerStorage.json`, `contracts/.env.example`
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, Slither 0.11.5
+
+Three changes, each with its ADR. The `contract-reviewer` has not reviewed them yet.
+
+- **`is domain of` set by `initialize` (ADR 0166).** `Config.isDomainOfId` joins the settings;
+  `initialize` refuses zero and an uncreated id. `initializeDomainTree`, `DOMAIN_TREE_VERSION` and
+  `DomainTreeInitialized` are removed. The deploy script pins `MAINNET_IS_DOMAIN_OF_ID` on 1155 and
+  reads `IS_DOMAIN_OF_TERM_ID`, an atom, elsewhere. The Safe's batch is three deposits, with the
+  optional pause of v2.
+- **I-1 fixed (ADR 0167), proposed by chenyiheng162-byte.** A delegated link records its delegator
+  in `checkedLink[DelegationManager][delegator]` beside its use flag. The manager link, redeemed by
+  a delegate, requires the record of its delegation account and deletes it, or reverts
+  `DelegationWithoutEnforcer`. `afterHook` deletes the record of its own delegator. The member is
+  appended at offset 14.
+- **G-1 to G-5,** in the launch rehearsal (below).
+
+### Threat model (security.md)
+
+- **Reentrancy:** clean. `_consumeCheckedLink` and `afterHook` make no external call. `initialize`
+  adds one view call, `isTermCreated(isDomainOfId)`, before its writes.
+- **Access control:** `afterHook` is open to any caller and writes only under `msg.sender`, so a
+  caller deletes only records kept under its own address; `beforeHook` writes a record only for the
+  DelegationManager it names (the caller check comes first). A record is set by a link its
+  delegator signed, so nobody else can set the record a manager link needs. `initialize` runs once
+  (`initializer`), on the proxy only.
+- **Integer arithmetic:** nothing new.
+- **Input validation:** `isDomainOfId` must be non-zero and created, like the other ids; the deploy
+  script also requires an atom and, on 1155, the pinned id.
+- **Front-running / MEV:** unchanged. A record lives inside one batch item of one redemption: the
+  framework runs a chain's `beforeHook`s, its execution, then its `afterHook`s before the next
+  item, so a record cannot pass from one chain to another.
+- **Signature replay:** unchanged.
+- **Oracles:** unchanged.
+- **DoS:** no loop; `afterHook` costs at most 6,534 gas in the unit suites.
+- **Upgradeability:** `checkedLink` appended at offset 14, the baseline updated and
+  `storage-layout/check.sh` passing; `isDomainOfId` stays at offset 13. The proxy stays at version
+  1 after the launch; the upgrade mocks use `reinitializer(2)` and `reinitializer(3)` again.
+- **Events:** the record's write comes with `DelegationUsed`. The manager link's deletion and
+  `afterHook`'s emit nothing: a record never survives its redemption, so off-chain readers have
+  nothing to follow (ADR 0167 records the exception).
+
+### The launch rehearsal's findings
+
+| Finding | Now | Where |
+| --- | --- | --- |
+| G-1 | Fixed | `test_Deployed_TheCodeIsTheBuildsAndTheSettingsThePins`: `_assertCreatedInARow` ties the implementation, the Timelock and the proxy to `LAUNCH_DEPLOYER`'s nonces n to n + 2; `_assertTheTimelocksLogs` requires exactly the constructor's five logs (four `RoleGranted`, the admin role to the Timelock and three roles to the Safe, then `MinDelayChange(0, 0)`); `_assertTheProxysLogs` requires one `Upgraded`, to the implementation, every `AdminSet` naming the Safe and no `OwnershipTransferStarted`. Logs read from `LAUNCH_DEPLOY_BLOCK` with the delay script's `logsOf` |
+| G-2 | Fixed | `test_Batch_TheSafesTransactionAndItsHash` prints the transaction's fields, its data and its `safeTxHash`, then runs it as the Safe does: `execTransaction` to MultiSendCallOnly with operation 1, a signer's approval, from the Safe's own balance |
+| G-3 | Fixed | `LAUNCH_PAUSE_V2` adds `pause()` on the v2 proxy as the batch's fourth call; `test_Batch_ThePauseOfV2StopsV2Only`: v2 refuses with `EnforcedPause`, v3's own vote passes |
+| G-4 | Fixed | `test_Launch_RevertWhen_ADelegatedVoteExceedsItsCap` (`CapExceeded(CAP + 1, CAP)`, then the cap passes); the relay test asserts the voice's use; `test_Launch_ARelayUsesTheVoiceAndIsBoundByItsOwnTerms`, the reviewer's proof; `test_Launch_RevertWhen_ADelegationCarriesNoEnforcer` |
+| G-5 | Fixed | The step 6 NatSpec and the plan name the three errors; `test_Launch_RevertWhen_TheScheduleIsAnotherAccounts` pins `ScheduleNotHeld(start triple, Safe)` |
+| I-1 | Fixed (ADR 0167) | `test_Fork_RevertWhen_ADelegationBelowTheManagerLinkCarriesNoEnforcer` and `test_Fork_RevertWhen_ABareChainRidesAnEnforcedOneInTheSameCall` on 13579; `test_Launch_RevertWhen_ADelegationCarriesNoEnforcer` on 1155; eight unit tests and the layout test of offset 14; the fault `Unenforced` and the invariant `invariant_TheManagerLinkVotesOnlyAboveAnEnforcedLink` |
+
+The Safe's batch no longer depends on the deployment: its three deposits name the vault, the Safe
+and the links. At the Safe's nonce 1, with the vault's minimum at `1e16` and the default curve 1,
+its `safeTxHash` is `0x08c065821650e1c7d96b2ed6e2583c5844312e20a950c1e69ca4c13c3b3b67e1`, and
+`0x7ffdc24e4e70eb28ba88c2b476ff4cef8000bfc07207610d78ea97cd3b690728` with the pause of v2, the
+same in the deployed mode and on the suite's own deployment. Another nonce or minimum gives
+another hash: the signers compare the one the suite prints on the day.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --deny warnings` | No warning |
+| `forge test`, no RPC | 13 suites: 353 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100% lines (243/243), statements (321/321), branches (63/63), functions (44/44) |
+| `storage-layout/check.sh` | Both baselines match, `checkedLink` appended at slot 14 |
+| Slither | 46 results, the detectors and counts of the last pass: 35 `naming-convention`, 6 `calls-loop`, 2 `unused-return`, 1 each of `uninitialized-local`, `timestamp` and `assembly` |
+| `MainnetLaunch.fork.t.sol` on the local fork of 1155, block 12,897,732 | 40 pass, 2 skipped (the deployed mode, the deployment before the graph); the same with `LAUNCH_PAUSE_V2=true` for the batch's tests |
+| The deployed mode: the script's deployment on a private fork of it, from anvil's first account (block 12,897,733, nonces 3 to 5), then the suite | 41 pass, 1 skipped (the graph exists) |
+| The same after the Safe lists `0x…DeaDBeef` as an admin | The deployed test fails: "an admin other than the Safe was set" |
+| The same after the Safe grants `0x…DeaDBeef` the proposer role through the Timelock | The deployed test fails: "the Timelock emitted other logs than its constructor's: 8 != 5" |
+| The same with `LAUNCH_DEPLOYER=0x…dEaD` | The deployed test fails: "LAUNCH_DEPLOYER did not create the implementation" |
+| The 13579 fork suites on a local fork of 13579, block 10,307,089 | `DelegationManager` 35 pass, 1 skipped (L-3); `QuestVoteEnforcer` 51 pass; `DeployQuestVoteEnforcer` 20 pass; `MultiVault` 8 pass |
+| `RaiseUpgradeDelay.fork.t.sol` on the local fork of 1155 | 4 pass |
+
+### Mutants
+
+Each a one-line change of `src/QuestVoteEnforcer.sol` on a copy outside the repository.
+
+| Mutant | Killed by |
+| --- | --- |
+| Any redeemer of a manager link casts an own vote (`ownVote_ = managerLink_`), which passed the launch suite before | The launch suite: `RevertWhen_ADelegationCarriesNoEnforcer` |
+| No cap check, which passed the launch suite before | The launch suite: `RevertWhen_ADelegatedVoteExceedsItsCap` |
+| The manager link does not check the record | The launch suite: `RevertWhen_ADelegationCarriesNoEnforcer` |
+| `afterHook` deletes nothing | 4 tests of the unit and fault suites, among them the invariant "a record outlived its redemption" |
+| A delegated link writes no record | 4 tests of the unit and fault suites |
+
+### Gas
+
+The unit suites: the implementation's deployment costs 4,007,430 gas and its runtime is 18,420
+bytes, 6,156 under EIP-170; `beforeHook` runs from 1,524 to 219,357, median 42,598; `afterHook`
+from 1,734 to 6,534; `initialize` at most 390,360. The launch suite on the local fork:
+`beforeHook` from 3,524 to 206,189, median 83,579; `afterHook` at most 3,734.
