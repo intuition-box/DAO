@@ -1,7 +1,8 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0157). It lands as the first
-upgrade of the enforcer's proxy on 1155, after a deployment and an upgrade on 13579.
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0161). It lands as the first
+upgrade of the enforcer's proxy on 1155, before the quests open (ADR 0158, proposed), with no
+deployment on 13579 (ADR 0161).
 
 ## Goal
 
@@ -29,11 +30,12 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | What a vote is | a deposit on `(entry, best of, scheduled domain)` or its counter-triple (ADR 0134) |
 | How a domain is resolved | a path from the scheduled domain up to the DAO, given by the redeemer and checked hop by hop by every link; the link's domain is on it, at most its depth above the scheduled domain (ADRs 0150, 0154) |
 | Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
-| Depth | `maxDepth` signed in each new link: the member's choice for a delegation or a relay, 0 (the domain only) to 5, 5 by default; the most, `MAX_PATH_HOPS` (8), for a manager link; a link signed before the upgrade reads as 5 (ADR 0153), whatever its domain, one quest included (ADR 0156) |
+| Depth | `maxDepth` signed in each new link: 8 for a delegation or a relay on every quest and 0 on one quest, until the delegation flow lets the member choose (ADR 0159); the most, `MAX_PATH_HOPS` (8), for a manager link; a link signed before the upgrade reads as 5 (ADR 0153), whatever its domain, one quest included (ADR 0156) |
 | Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed: the hops below its domain must be leaves of it (ADRs 0151, 0154) |
 | The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152) |
 | A delegation's domain | a domain hanging from the DAO by `is domain of`, or one below it, never the DAO itself: a domain added later gets its own delegations, each with its depth (ADR 0155) |
-| How it lands | an upgrade of the proxy through the Timelock, at the same address (ADRs 0110, 0120) |
+| How it lands | an upgrade of the proxy through the Timelock, at the same address (ADRs 0110, 0120), before the quests open (ADR 0158) |
+| The window | unchanged: from start + 3 days to end − 1 day; a window read from the end date alone would come with a later upgrade (ADR 0160) |
 
 ## Contract change (`QuestVoteEnforcer`)
 
@@ -121,23 +123,28 @@ schedule's does.
 
 ## App and scripts
 
+For the opening on v3 (ADR 0158): #111 sends the args with the path, #112 signs the new terms,
+and #113 has the Safe's scheduling batch back a quest's link. The rest comes after the opening.
+
 - **`packages/core`**
   - `domain-tree.ts` (new): reads, from the enforcer and the MultiVault on chain, the path of a
     vote on a quest, the quests then the DAO (ADR 0134), and for each hop the first listed admin
     who holds its link on the default curve. On the enforcer on the quests, which reads past the
     path, the path stops at the deployment's top and its hops go unread (ADR 0157). Reading a
     deeper tree from the indexer, and a snapshot's leaves, root and proofs, are not built yet.
-  - `quest-vote-enforcer.ts`: the new terms and args, the only args the app sends (ADR 0157);
-    the v2 terms still decode.
+  - `quest-vote-enforcer.ts`: the new terms and args, the only args the app sends (ADR 0157).
+    The app signs the new terms where the enforcer answers `IS_DOMAIN_OF_ID()`, and the v2 terms
+    elsewhere (ADR 0159); the v2 terms still decode.
   - `manager-link.ts` and `chain-verification.ts`: the manager link names the DAO, at the most
-    depth, `MAX_PATH_HOPS` (ADR 0153).
-  - `delegation-domain.ts`: what a link covers comes from the tree, not from three levels.
-  - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: any scheduled domain; the batch backs
-    the domain's link when the Safe holds no shares on it.
-  - The resolution script reads any scheduled domain.
-- **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms. The
-  delegation flow lets the member choose the depth, as Mission 10's panel does, and each link shows
-  its reach (ADR 0153): "5 levels below" for a link signed for v2 (ADR 0156). The app sends the new
+    depth, `MAX_PATH_HOPS` (ADR 0153); the chain checks read the 224-byte terms.
+  - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: the batch backs a quest's link when the
+    Safe holds no shares on it; any scheduled domain after the opening.
+  - After the opening: `delegation-domain.ts`, what a link covers, from the tree rather than three
+    levels; the resolution script on any scheduled domain.
+- **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms, at
+  depth 8 on every quest and 0 on one quest (ADR 0159). The depth control, as Mission 10's panel
+  has it, comes after the opening in a draft pull request; each link then shows its reach (ADR
+  0153), "5 levels below" for a link signed for v2 (ADR 0156). The app sends the new
   args, with the path, to both versions: the enforcer on the quests reads their first fields as its
   own and ignores the path, so the upgrade and the app's release need no common moment (ADR 0157).
   The domain picker, the tree explorer and "why this vote passes or fails" are the Mission 11
@@ -157,20 +164,34 @@ schedule's does.
   then a quest vote and a vote in a domain added on the fork pass end to end; the same on 13579.
 - **`packages/core`:** the path search, the terms, the proofs.
 
-## Testnet and mainnet
+## The launch on v3 (ADRs 0158, 0161)
 
-1. **13579:** deploy v2 with its script, then upgrade it to step 2 through its Timelock, as on
-   1155; the end-to-end flows with the OWS test wallets.
-2. **1155, Safe batch 1:** the vault's minimum on the three links the graph batch created, which
-   the Safe does not hold:
+On 1155, before the quests open, each write signed by the lead developer. Nothing is deployed on
+13579.
+
+1. **The v3 implementation,** deployed from the lead developer's wallet and verified on the
+   explorer.
+2. **Safe batch 1:** the vault's minimum on the three links the graph batch created, which the
+   Safe does not hold:
    - `(Intuition.box Quest, is domain of, DAO)` `0x5cb0b983121d9e5cdbbfd29f3007dd1e28458c18073c9a3f6a10b4fec4e4b5b0`
    - `(Quest #1, is subdomain of, Intuition.box Quest)` `0xbf29f4545475a9a987eab526bb685e120a2afbd677aa80a7a66cc930259fdfb5`
    - `(Quest #2, is subdomain of, Intuition.box Quest)` `0xded194a10c93d1966a680744bb11bdd455b0fc05c66a524b014862f09c7aa263`
-3. **1155, Safe batch 2:** `schedule` then `execute` on the Timelock, in one batch while its
-   delay is 0, of `upgradeToAndCall(new implementation, initializeDomainTree(is domain of))`.
-   `is domain of` is `0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83`. The
-   upgrade comes before the Safe raises the delay (ADR 0132), or 7 days after the schedule.
-4. The manifest gains `isDomainOfId` and the new implementation; small votes on 1155.
+3. **Safe batch 2:** `schedule` then `execute` on the Timelock, in one batch while its delay is 0,
+   of `upgradeToAndCall(new implementation, initializeDomainTree(is domain of))`. `is domain of`
+   is `0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83`. The upgrade comes
+   before the Safe raises the delay (ADR 0132).
+4. **The manifest** gains `isDomainOfId` and the new implementation.
+5. **The app goes live** from `main`, with #100 and #110 to #113 merged: from then on it signs the
+   224-byte terms.
+6. **Before the opening:** a live own vote through a manager link with the 224-byte terms, and a
+   delegated vote simulated on the live proxy, which stops at the window check (ADR 0161).
+7. **The Safe schedules the quests:** quests 1 and 2, whose links batch 1 backs; from quest 3, the
+   scheduling batch backs the quest's link (#113).
+8. **The first window:** a delegated vote and a carrier's vote, live.
+
+Batch 1 lands before batch 2: were the upgrade first, every vote under the DAO would revert
+`LinkNotHeld` until batch 1 lands. The app goes live after the upgrade, so that no member signs
+the v2 terms.
 
 ## Steps
 
@@ -178,7 +199,7 @@ schedule's does.
 2. The contract, tests first; `contract-reviewer` and the three Trail of Bits passes.
 3. `packages/core`, then the app's flows.
 4. The fork suites on 1155 and 13579.
-5. 13579, then 1155, by the runbook above.
+5. 1155, by the launch above (ADRs 0158, 0161).
 6. The issues for the contributors: the Mission 11 screens, the factory's design, the
    architecture doc and the user guide.
 
@@ -188,6 +209,10 @@ schedule's does.
   items `(item, best of, round)`, in place of `(value, is value of, intuition.box)` and
   `(line, is budget line of, intuition.box)` (`spec/plan/dao-app.md`, D6, D10, "to confirm").
 - **The contract's name:** the user renames it later.
+- **The depth control** in the delegation flow, after the opening: its range and default
+  (ADR 0159).
+- **A window read from the end date alone**, from the meeting of 2026-12-23, with a later upgrade
+  if adopted (ADR 0160).
 - **The delegation factory** of the Mission 11 brief: its design comes after the enforcer.
 - **The quest publisher on 1155:** the manifest has none, so the wallet shares each delegation
   itself (ADR 0027).
