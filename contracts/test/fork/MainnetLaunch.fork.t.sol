@@ -99,8 +99,8 @@ interface IMultiVaultConfig {
 ///           window. The Safe schedules, pauses and upgrades.
 ///         With `LAUNCH_ENFORCER` naming the deployed proxy, `LAUNCH_DEPLOYER` the wallet that
 ///         deployed it and `LAUNCH_DEPLOY_BLOCK` the block of its first transaction, on a fork taken
-///         after the deployment and before the Safe uses the new Timelock, the suite runs on the
-///         deployed contracts. It checks that their code is the build's, their settings the pins
+///         after the deployment and before the Safe's batch, the suite runs on the deployed
+///         contracts. It checks that their code is the build's, their settings the pins
 ///         and their powers the Safe's alone, and prints the batch and the hash the signers sign.
 ///         Runs only when `INTUITION_MAINNET_RPC` is set, against a local anvil fork; skipped
 ///         otherwise. The check of the links nobody holds yet skips itself once the Safe holds them.
@@ -1001,13 +1001,15 @@ contract MainnetLaunchForkTest is DelegationFork {
     }
 
     /// `LAUNCH_DEPLOYER` created the implementation, the Timelock and the proxy at three nonces in a
-    /// row, in the script's order: a Timelock or a proxy it did not create, v2's among them, fails.
+    /// row, in the script's order: a Timelock or a proxy it did not create, v2's among them, fails,
+    /// and names what is missing (finding H-3).
     function _assertCreatedInARow(address impl, address t, address proxy) internal view {
         uint64 next = vm.getNonce(launchDeployer);
         bool found;
-        for (uint64 n; n + 3 <= next && !found; ++n) {
+        for (uint64 n; n < next && !found; ++n) {
             if (vm.computeCreateAddress(launchDeployer, n) != impl) continue;
             found = true;
+            assertLt(uint256(n) + 2, next, "the deployer did not create a Timelock and a proxy after the implementation");
             assertEq(vm.computeCreateAddress(launchDeployer, n + 1), t, "the deployer did not create the Timelock next");
             assertEq(vm.computeCreateAddress(launchDeployer, n + 2), proxy, "the deployer did not create the proxy next");
             console2.log(string.concat("created at the deployer's nonces ", vm.toString(n), " to ", vm.toString(n + 2)));
