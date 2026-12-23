@@ -25,9 +25,8 @@ export interface SafeScheduleInput {
     id: Hex;
     subdomainOfId: Hex;
     collectionId: Hex;
-    isCreated: boolean;
-    /** whether the Safe holds shares on it on the default curve: the enforcer on the domain tree refuses a link no listed admin holds (`LinkNotHeld`) */
-    isHeld: boolean;
+    /** `missing` before anyone creates it; `created` while the Safe holds no shares on it on the default curve; `held` once it does, as the enforcer on the domain tree requires of every link (`LinkNotHeld`) */
+    status: "missing" | "created" | "held";
   };
 }
 
@@ -84,10 +83,10 @@ export function safeScheduleCalls(
     };
   });
   const { claim } = input;
-  const creates = !claim.isCreated;
+  const isClaimMissing = claim.status === "missing";
   const links = [
     ...schedules.map((s) => s.link),
-    ...(creates
+    ...(isClaimMissing
       ? [[questId, claim.subdomainOfId, claim.collectionId] as const]
       : []),
   ];
@@ -95,7 +94,7 @@ export function safeScheduleCalls(
     const claimLabel =
       "the claim (quest, is subdomain of, Intuition.box Quest)";
     const what = schedules.length
-      ? `create the schedule triples ${schedules.map((s) => s.label).join(", ")}${creates ? ` and ${claimLabel}` : ""}`
+      ? `create the schedule triples ${schedules.map((s) => s.label).join(", ")}${isClaimMissing ? ` and ${claimLabel}` : ""}`
       : `create ${claimLabel}`;
     calls.push({
       what,
@@ -111,16 +110,20 @@ export function safeScheduleCalls(
           links.map(() => input.tripleCost),
         ],
       }),
-      creates: [...schedules.map((s) => s.id), ...(creates ? [claim.id] : [])],
+      creates: [
+        ...schedules.map((s) => s.id),
+        ...(isClaimMissing ? [claim.id] : []),
+      ],
     });
   }
 
-  const stakes = [...plan.stakes, ...(claim.isHeld ? [] : [claim.id])];
+  const isClaimHeld = claim.status === "held";
+  const stakes = [...plan.stakes, ...(isClaimHeld ? [] : [claim.id])];
   if (stakes.length) {
     const dates = plan.stakes.length
       ? `${plan.stakes.length} schedule triple${plan.stakes.length === 1 ? "" : "s"}`
       : "";
-    const backed = claim.isHeld
+    const backed = isClaimHeld
       ? dates
       : `${dates ? `${dates} and ` : ""}the claim (quest, is subdomain of, Intuition.box Quest)`;
     calls.push({

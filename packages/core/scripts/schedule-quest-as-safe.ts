@@ -255,8 +255,7 @@ const calls = safeScheduleCalls({
     id: claimId,
     subdomainOfId,
     collectionId,
-    isCreated: isClaimCreated,
-    isHeld: claimShares > 0n,
+    status: !isClaimCreated ? "missing" : claimShares > 0n ? "held" : "created",
   },
 });
 const total = calls.reduce((sum, { value }) => sum + value, 0n);

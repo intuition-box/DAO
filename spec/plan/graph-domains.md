@@ -140,7 +140,7 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
     may mix them with the shorter ones, on the live tree only (ADR 0162). The follow keeps a
     link's layout (ADR 0162).
   - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: the batch backs a quest's link when the
-    Safe holds no shares on it; any scheduled domain after the opening.
+    Safe holds no shares on it (ADR 0164); any scheduled domain after the opening.
   - After the opening: `delegation-domain.ts`, what a link covers, from the tree rather than three
     levels; the resolution script on any scheduled domain.
 - **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms, at
