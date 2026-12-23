@@ -207,7 +207,9 @@ abstract contract DelegationFork is Test {
         return Caveat({enforcer: address(enforcer), terms: abi.encode(wallet, domainId, cap), args: ""});
     }
 
-    function _managerQve(address wallet, address dm) internal view returns (Caveat memory) {
+    /// The manager link's enforcer caveat on the quests' level; a suite on a chain whose manager
+    /// links name the DAO overrides it (spec ADR 0152).
+    function _managerQve(address wallet, address dm) internal view virtual returns (Caveat memory) {
         return Caveat({enforcer: address(enforcer), terms: abi.encode(wallet, collection, MANAGER_CAP, dm), args: ""});
     }
 
