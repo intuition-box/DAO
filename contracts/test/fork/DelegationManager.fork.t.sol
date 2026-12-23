@@ -80,6 +80,7 @@ contract DelegationManagerForkTest is DelegationFork {
                 collectionId: collection,
                 bestOfId: BEST_OF,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: STARTS_ON,
                 endsOnId: ENDS_ON,
                 delegateOpens: OPENS,
@@ -91,9 +92,6 @@ contract DelegationManagerForkTest is DelegationFork {
             admins
         );
         vm.label(address(enforcer), "QuestVoteEnforcerProxy");
-        // The Timelock sets the tree's top predicate once the proxy is deployed (spec ADR 0154).
-        vm.prank(makeAddr("timelock"));
-        enforcer.initializeDomainTree(isDomainOf);
         vm.deal(admin, 10 ether);
 
         quest = _atom(fixtures, "delegation-manager-fork-fixture: quest");

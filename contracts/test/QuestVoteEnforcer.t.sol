@@ -94,15 +94,13 @@ contract QuestVoteEnforcerTest is Test {
         // `initialize` requires the DAO and the collection to be created terms.
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
-        // `initializeDomainTree` requires the `is domain of` atom to be created (ADR 0150).
+        // `initialize` requires the `is domain of` atom to be created (ADRs 0150, 0166).
         vault.setTermCreated(isDomainOf, true);
         // `initialize` requires code at the DelegationManager (ADR 0122); a lone STOP answers
         // nothing, so every read of it in this suite is mocked.
         vm.etch(manager, hex"00");
         implementation = new QuestVoteEnforcer();
         enforcer = _proxy(_config(), enforcerOwner, _admins1(admin));
-        vm.prank(timelock);
-        enforcer.initializeDomainTree(isDomainOf);
 
         // The tree (ADRs 0134, 0150): the quests hang from the DAO, `quest` and `otherQuest` from
         // the quests, each link held by the admin; `outsideQuest` hangs from nothing. Someone made
@@ -133,6 +131,7 @@ contract QuestVoteEnforcerTest is Test {
             collectionId: collection,
             bestOfId: bestOf,
             subdomainOfId: subdomainOf,
+            isDomainOfId: isDomainOf,
             startsOnId: startsOn,
             endsOnId: endsOn,
             delegateOpens: OPENS,
@@ -414,6 +413,7 @@ contract QuestVoteEnforcerTest is Test {
         assertEq(enforcer.COLLECTION_ID(), collection);
         assertEq(enforcer.BEST_OF_ID(), bestOf);
         assertEq(enforcer.SUBDOMAIN_OF_ID(), subdomainOf);
+        assertEq(enforcer.IS_DOMAIN_OF_ID(), isDomainOf);
         assertEq(enforcer.STARTS_ON_ID(), startsOn);
         assertEq(enforcer.ENDS_ON_ID(), endsOn);
         assertEq(enforcer.DELEGATE_OPENS(), OPENS);
@@ -432,6 +432,7 @@ contract QuestVoteEnforcerTest is Test {
         assertEq(address(implementation.MULTI_VAULT()), address(0));
         assertEq(address(implementation.DELEGATION_MANAGER()), address(0));
         assertEq(implementation.DAO_ID(), bytes32(0));
+        assertEq(implementation.IS_DOMAIN_OF_ID(), bytes32(0));
         assertEq(implementation.owner(), address(0));
         assertEq(implementation.timelock(), address(0));
         assertEq(implementation.pauser(), address(0));
@@ -540,6 +541,24 @@ contract QuestVoteEnforcerTest is Test {
         _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
+    /// `is domain of` comes with the other settings: a proxy cannot start without the predicate the
+    /// tree's top links use (ADRs 0150, 0166).
+    function test_RevertWhen_InitializeIsDomainOfIsZero() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.isDomainOfId = bytes32(0);
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
+    }
+
+    function testFuzz_RevertWhen_InitializeIsDomainOfIsAnyUncreatedTerm(bytes32 isDomainOfId) public {
+        vm.assume(isDomainOfId != bytes32(0) && !vault.isTermCreated(isDomainOfId));
+        QuestVoteEnforcer.Config memory c = _config();
+        c.isDomainOfId = isDomainOfId;
+        _expectDeployRevert(
+            _initData(c, enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, isDomainOfId)
+        );
+    }
+
     function test_RevertWhen_InitializeStartsOnIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.startsOnId = bytes32(0);
@@ -624,65 +643,6 @@ contract QuestVoteEnforcerTest is Test {
     }
 
     ////////////////////////////// Upgrades: the Timelock only (ADR 0110) //////////////////////////////
-
-    ////////////////////////////// The domain tree's reinitializer (ADR 0150) //////////////////////////////
-
-    function test_InitializeDomainTree_SetsThePredicateAndEmits() public {
-        QuestVoteEnforcer fresh = _proxy(_config(), enforcerOwner, _admins1(admin));
-        assertEq(fresh.IS_DOMAIN_OF_ID(), bytes32(0));
-        vm.expectEmit(address(fresh));
-        emit QuestVoteEnforcer.DomainTreeInitialized(isDomainOf);
-        vm.prank(timelock);
-        fresh.initializeDomainTree(isDomainOf);
-        assertEq(fresh.IS_DOMAIN_OF_ID(), isDomainOf);
-        assertEq(enforcer.IS_DOMAIN_OF_ID(), isDomainOf, "setUp's proxy");
-    }
-
-    /// Only the Timelock sets it, as the call of its `upgradeToAndCall`: nobody can set it first.
-    function testFuzz_RevertWhen_InitializeDomainTreeByAnyoneButTheTimelock(address caller) public {
-        vm.assume(caller != timelock);
-        QuestVoteEnforcer fresh = _proxy(_config(), enforcerOwner, _admins1(admin));
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, caller));
-        vm.prank(caller);
-        fresh.initializeDomainTree(isDomainOf);
-    }
-
-    function test_RevertWhen_InitializeDomainTreeRunsTwice() public {
-        vm.expectRevert(Initializable.InvalidInitialization.selector);
-        vm.prank(timelock);
-        enforcer.initializeDomainTree(isDomainOf);
-    }
-
-    function test_RevertWhen_InitializeDomainTreeRunsOnTheImplementation() public {
-        vm.expectRevert(Initializable.InvalidInitialization.selector);
-        vm.prank(timelock);
-        implementation.initializeDomainTree(isDomainOf);
-    }
-
-    function test_RevertWhen_InitializeDomainTreeIdIsZero() public {
-        QuestVoteEnforcer fresh = _proxy(_config(), enforcerOwner, _admins1(admin));
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        vm.prank(timelock);
-        fresh.initializeDomainTree(bytes32(0));
-    }
-
-    function test_RevertWhen_InitializeDomainTreeIdIsNotCreated() public {
-        QuestVoteEnforcer fresh = _proxy(_config(), enforcerOwner, _admins1(admin));
-        bytes32 uncreated = keccak256("no such atom");
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, uncreated));
-        vm.prank(timelock);
-        fresh.initializeDomainTree(uncreated);
-    }
-
-    /// In the upgrade's own call, from the Timelock: the upgrade and the predicate land together.
-    function test_InitializeDomainTree_RunsInTheUpgradesOwnCall() public {
-        QuestVoteEnforcer fresh = _proxy(_config(), enforcerOwner, _admins1(admin));
-        QuestVoteEnforcer next = new QuestVoteEnforcer();
-        vm.prank(timelock);
-        fresh.upgradeToAndCall(address(next), abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (isDomainOf)));
-        assertEq(_implementationOf(fresh), address(next));
-        assertEq(fresh.IS_DOMAIN_OF_ID(), isDomainOf);
-    }
 
     function _implementationOf(QuestVoteEnforcer proxy) internal view returns (address) {
         return address(uint160(uint256(vm.load(address(proxy), ERC1967Utils.IMPLEMENTATION_SLOT))));
@@ -1766,21 +1726,6 @@ contract QuestVoteEnforcerTest is Test {
         );
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.HopAdminsMismatch.selector, 3, 2));
         _hook(_terms(), args, _deposit(wallet, tripleA, STAKE), delegate);
-    }
-
-    /// Before `initializeDomainTree` no hop reaches the DAO, so no vote on a session under it passes,
-    /// whatever the link's domain (ADR 0154).
-    function test_RevertWhen_TheDomainTreeIsNotInitialized() public {
-        _toWindow();
-        QuestVoteEnforcer fresh = _proxy(_config(), enforcerOwner, _admins1(admin));
-        bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        bytes memory args = _args(quest, entryA);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, collection, bytes32(0), dao));
-        vm.prank(manager);
-        fresh.beforeHook(_termsWith(dao, CAP), args, singleMode, exec, HASH, address(0), delegate);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, collection, bytes32(0), dao));
-        vm.prank(manager);
-        fresh.beforeHook(_termsWith(quest, CAP), args, singleMode, exec, HASH, address(0), delegate);
     }
 
     ////////////////////////////// The depth (ADR 0153) //////////////////////////////

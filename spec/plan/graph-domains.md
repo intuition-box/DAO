@@ -1,8 +1,8 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163). It lands on a new
-proxy on 1155, before the quests open (ADRs 0158, proposed, and 0163), with no deployment on
-13579 (ADR 0161).
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0166). It lands on
+a new proxy on 1155, before the quests open (ADRs 0158, proposed, and 0163), with no deployment
+on 13579 (ADR 0161).
 
 ## Goal
 
@@ -30,11 +30,11 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | What a vote is | a deposit on `(entry, best of, scheduled domain)` or its counter-triple (ADR 0134) |
 | How a domain is resolved | a path from the scheduled domain up to the DAO, given by the redeemer and checked hop by hop by every link; the link's domain is on it, at most its depth above the scheduled domain (ADRs 0150, 0154) |
 | Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
-| Depth | `maxDepth` signed in each new link: 8 for a delegation or a relay on every quest and 0 on one quest, until the delegation flow lets the member choose (ADR 0159); the most, `MAX_PATH_HOPS` (8), for a manager link; a link signed before the upgrade reads as 5 (ADR 0153), whatever its domain, one quest included (ADR 0156) |
+| Depth | `maxDepth` signed in each new link: 8 for a delegation or a relay on every quest and 0 on one quest, until the delegation flow lets the member choose (ADR 0159); the most, `MAX_PATH_HOPS` (8), for a manager link; a link in v2's 160-byte layout reads as 5 (ADR 0153), whatever its domain, one quest included (ADR 0156) |
 | Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed: the hops below its domain must be leaves of it (ADRs 0151, 0154) |
 | The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152) |
 | A delegation's domain | a domain hanging from the DAO by `is domain of`, or one below it, never the DAO itself: a domain added later gets its own delegations, each with its depth (ADR 0155) |
-| How it lands | an upgrade of the proxy through the Timelock, at the same address (ADRs 0110, 0120), before the quests open (ADR 0158) |
+| How it lands | a new implementation, Timelock and proxy from the deploy script, `is domain of` set by `initialize`, then one Safe batch that backs the links, before the quests open; the v2 proxy is retired, never upgraded (ADRs 0158, 0163, 0166) |
 | The window | unchanged: from start + 3 days to end − 1 day; a window read from the end date alone would come with a later upgrade (ADR 0160) |
 
 ## Contract change (`QuestVoteEnforcer`)
@@ -105,11 +105,8 @@ schedule's does.
 
 - One member appended to the namespace: `isDomainOfId` (slot 13). Nothing moves (ADR 0114); the
   layout file and its test pin it.
-- A reinitializer, `initializeDomainTree(isDomainOfId)`, version 2, runs in the upgrade's own
-  call (`upgradeToAndCall` from the Timelock). Only the Timelock calls it; it refuses a zero or
-  uncreated id and emits `DomainTreeInitialized`. A proxy deployed after this version gets it by
-  a Timelock call after `initialize`; until then no path reaches the DAO, so no vote on a session
-  under the DAO passes, own votes included (ADR 0154).
+- `initialize` sets `isDomainOfId` with the other settings and refuses a zero or uncreated id
+  (ADR 0166): every path to the DAO ends with an `is domain of` hop (ADR 0154).
 - `COLLECTION_ID()` stays readable; the rules no longer read it.
 
 ### Limits
@@ -158,14 +155,14 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
 - **Unit:** every new revert path; fuzz on the path's length, its content, `maxDepth` and the
   hop admins; invariants: every vote deposits for the owner, on the default curve, a use flag is
   never cleared, no path passes beyond `MAX_PATH_HOPS`.
-- **Upgrade:** a v2 proxy holding admins and use flags is upgraded with the reinitializer; the
-  layout is unchanged; a link signed for v2 still votes, with depth 5.
+- **Upgrade:** the layout only grows; a later version's setup runs in the upgrade's own call, and a
+  link signed before an upgrade still votes after it.
 - **Snapshot:** a link added after the signature is refused under a root and accepted on the live
   tree.
 - **Fork:** on 1155, the deploy script deploys v3 on a new proxy and the Safe's batch backs the
-  links and sets the tree through the Timelock. Then the links the app signs on v3 vote end to end:
-  the manager link, a delegation on every quest and on one quest, a relay and a carrier's vote, in
-  and outside the window (ADR 0163). Nothing runs on 13579 (ADR 0161).
+  links. Then the links the app signs on v3 vote end to end: the manager link, a delegation on
+  every quest and on one quest, a relay and a carrier's vote, in and outside the window (ADR
+  0163). Nothing is deployed on 13579 (ADR 0161).
 - **`packages/core`:** the path search, the terms, the proofs.
 
 ## The launch on v3 (ADRs 0158, 0161, 0163)
@@ -175,7 +172,9 @@ On 1155, before the quests open, each write signed by the lead developer. Nothin
 
 1. **The v3 deployment,** from the lead developer's wallet with `DeployQuestVoteEnforcer.s.sol`: a
    new implementation, a new Timelock at delay 0 and a new proxy, the Safe its owner, pauser and
-   only admin. Each is verified on the explorer.
+   only admin, `is domain of`
+   (`0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83`) among its settings (ADR
+   0166). Each is verified on the explorer.
 2. **The rehearsal on the deployed contracts:** `MainnetLaunch.fork.t.sol`, with
    `LAUNCH_ENFORCER` and `LAUNCH_DEPLOYER`, on a fork taken after the deployment and before the
    Safe's batch (`contracts/.env.example`). It checks that their code is the build's and their
@@ -186,9 +185,6 @@ On 1155, before the quests open, each write signed by the lead developer. Nothin
      - `(Intuition.box Quest, is domain of, DAO)` `0x5cb0b983121d9e5cdbbfd29f3007dd1e28458c18073c9a3f6a10b4fec4e4b5b0`
      - `(Quest #1, is subdomain of, Intuition.box Quest)` `0xbf29f4545475a9a987eab526bb685e120a2afbd677aa80a7a66cc930259fdfb5`
      - `(Quest #2, is subdomain of, Intuition.box Quest)` `0xded194a10c93d1966a680744bb11bdd455b0fc05c66a524b014862f09c7aa263`
-   - `schedule` then `execute` on the new Timelock, while its delay is 0, of
-     `initializeDomainTree(is domain of)` on the new proxy. `is domain of` is
-     `0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83`;
    - if the user chooses it when the batch is prepared, `pause()` on the v2 proxy.
 4. **The manifest** names the new proxy, Timelock and implementation, and `isDomainOfId`.
 5. **The app goes live** from `main`, with #100 and #110 to #113 merged: it signs the 224-byte
@@ -199,8 +195,8 @@ On 1155, before the quests open, each write signed by the lead developer. Nothin
    scheduling batch backs the quest's link (#113).
 8. **The first window:** a delegated vote and a carrier's vote, live.
 
-Until the Safe's batch lands, no path reaches the DAO and no vote passes (ADR 0154): the app goes
-live after it.
+Until the Safe's batch lands, the Safe holds none of the tree's links, so no vote passes (ADR
+0154): the app goes live after it.
 
 ## Steps
 

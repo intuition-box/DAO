@@ -14,7 +14,7 @@ contract QuestVoteEnforcerV3Mock is QuestVoteEnforcer {
 
     /// @notice Writes the appended member, once, inside the scheduled `upgradeToAndCall`.
     /// @param _marker The value to write.
-    function initializeV3(uint256 _marker) external reinitializer(4) {
+    function initializeV3(uint256 _marker) external reinitializer(3) {
         // The Timelock is the caller of `upgradeToAndCall`, which delegatecalls this setup.
         if (msg.sender != this.timelock()) revert NotTheTimelock(msg.sender);
         bytes32 slot_ = bytes32(uint256(NAMESPACE) + APPENDED_OFFSET);

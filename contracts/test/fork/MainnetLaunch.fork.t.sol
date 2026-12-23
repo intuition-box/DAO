@@ -44,23 +44,21 @@ interface IMultiVaultConfig {
         returns (address, address, uint256, address, uint256 minDeposit, uint256, uint256, uint256);
 }
 
-/// @notice The launch on v3 on a fork of 1155, in its order (spec ADRs 0138-0140, 0163).
+/// @notice The launch on v3 on a fork of 1155, in its order (spec ADRs 0138-0140, 0163, 0166).
 ///         - setUp sends, from the DAO's Safe, the calls the graph script prints for its batch,
 ///           when the fork's block predates it (spec ADRs 0127, 0134).
-///         - The deploy script deploys v3 on a new proxy, with the settings it pins and the Safe its
-///           only admin.
-///         - The Safe's batch backs the tree's three links and sets `is domain of` through the new
-///           Timelock.
+///         - The deploy script deploys v3 on a new proxy, with the settings it pins, `is domain of`
+///           among them, and the Safe its only admin.
+///         - The Safe's batch backs the tree's three links.
 ///         - Then the links the app signs on v3 vote (spec ADR 0159): the manager link, delegations
 ///           on every quest and on one quest, relays and a carrier's vote, in and outside the
 ///           window. The Safe schedules, pauses and upgrades.
 ///         With `LAUNCH_ENFORCER` naming the deployed proxy and `LAUNCH_DEPLOYER` the wallet that
 ///         deployed it, on a fork taken after the deployment and before the Safe's batch, the suite
 ///         runs on the deployed contracts, checks that their code is the build's and their settings
-///         the pins, and prints the batch for the signers to compare with Den's; setUp refuses a
-///         fork taken after the batch. Runs only when `INTUITION_MAINNET_RPC` is set, against a
-///         local anvil fork; skipped otherwise. Without `LAUNCH_ENFORCER`, the check of the links
-///         nobody holds yet skips itself once the Safe holds them.
+///         the pins, and prints the batch for the signers to compare with Den's. Runs only when
+///         `INTUITION_MAINNET_RPC` is set, against a local anvil fork; skipped otherwise. The check
+///         of the links nobody holds yet skips itself once the Safe holds them.
 contract MainnetLaunchForkTest is DelegationFork {
     IMultiVault internal constant MAINNET_VAULT = IMultiVault(0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e);
     address internal constant SAFE = 0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658;
@@ -140,9 +138,6 @@ contract MainnetLaunchForkTest is DelegationFork {
         if (deployed != address(0)) {
             launchDeployer = vm.envAddress("LAUNCH_DEPLOYER");
             assertGt(deployed.code.length, 0, "LAUNCH_ENFORCER holds no code at the fork's block");
-            assertEq(
-                QuestVoteEnforcer(deployed).IS_DOMAIN_OF_ID(), bytes32(0), "the Safe's batch landed: fork before it"
-            );
         }
         // Once the graph exists, the Safe pays its own batch with what it holds (4.1 TRUST on
         // 2026-12-23). The fork then tops it up for the graph batch, the fixtures and the schedules.
@@ -204,12 +199,6 @@ contract MainnetLaunchForkTest is DelegationFork {
         _sendTheSafesBatch();
     }
 
-    /// `_launch` with the batch's last two calls only: the tree is set, and nobody holds its links.
-    function _launchWithoutTheLinks() internal {
-        _deployAndOnboard();
-        _sendTheSafesCalls(3, 2);
-    }
-
     /// The deployment, with no call of the Safe's batch yet, and the fixtures.
     function _deployAndOnboard() internal {
         DeployQuestVoteEnforcer.Deployment memory d = _deployment();
@@ -248,38 +237,31 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertEq(links[2], QUEST_2_LINK, "quest 2's link is not the plan's");
     }
 
-    /// The Safe's batch after the deployment, call by call, as Den sends it (spec ADR 0163):
-    /// - the vault's minimum on each of the tree's three links (spec ADR 0154);
-    /// - the schedule, then the execution, of `initializeDomainTree(is domain of)` on the new
-    ///   Timelock at delay 0 (spec ADRs 0132, 0150).
+    /// The Safe's batch after the deployment, call by call, as Den sends it (spec ADRs 0163, 0166):
+    /// the vault's minimum on each of the tree's three links (spec ADR 0154). `initialize` set
+    /// `is domain of`, so the batch calls neither the new proxy nor its Timelock.
     function _theSafesBatch() internal view returns (address[] memory to, uint256[] memory value, bytes[] memory data) {
         (,,,, uint256 minDeposit,,,) = IMultiVaultConfig(address(vault)).getGeneralConfig();
         bytes32[3] memory links = _theTreesLinks();
-        to = new address[](5);
-        value = new uint256[](5);
-        data = new bytes[](5);
+        to = new address[](3);
+        value = new uint256[](3);
+        data = new bytes[](3);
         for (uint256 i; i < links.length; ++i) {
             to[i] = address(vault);
             value[i] = minDeposit;
             data[i] = abi.encodeCall(IMultiVault.deposit, (SAFE, links[i], curveId, 0));
         }
-        bytes memory setTree = abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (_isDomainOf()));
-        to[3] = address(timelock);
-        data[3] =
-            abi.encodeCall(TimelockController.schedule, (address(enforcer), 0, setTree, bytes32(0), bytes32(0), 0));
-        to[4] = address(timelock);
-        data[4] = abi.encodeCall(TimelockController.execute, (address(enforcer), 0, setTree, bytes32(0), bytes32(0)));
     }
 
     /// Sends the Safe's batch as the Safe, from the Safe's own balance.
     function _sendTheSafesBatch() internal {
-        _sendTheSafesCalls(0, 5);
+        (address[] memory to, uint256[] memory value, bytes[] memory data) = _theSafesBatch();
+        _sendAsTheSafe(to, value, data);
     }
 
-    /// Sends `count` calls of the Safe's batch from the call at `first`, each as the Safe.
-    function _sendTheSafesCalls(uint256 first, uint256 count) internal {
-        (address[] memory to, uint256[] memory value, bytes[] memory data) = _theSafesBatch();
-        for (uint256 i = first; i < first + count; ++i) {
+    /// Sends each call as the Safe, in order.
+    function _sendAsTheSafe(address[] memory to, uint256[] memory value, bytes[] memory data) internal {
+        for (uint256 i; i < to.length; ++i) {
             vm.prank(SAFE);
             (bool ok, bytes memory reason) = to[i].call{value: value[i]}(data[i]);
             if (!ok) {
@@ -322,6 +304,7 @@ contract MainnetLaunchForkTest is DelegationFork {
         c.collectionId = proxy.COLLECTION_ID();
         c.bestOfId = proxy.BEST_OF_ID();
         c.subdomainOfId = proxy.SUBDOMAIN_OF_ID();
+        c.isDomainOfId = proxy.IS_DOMAIN_OF_ID();
         c.startsOnId = proxy.STARTS_ON_ID();
         c.endsOnId = proxy.ENDS_ON_ID();
         c.delegateOpens = proxy.DELEGATE_OPENS();
@@ -461,6 +444,8 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertTrue(_isTriple(script.MAINNET_DAO_ID()), "no DAO triple");
         assertEq(vault.calculateAtomId(bytes(IS_SUBDOMAIN_OF)), script.MAINNET_SUBDOMAIN_OF_ID());
         assertTrue(vault.isAtom(script.MAINNET_SUBDOMAIN_OF_ID()), "no is subdomain of atom");
+        assertEq(vault.calculateAtomId(bytes(IS_DOMAIN_OF)), script.MAINNET_IS_DOMAIN_OF_ID());
+        assertTrue(vault.isAtom(script.MAINNET_IS_DOMAIN_OF_ID()), "no is domain of atom");
         bytes32 subdomainOf = script.MAINNET_SUBDOMAIN_OF_ID();
         assertTrue(_isTriple(vault.calculateTripleId(QUEST_1, subdomainOf, MAINNET_COLLECTION)), "quest 1 not filed");
         assertTrue(_isTriple(vault.calculateTripleId(QUEST_2, subdomainOf, MAINNET_COLLECTION)), "quest 2 not filed");
@@ -475,6 +460,7 @@ contract MainnetLaunchForkTest is DelegationFork {
         vm.setEnv("COLLECTION_TERM_ID", vm.toString(QUEST_1));
         vm.setEnv("BEST_OF_TERM_ID", vm.toString(QUEST_2));
         vm.setEnv("SUBDOMAIN_OF_TERM_ID", vm.toString(INTUITION_BOX));
+        vm.setEnv("IS_DOMAIN_OF_TERM_ID", vm.toString(DAO_ATOM));
         vm.setEnv("STARTS_ON_TERM_ID", vm.toString(QUEST_1));
         vm.setEnv("ENDS_ON_TERM_ID", vm.toString(QUEST_2));
         vm.setEnv("SAFE_ADDRESS", vm.toString(APP_ADMIN));
@@ -488,6 +474,7 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertEq(e.COLLECTION_ID(), pinned.collectionId);
         assertEq(e.BEST_OF_ID(), pinned.bestOfId);
         assertEq(e.SUBDOMAIN_OF_ID(), pinned.subdomainOfId);
+        assertEq(e.IS_DOMAIN_OF_ID(), pinned.isDomainOfId);
         assertEq(e.STARTS_ON_ID(), pinned.startsOnId);
         assertEq(e.ENDS_ON_ID(), pinned.endsOnId);
         assertEq(e.DELEGATE_OPENS(), pinned.delegateOpens);
@@ -515,6 +502,21 @@ contract MainnetLaunchForkTest is DelegationFork {
             assertFalse(t.hasRole(roles[i], deployer), "the deployer kept a role");
             assertFalse(t.hasRole(roles[i], address(0)), "anyone holds a role");
         }
+    }
+
+    /// The settings are set once, by the deployment: `initialize` refuses on the proxy and on the
+    /// implementation, whoever calls it, so nobody sets `is domain of` again (spec ADRs 0110, 0166).
+    function test_Deploy_RevertWhen_TheSettingsAreSetAgain() public {
+        _deployAndOnboard();
+        QuestVoteEnforcer.Config memory c = _configOf(enforcer);
+        address[] memory a = _safeAlone();
+        address t = address(timelock);
+        vm.prank(SAFE);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        enforcer.initialize(c, SAFE, t, SAFE, a);
+        vm.prank(t);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        implementation.initialize(c, SAFE, t, SAFE, a);
     }
 
     /// Before the Safe's batch, the `is subdomain of` atom is missing: the deployment stops, so the
@@ -734,7 +736,7 @@ contract MainnetLaunchForkTest is DelegationFork {
     /// counts only while a listed admin holds it (spec ADRs 0150, 0154). Once the Safe backs them,
     /// the same vote passes, with no new signature.
     function test_Launch_RevertWhen_TheSafeHoldsNoLinkYet() public {
-        _launchWithoutTheLinks();
+        _deployAndOnboard();
         bytes32 questLink = vault.calculateTripleId(QUEST_2, script.MAINNET_SUBDOMAIN_OF_ID(), collection);
         if (vault.getShares(SAFE, questLink, curveId) > 0) {
             vm.skip(true, "the Safe holds the link at the fork's block");
@@ -743,7 +745,7 @@ contract MainnetLaunchForkTest is DelegationFork {
         bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE));
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, questLink, SAFE));
         _redeemAs(owner.dm, ctx, exec);
-        _sendTheSafesCalls(0, 3);
+        _sendTheSafesBatch();
         _redeemAs(owner.dm, ctx, exec);
         assertGt(
             vault.getShares(owner.wallet, entryOnQuest2, curveId), 0, "the vote did not pass once the links are held"
@@ -832,7 +834,7 @@ contract MainnetLaunchForkTest is DelegationFork {
 
     /// With `LAUNCH_ENFORCER`, the deployed contracts are those this build creates, with the settings
     /// the script pins: OpenZeppelin's proxy and Timelock, this build's implementation behind the
-    /// proxy, the Safe alone in every role, and the tree not set yet (spec ADRs 0110, 0138, 0163).
+    /// proxy, and the Safe alone in every role (spec ADRs 0110, 0138, 0163, 0166).
     function test_Deployed_TheCodeIsTheBuildsAndTheSettingsThePins() public {
         if (deployed == address(0)) vm.skip(true, "LAUNCH_ENFORCER is not set");
         DeployQuestVoteEnforcer.Deployment memory d = _deployment();
@@ -848,7 +850,6 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertTrue(d.enforcer.isAdmin(SAFE), "the Safe is not an admin");
         assertFalse(d.enforcer.isAdmin(launchDeployer), "the deploying wallet is an admin");
         assertFalse(d.enforcer.paused(), "the enforcer is paused");
-        assertEq(d.enforcer.IS_DOMAIN_OF_ID(), bytes32(0), "the tree is set");
         assertEq(uint64(uint256(vm.load(deployed, INITIALIZABLE))), 1, "the proxy is not at version 1");
         assertEq(uint64(uint256(vm.load(impl, INITIALIZABLE))), type(uint64).max, "the implementation can be set up");
         assertEq(t.getMinDelay(), 0, "the Timelock has a delay");
@@ -864,9 +865,9 @@ contract MainnetLaunchForkTest is DelegationFork {
     }
 
     /// The Safe's batch, printed call by call for the signers to compare with the transactions Den
-    /// shows before they sign (spec ADR 0163). Paid from the Safe's balance, it backs the tree's
-    /// three links with the vault's minimum and sets `is domain of` through the Timelock.
-    function test_Batch_TheSafesCallsBackTheLinksAndSetTheTree() public {
+    /// shows before they sign (spec ADRs 0163, 0166). Paid from the Safe's balance, it backs the
+    /// tree's three links with the vault's minimum.
+    function test_Batch_TheSafesCallsBackTheLinks() public {
         _deployAndOnboard();
         (address[] memory to, uint256[] memory value, bytes[] memory data) = _theSafesBatch();
         uint256 total;
@@ -882,40 +883,11 @@ contract MainnetLaunchForkTest is DelegationFork {
         uint256 balance = SAFE.balance;
         _sendTheSafesBatch();
         assertEq(SAFE.balance, balance - total, "the batch spent more than its values");
-        assertEq(enforcer.IS_DOMAIN_OF_ID(), IS_DOMAIN_OF_PINNED, "the tree is not set");
         bytes32[3] memory links = _theTreesLinks();
         for (uint256 i; i < links.length; ++i) {
             assertGt(vault.getShares(SAFE, links[i], curveId), 0, "the Safe does not hold a link");
         }
-        bytes memory setTree = abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (IS_DOMAIN_OF_PINNED));
-        bytes32 operation = timelock.hashOperation(address(enforcer), 0, setTree, bytes32(0), bytes32(0));
-        assertTrue(timelock.isOperationDone(operation), "the Timelock did not execute");
-        assertEq(uint64(uint256(vm.load(address(enforcer), INITIALIZABLE))), 2, "the proxy is not at version 2");
-    }
-
-    /// The tree is set through the Timelock only, and once: not by the Safe or the deploying wallet
-    /// directly, never on the implementation, and not again through the Timelock (spec ADRs 0110,
-    /// 0150).
-    function test_Batch_RevertWhen_TheTreeIsSetOutsideTheTimelockOrTwice() public {
-        _deployAndOnboard();
-        bytes32 id = _isDomainOf();
-        vm.prank(SAFE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, SAFE));
-        enforcer.initializeDomainTree(id);
-        vm.prank(launchDeployer);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, launchDeployer));
-        enforcer.initializeDomainTree(id);
-        vm.prank(address(timelock));
-        vm.expectRevert(Initializable.InvalidInitialization.selector);
-        implementation.initializeDomainTree(id);
-        _sendTheSafesBatch();
-        bytes memory again = abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (id));
-        bytes32 salt = bytes32(uint256(1));
-        vm.startPrank(SAFE);
-        timelock.schedule(address(enforcer), 0, again, bytes32(0), salt, 0);
-        vm.expectRevert(Initializable.InvalidInitialization.selector);
-        timelock.execute(address(enforcer), 0, again, bytes32(0), salt);
-        vm.stopPrank();
+        assertEq(enforcer.IS_DOMAIN_OF_ID(), IS_DOMAIN_OF_PINNED, "is domain of is not the pin");
     }
 
     ////////////////////////////// The links the app signs on v3, voting (spec ADR 0159) //////////////////////////////

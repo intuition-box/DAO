@@ -93,9 +93,6 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         vm.etch(manager, hex"00");
         implementation = new QuestVoteEnforcer();
         enforcer = EnforcerProxy.deploy(implementation, _config(), enforcerOwner, address(timelock), safe, admins);
-        // A proxy deployed with this version gets the domain tree by a Timelock call (spec ADR 0150).
-        vm.prank(address(timelock));
-        enforcer.initializeDomainTree(isDomainOf);
         v2 = new QuestVoteEnforcerV2Mock();
         vm.warp(START + OPENS);
     }
@@ -110,6 +107,7 @@ contract QuestVoteEnforcerUpgradeTest is Test {
             collectionId: collection,
             bestOfId: bestOf,
             subdomainOfId: subdomainOf,
+            isDomainOfId: isDomainOf,
             startsOnId: startsOn,
             endsOnId: endsOn,
             delegateOpens: OPENS,
@@ -414,7 +412,7 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         _scheduleOn(address(enforcer), data, DELAY);
         vm.warp(block.timestamp + DELAY);
         vm.expectEmit(address(enforcer));
-        emit Initializable.Initialized(3);
+        emit Initializable.Initialized(2);
         _executeOn(address(enforcer), data);
         assertEq(QuestVoteEnforcerV2Mock(address(enforcer)).version(), 2);
     }

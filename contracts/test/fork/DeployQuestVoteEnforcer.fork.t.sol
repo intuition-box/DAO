@@ -34,6 +34,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
     address internal deployer = makeAddr("deployer");
     bytes32 internal dao;
     bytes32 internal subdomainOf;
+    bytes32 internal isDomainOf;
     /// Testnet has no Safe contracts: a test wallet stands in for it (spec ADR 0110).
     address internal safe = makeAddr("safe");
     address internal admin1 = makeAddr("questAdmin1");
@@ -60,6 +61,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
             _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: intuition.box")
         );
         subdomainOf = _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: is subdomain of");
+        isDomainOf = _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: is domain of");
     }
 
     function _atom(address creator, string memory data) internal returns (bytes32 id) {
@@ -98,6 +100,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
             collectionId: COLLECTION,
             bestOfId: BEST_OF,
             subdomainOfId: subdomainOf,
+            isDomainOfId: isDomainOf,
             startsOnId: STARTS_ON,
             endsOnId: ENDS_ON,
             delegateOpens: OPENS,
@@ -124,6 +127,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         assertEq(e.COLLECTION_ID(), COLLECTION);
         assertEq(e.BEST_OF_ID(), BEST_OF);
         assertEq(e.SUBDOMAIN_OF_ID(), subdomainOf);
+        assertEq(e.IS_DOMAIN_OF_ID(), isDomainOf);
         assertEq(e.STARTS_ON_ID(), STARTS_ON);
         assertEq(e.ENDS_ON_ID(), ENDS_ON);
         assertEq(e.DELEGATE_OPENS(), OPENS);
@@ -172,6 +176,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         vm.setEnv("COLLECTION_TERM_ID", vm.toString(COLLECTION));
         vm.setEnv("BEST_OF_TERM_ID", vm.toString(BEST_OF));
         vm.setEnv("SUBDOMAIN_OF_TERM_ID", vm.toString(subdomainOf));
+        vm.setEnv("IS_DOMAIN_OF_TERM_ID", vm.toString(isDomainOf));
         vm.setEnv("STARTS_ON_TERM_ID", vm.toString(STARTS_ON));
         vm.setEnv("ENDS_ON_TERM_ID", vm.toString(ENDS_ON));
         vm.setEnv("SAFE_ADDRESS", vm.toString(safe));
@@ -186,6 +191,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         assertEq(e.COLLECTION_ID(), COLLECTION);
         assertEq(e.BEST_OF_ID(), BEST_OF);
         assertEq(e.SUBDOMAIN_OF_ID(), subdomainOf);
+        assertEq(e.IS_DOMAIN_OF_ID(), isDomainOf);
         assertEq(e.STARTS_ON_ID(), STARTS_ON);
         assertEq(e.ENDS_ON_ID(), ENDS_ON);
         assertEq(e.owner(), safe);
@@ -273,6 +279,17 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         address[] memory a = _admins();
         vm.expectRevert(
             abi.encodeWithSelector(DeployQuestVoteEnforcer.NotAnAtom.selector, "SUBDOMAIN_OF_TERM_ID", c.subdomainOfId)
+        );
+        script.deploy(deployer, 13579, c, safe, a);
+    }
+
+    /// The DAO triple given as `is domain of`: a created term, but not an atom (spec ADR 0166).
+    function test_RevertWhen_IsDomainOfIsNotAnAtom() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.isDomainOfId = dao;
+        address[] memory a = _admins();
+        vm.expectRevert(
+            abi.encodeWithSelector(DeployQuestVoteEnforcer.NotAnAtom.selector, "IS_DOMAIN_OF_TERM_ID", c.isDomainOfId)
         );
         script.deploy(deployer, 13579, c, safe, a);
     }

@@ -45,6 +45,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
         vault = new MockMultiVault();
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
+        vault.setTermCreated(keccak256("is domain of"), true);
         address[] memory admins = new address[](1);
         admins[0] = admin;
         vm.etch(delegationManager, hex"00");
@@ -58,6 +59,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
                 collectionId: collection,
                 bestOfId: keccak256("best of"),
                 subdomainOfId: keccak256("is subdomain of"),
+                isDomainOfId: keccak256("is domain of"),
                 startsOnId: keccak256("starts_on"),
                 endsOnId: keccak256("ends_on"),
                 delegateOpens: OPENS,
@@ -129,16 +131,10 @@ contract QuestVoteEnforcerLayoutTest is Test {
         assertEq(_at(12), keccak256("is subdomain of"), "subdomainOfId");
     }
 
-    /// The `is domain of` setting (spec ADR 0150) is appended after `subdomainOfId`, at offset 13, by
-    /// the domain tree's reinitializer, which takes the proxy to version 2.
-    function test_Layout_IsDomainOfIsAppendedAtOffset13() public {
-        bytes32 isDomainOf = keccak256("is domain of");
-        vault.setTermCreated(isDomainOf, true);
-        assertEq(_at(13), bytes32(0), "unset before the reinitializer");
-        vm.prank(timelock);
-        enforcer.initializeDomainTree(isDomainOf);
-        assertEq(_at(13), isDomainOf, "isDomainOfId");
-        assertEq(vm.load(address(enforcer), INITIALIZABLE), bytes32(uint256(2)), "initialized");
+    /// The `is domain of` setting (spec ADR 0150) is appended after `subdomainOfId`, at offset 13, and
+    /// `initialize` sets it with the other settings (spec ADR 0166).
+    function test_Layout_IsDomainOfIsAppendedAtOffset13() public view {
+        assertEq(_at(13), keccak256("is domain of"), "isDomainOfId");
     }
 
     /// The OpenZeppelin parents keep their state in their own namespaces.

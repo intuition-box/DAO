@@ -769,6 +769,7 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
                 collectionId: collection,
                 bestOfId: bestOf,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: startsOn,
                 endsOnId: endsOn,
                 delegateOpens: OPENS,
@@ -779,8 +780,6 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
             pauser,
             listed
         );
-        vm.prank(timelock);
-        enforcer.initializeDomainTree(isDomainOf);
 
         bytes32[3] memory quests = [keccak256("quest 0"), keccak256("quest 1"), keccak256("proposal")];
         // The tree (spec ADRs 0134, 0150): both admins hold the quests' link to the DAO and each

@@ -130,6 +130,8 @@ contract QuestVoteEnforcer is
     ///        scheduled domain (spec ADR 0134).
     /// @param subdomainOfId The `is subdomain of` predicate atom: every link of the tree below a
     ///        domain of the DAO (spec ADRs 0134, 0150).
+    /// @param isDomainOfId The `is domain of` predicate atom: `(domain, is domain of, DAO)` hangs a
+    ///        domain from the DAO, the top link of every path (spec ADRs 0134, 0150, 0166).
     /// @param startsOnId The `starts_on` predicate atom.
     /// @param endsOnId The `ends_on` predicate atom.
     /// @param delegateOpens Seconds after a session's start before delegates may vote.
@@ -141,6 +143,7 @@ contract QuestVoteEnforcer is
         bytes32 collectionId;
         bytes32 bestOfId;
         bytes32 subdomainOfId;
+        bytes32 isDomainOfId;
         bytes32 startsOnId;
         bytes32 endsOnId;
         uint64 delegateOpens;
@@ -183,9 +186,9 @@ contract QuestVoteEnforcer is
     error ZeroAddress();
     /// @notice The DelegationManager `initialize` was given holds no code (spec ADR 0122).
     error NoCodeAt(address account);
-    /// @notice A term id `initialize` or `initializeDomainTree` needs is zero.
+    /// @notice A term id `initialize` needs is zero.
     error ZeroTermId();
-    /// @notice A term `initialize` or `initializeDomainTree` was given is not created on the MultiVault:
+    /// @notice A term `initialize` was given is not created on the MultiVault:
     ///         the DAO, the collection or the `is domain of` predicate.
     error TermNotCreated(bytes32 termId);
     /// @notice `initialize` got more initial admins than `MAX_INITIAL_ADMINS`.
@@ -309,11 +312,6 @@ contract QuestVoteEnforcer is
     /// @param pauser The account that may pause and unpause.
     event SettingsInitialized(Config config, address indexed timelock, address indexed pauser);
 
-    /// @notice The upgrade to the domain tree set its `is domain of` predicate (spec ADR 0150).
-    /// @param isDomainOfId The `is domain of` predicate atom: `(domain, is domain of, DAO)` hangs a
-    ///        domain from the DAO.
-    event DomainTreeInitialized(bytes32 isDomainOfId);
-
     ////////////////////////////// State //////////////////////////////
 
     /// @notice Byte length of a delegation's or a relay's terms, `abi.encode(wallet, domainId, capPerSession)`.
@@ -331,8 +329,6 @@ contract QuestVoteEnforcer is
     /// @notice The most hops a path may have, from the session up to the DAO; bounds the path loops and
     ///         every link's depth (spec ADRs 0153, 0154).
     uint256 public constant MAX_PATH_HOPS = 8;
-    /// @notice The initialized version `initializeDomainTree` sets (spec ADR 0150).
-    uint64 public constant DOMAIN_TREE_VERSION = 2;
     /// @notice The Delegation Framework v1.3.0 SimpleFactory that deploys voting accounts, at its
     ///         canonical CREATE2 address on 13579 and 1155.
     address public constant SIMPLE_FACTORY = 0x69Aa2f9fe1572F1B640E1bbc512f5c3a734fc77c;
@@ -383,8 +379,8 @@ contract QuestVoteEnforcer is
 
     /// @notice Sets the settings, the owner, the initial admins, the Timelock and the pauser, once,
     ///         inside the proxy's deployment so nobody can initialize it first (spec ADRs 0110, 0115).
-    /// @param _config The settings; the DAO and the collection must be created terms on the vault,
-    ///        and the DelegationManager must hold code.
+    /// @param _config The settings; the DAO, the collection and `is domain of` must be created terms
+    ///        on the vault, and the DelegationManager must hold code.
     /// @param _owner The account that keeps the admin list: the DAO's Safe (spec ADRs 0005, 0133).
     /// @param _timelock The only account that may upgrade: the `TimelockController` the DAO's Safe
     ///        proposes and executes through, whose delay starts at 0 until the Safe raises it to 7
@@ -406,14 +402,16 @@ contract QuestVoteEnforcer is
         if (address(_config.delegationManager).code.length == 0) revert NoCodeAt(address(_config.delegationManager));
         if (
             _config.daoId == bytes32(0) || _config.collectionId == bytes32(0) || _config.bestOfId == bytes32(0)
-                || _config.subdomainOfId == bytes32(0) || _config.startsOnId == bytes32(0)
-                || _config.endsOnId == bytes32(0)
+                || _config.subdomainOfId == bytes32(0) || _config.isDomainOfId == bytes32(0)
+                || _config.startsOnId == bytes32(0) || _config.endsOnId == bytes32(0)
         ) revert ZeroTermId();
         uint256 count_ = _initialAdmins.length;
         if (count_ > MAX_INITIAL_ADMINS) revert TooManyAdmins(count_, MAX_INITIAL_ADMINS);
         // The DAO is a triple, the collection an atom: both must exist (spec ADR 0112).
         if (!_config.multiVault.isTermCreated(_config.daoId)) revert TermNotCreated(_config.daoId);
         if (!_config.multiVault.isTermCreated(_config.collectionId)) revert TermNotCreated(_config.collectionId);
+        // Without it no path reaches the DAO, so no vote would pass (spec ADRs 0154, 0166).
+        if (!_config.multiVault.isTermCreated(_config.isDomainOfId)) revert TermNotCreated(_config.isDomainOfId);
 
         __Ownable_init(_owner);
         __Ownable2Step_init();
@@ -427,6 +425,7 @@ contract QuestVoteEnforcer is
         $.collectionId = _config.collectionId;
         $.bestOfId = _config.bestOfId;
         $.subdomainOfId = _config.subdomainOfId;
+        $.isDomainOfId = _config.isDomainOfId;
         $.startsOnId = _config.startsOnId;
         $.endsOnId = _config.endsOnId;
         $.delegateOpens = _config.delegateOpens;
@@ -437,21 +436,6 @@ contract QuestVoteEnforcer is
         for (uint256 i_; i_ < count_; ++i_) {
             _setAdmin(_initialAdmins[i_], true);
         }
-    }
-
-    /// @notice Sets the `is domain of` predicate the tree's top links use, once, in the upgrade that
-    ///         brings the domain tree: as the call of the Timelock's `upgradeToAndCall`, so nobody can
-    ///         set it first (spec ADR 0150). A proxy deployed with this version gets it by a Timelock
-    ///         call after `initialize`; until then no path reaches the DAO, so no vote on a session
-    ///         under the DAO passes (spec ADR 0154).
-    /// @param _isDomainOfId The `is domain of` predicate atom; must be a created term on the vault.
-    function initializeDomainTree(bytes32 _isDomainOfId) external reinitializer(DOMAIN_TREE_VERSION) {
-        QuestVoteEnforcerStorage storage $ = _getStorage();
-        if (msg.sender != $.timelock) revert NotTheTimelock(msg.sender);
-        if (_isDomainOfId == bytes32(0)) revert ZeroTermId();
-        if (!$.multiVault.isTermCreated(_isDomainOfId)) revert TermNotCreated(_isDomainOfId);
-        $.isDomainOfId = _isDomainOfId;
-        emit DomainTreeInitialized(_isDomainOfId);
     }
 
     ////////////////////////////// External functions //////////////////////////////
@@ -540,9 +524,8 @@ contract QuestVoteEnforcer is
     }
 
     /// @notice The `is domain of` predicate atom: every link of the tree to the DAO, `(domain, is domain
-    ///         of, DAO)`; zero until `initializeDomainTree` (spec ADR 0150).
-    /// @dev Named like the other settings (spec ADR 0113). The app reads it to tell this version from
-    ///      the previous one, which has no such function.
+    ///         of, DAO)`, set by `initialize` (spec ADRs 0150, 0166).
+    /// @dev Named like the other settings (spec ADR 0113).
     /// @return isDomainOfId_ Its atom id.
     function IS_DOMAIN_OF_ID() external view returns (bytes32 isDomainOfId_) {
         isDomainOfId_ = _getStorage().isDomainOfId;
