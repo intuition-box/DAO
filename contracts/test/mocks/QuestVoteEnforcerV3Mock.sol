@@ -5,10 +5,10 @@ import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 
 /// @notice A later version that extends the layout as a real one must (spec ADR 0114): its setup,
 ///         guarded as `QuestVoteEnforcerV2Mock.initializeV2` is, writes a member appended after
-///         the last one (`isDomainOfId`, offset 13), so at offset 14.
+///         the last one (`checkedLink`, offset 14), so at offset 15.
 contract QuestVoteEnforcerV3Mock is QuestVoteEnforcer {
     /// @notice The offset in the enforcer's namespace of the member this version appends.
-    uint256 public constant APPENDED_OFFSET = 14;
+    uint256 public constant APPENDED_OFFSET = 15;
     /// @dev The enforcer's namespace, `STORAGE_LOCATION` of the parent, which keeps it private.
     bytes32 private constant NAMESPACE = 0x50f8e1063597247dabef0b58ece0d81fcb066aeac7bef7646176dc0d59b2ba00;
 

@@ -39,7 +39,10 @@ import {IMultiVault} from "./interfaces/IMultiVault.sol";
 ///      their shape and a version that accepts another manager needs no migration. The manager
 ///      link sets no flag; every chain runs the hook of the first link the owner's delegation
 ///      manager signed with that link's hash, so a delegate and its sub-delegates share that
-///      link's use (ADR 0004; reasoning in SECURITY_REVIEW.md). UUPS: the
+///      link's use (ADR 0004; reasoning in SECURITY_REVIEW.md). A delegated vote through the
+///      manager link therefore needs that link to carry this enforcer: the link records its
+///      delegator, the manager link consumes the record, and `afterHook` clears one left over
+///      (spec ADR 0167, finding I-1). UUPS: the
 ///      settings, the roles and every flag live in the proxy's ERC-7201 namespace
 ///      (`QuestVoteEnforcerStorage`, spec ADR 0114), set once by `initialize`; the implementation's
 ///      constructor disables initializers, so the implementation itself never holds state.
@@ -157,9 +160,11 @@ contract QuestVoteEnforcer is
     ///         2 `collectionId`, 3 `bestOfId`, 4 `startsOnId`, 5 `endsOnId`, 6 `delegateOpens`
     ///         (bytes 0-7) and `delegateCloses` (bytes 8-15), 7 `timelock`, 8 `pauser`, 9 `admins`,
     ///         10 `used`, then the members appended since: 11 `delegationManager` (spec ADR 0122),
-    ///         12 `subdomainOfId` (spec ADR 0134) and 13 `isDomainOfId` (spec ADR 0150) (pinned by
-    ///         `storage-layout/QuestVoteEnforcerStorage.json` and `test/QuestVoteEnforcer.layout.t.sol`,
-    ///         spec ADR 0118).
+    ///         12 `subdomainOfId` (spec ADR 0134), 13 `isDomainOfId` (spec ADR 0150) and 14
+    ///         `checkedLink` (spec ADR 0167) (pinned by `storage-layout/QuestVoteEnforcerStorage.json`
+    ///         and `test/QuestVoteEnforcer.layout.t.sol`, spec ADR 0118). `checkedLink` holds a
+    ///         record only inside one redemption: a delegated link writes it, its manager link
+    ///         consumes it, and `afterHook` clears it before the DelegationManager returns.
     /// @custom:storage-location erc7201:intuition-box.storage.QuestVoteEnforcer
     struct QuestVoteEnforcerStorage {
         IMultiVault multiVault;
@@ -178,6 +183,7 @@ contract QuestVoteEnforcer is
         IDelegationManager delegationManager;
         bytes32 subdomainOfId;
         bytes32 isDomainOfId;
+        mapping(address delegationManager => mapping(address delegator => bool checked)) checkedLink;
     }
 
     ////////////////////////////// Custom errors //////////////////////////////
@@ -275,6 +281,11 @@ contract QuestVoteEnforcer is
     error ManagerLinkNotFromVotingAccount(address delegator, address votingAccount);
     /// @notice The delegate's manager link this link names was disabled (spec ADR 0039).
     error DelegateLinkDisabled(bytes32 delegateLink);
+    /// @notice A delegated vote goes through a manager link while no delegation its delegation
+    ///         account signed ran this enforcer earlier in the redemption, so no delegation would be
+    ///         marked used in the session (spec ADR 0167, finding I-1).
+    /// @param delegationAccount The owner's delegation account, the manager link's `manager`.
+    error DelegationWithoutEnforcer(address delegationAccount);
     /// @notice Only the Timelock upgrades the enforcer (spec ADR 0110).
     error NotTheTimelock(address account);
     /// @notice Only the pauser pauses and unpauses the enforcer (spec ADR 0110).
@@ -616,13 +627,17 @@ contract QuestVoteEnforcer is
     ///      link's depth; each hop below that domain a leaf of the snapshot root when the terms carry
     ///      one (spec ADRs 0150, 0151, 0153, 0154); an own vote stops here; 5b. one admin's schedule
     ///      of the session (both witnesses name the same admin, spec ADR 0121) and the window; 5c. the
-    ///      delegation is unused in the session, then marked used. Check 4, the owner's path, is gone
-    ///      (spec ADR 0129): a redeemer equal to the wallet is delegated. External calls are view calls
-    ///      to the MultiVault and to the DelegationManager of the settings; the one write follows
-    ///      them. A manager link redeemed by the delegation manager it names is the owner's own vote:
-    ///      no window, cap or flag. Redeemed by anyone else, the wallet included, it checks as a
-    ///      delegated link but sets no flag: the delegations the manager signs carry the
-    ///      once-per-session rule.
+    ///      delegation is unused in the session, then marked used, and its delegator recorded for the
+    ///      manager link above it. Check 4, the owner's path, is gone (spec ADR 0129): a redeemer
+    ///      equal to the wallet is delegated. External calls are view calls to the MultiVault and to
+    ///      the DelegationManager of the settings; the writes follow them. A manager link redeemed by
+    ///      the delegation manager it names is the owner's own vote: no window, cap or flag. Redeemed
+    ///      by anyone else, the wallet included, it checks as a delegated link but sets no flag: the
+    ///      delegations the manager signs carry the once-per-session rule, so it consumes the record
+    ///      of `terms.manager` that one of them left earlier in the same redemption, and refuses
+    ///      without one (spec ADR 0167, finding I-1). The DelegationManager runs every `beforeHook`
+    ///      of a chain from the leaf to the root before it executes, and every `afterHook` after it,
+    ///      so the link below the manager link always runs first.
     /// @param _terms abi-encoded `Terms`, signed by the delegator.
     /// @param _args abi-encoded `Args` from the redeemer; untrusted.
     /// @param _mode The execution mode; only single call type, default exec type.
@@ -668,9 +683,25 @@ contract QuestVoteEnforcer is
         if (ownVote_) return;
 
         _validateWindow(args_, defaultCurveId_);
-        if (managerLink_) return;
-        _useDelegation(_delegationHash, args_.sessionId);
+        if (managerLink_) {
+            _consumeCheckedLink(terms_.manager);
+            return;
+        }
+        _useDelegation(_delegationHash, args_.sessionId, _delegator);
         emit DelegationUsed(msg.sender, _delegationHash, args_.sessionId, terms_.wallet, _redeemer);
+    }
+
+    /// @notice Clears the record `beforeHook` left for this link's delegator, so none outlives the
+    ///         redemption that wrote it (spec ADR 0167, finding I-1). Writes under `msg.sender`
+    ///         only, like the use flag: another caller clears nothing the DelegationManager
+    ///         recorded. Emits nothing: the record lives inside one redemption, and `DelegationUsed`
+    ///         marks the use it stands for.
+    /// @param _delegator The delegator of the link carrying this caveat.
+    function afterHook(bytes calldata, bytes calldata, ModeCode, bytes calldata, bytes32, address _delegator, address)
+        public
+        override
+    {
+        delete _getStorage().checkedLink[msg.sender][_delegator];
     }
 
     /// @notice Decodes and length-checks caveat terms. The three shorter lengths, signed before the
@@ -737,11 +768,23 @@ contract QuestVoteEnforcer is
     }
 
     /// @dev Check 5c: the delegation is unused in the session under the DelegationManager, then
-    ///      marked used. A helper so `beforeHook` keeps its stack within reach of `via_ir = false`.
-    function _useDelegation(bytes32 _delegationHash, bytes32 _sessionId) private {
-        mapping(bytes32 sessionId => bool used) storage used_ = _getStorage().used[msg.sender][_delegationHash];
+    ///      marked used; its delegator is recorded for the manager link above it (spec ADR 0167). A
+    ///      helper so `beforeHook` keeps its stack within reach of `via_ir = false`.
+    function _useDelegation(bytes32 _delegationHash, bytes32 _sessionId, address _delegator) private {
+        QuestVoteEnforcerStorage storage $ = _getStorage();
+        mapping(bytes32 sessionId => bool used) storage used_ = $.used[msg.sender][_delegationHash];
         if (used_[_sessionId]) revert DelegationAlreadyUsed(_delegationHash, _sessionId);
         used_[_sessionId] = true;
+        $.checkedLink[msg.sender][_delegator] = true;
+    }
+
+    /// @dev A delegation `_delegationAccount` signed ran `beforeHook` earlier in this redemption and
+    ///      left its record; the record is used up, so a second chain in the same call needs its own
+    ///      (spec ADR 0167).
+    function _consumeCheckedLink(address _delegationAccount) private {
+        mapping(address delegator => bool checked) storage checked_ = _getStorage().checkedLink[msg.sender];
+        if (!checked_[_delegationAccount]) revert DelegationWithoutEnforcer(_delegationAccount);
+        delete checked_[_delegationAccount];
     }
 
     /// @dev Lists or delists one admin; refuses the zero address and no-op changes.

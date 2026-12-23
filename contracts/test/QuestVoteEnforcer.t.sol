@@ -2993,14 +2993,100 @@ contract QuestVoteEnforcerTest is Test {
     }
 
     /// A delegate's vote through the manager link: every check but the use flag (spec ADR 0033).
+    /// Each passes after an enforced delegation the owner's delegation account signed ran first in
+    /// its redemption, as the DelegationManager runs the hooks leaf to root (ADR 0167).
     function test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent() public {
         _toWindow();
         bytes memory terms = _managerTerms(collection, CAP);
+        _hookChild(keccak256("child 1"), dm);
         vm.recordLogs();
         _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+        assertEq(vm.getRecordedLogs().length, 0, "manager link emitted");
+        _hookChild(keccak256("child 2"), dm);
+        vm.recordLogs();
         _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, stranger);
         assertEq(vm.getRecordedLogs().length, 0, "manager link emitted");
         assertFalse(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// Finding I-1 (ADR 0167): no link below the manager link ran the enforcer, so no delegation
+    /// would be marked used.
+    function test_RevertWhen_ManagerLinkDelegatedVoteHasNoEnforcedLinkBelow() public {
+        _toWindow();
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// Finding I-1: the record of one enforced link serves one manager link.
+    function test_RevertWhen_TheRecordOfAnEnforcedLinkIsUsedTwice() public {
+        _toWindow();
+        bytes memory terms = _managerTerms(collection, CAP);
+        _hookChild(HASH, dm);
+        _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+        _expectUnenforced();
+        _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// Finding I-1: an enforced link another account signed does not count, a delegate's relay
+    /// included.
+    function test_RevertWhen_TheEnforcedLinkIsNotTheDelegationAccountsOwn() public {
+        _toWindow();
+        _hookChild(HASH, stranger);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// Finding I-1: `afterHook` clears a record no manager link consumed, so it cannot serve a
+    /// later redemption.
+    function test_RevertWhen_TheRecordWasClearedByAfterHook() public {
+        _toWindow();
+        _hookChild(HASH, dm);
+        vm.prank(manager);
+        enforcer.afterHook(_terms(), "", singleMode, "", HASH, dm, delegate);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// `afterHook` writes under its caller only: any other account clears nothing the
+    /// DelegationManager recorded, and emits nothing (ADR 0167).
+    function testFuzz_AfterHook_ByAnotherCallerClearsNoRecord(address caller, address delegator) public {
+        vm.assume(caller != manager);
+        _toWindow();
+        _hookChild(HASH, dm);
+        vm.recordLogs();
+        vm.prank(caller);
+        enforcer.afterHook(_terms(), "", singleMode, "", HASH, delegator, delegate);
+        assertEq(vm.getRecordedLogs().length, 0, "afterHook emitted");
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// The DelegationManager's `afterHook` clears the record of its own delegator only.
+    function testFuzz_AfterHook_ClearsOnlyTheRecordOfItsDelegator(address delegator) public {
+        vm.assume(delegator != dm);
+        _toWindow();
+        _hookChild(HASH, dm);
+        vm.prank(manager);
+        enforcer.afterHook(_terms(), "", singleMode, "", HASH, delegator, delegate);
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// An own vote needs no enforced link below: the manager link redeemed by the delegation account
+    /// it names checks no record (ADRs 0033, 0167).
+    function test_OwnVote_NeedsNoEnforcedLinkBelow() public {
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
+    }
+
+    /// A delegation the owner's delegation account signed, run as the DelegationManager runs the
+    /// link below a manager link.
+    function _hookChild(bytes32 delegationHash, address delegator) internal {
+        bytes memory args = _args(quest, entryA);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.prank(manager);
+        enforcer.beforeHook(_terms(), args, singleMode, exec, delegationHash, delegator, delegate);
+    }
+
+    function _expectUnenforced() internal {
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, dm));
     }
 
     function test_RevertWhen_ManagerLinkDelegatedVoteExceedsTheCap() public {

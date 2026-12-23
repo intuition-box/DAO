@@ -1,8 +1,8 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0166). It lands on
-a new proxy on 1155, before the quests open (ADRs 0158, proposed, and 0163), with no deployment
-on 13579 (ADR 0161).
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0166 and 0167). It
+lands on a new proxy on 1155, before the quests open (ADRs 0158, proposed, and 0163), with no
+deployment on 13579 (ADR 0161).
 
 ## Goal
 
@@ -32,7 +32,7 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
 | Depth | `maxDepth` signed in each new link: 8 for a delegation or a relay on every quest and 0 on one quest, until the delegation flow lets the member choose (ADR 0159); the most, `MAX_PATH_HOPS` (8), for a manager link; a link in v2's 160-byte layout reads as 5 (ADR 0153), whatever its domain, one quest included (ADR 0156) |
 | Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed: the hops below its domain must be leaves of it (ADRs 0151, 0154) |
-| The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152) |
+| The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152); a delegate's vote through it needs the enforcer on the link below it (ADR 0167) |
 | A delegation's domain | a domain hanging from the DAO by `is domain of`, or one below it, never the DAO itself: a domain added later gets its own delegations, each with its depth (ADR 0155) |
 | How it lands | a new implementation, Timelock and proxy from the deploy script, `is domain of` set by `initialize`, then one Safe batch that backs the links, before the quests open; the v2 proxy is retired, never upgraded (ADRs 0158, 0163, 0166) |
 | The window | unchanged: from start + 3 days to end − 1 day; a window read from the end date alone would come with a later upgrade (ADR 0160) |
@@ -89,22 +89,28 @@ each link finds its own domain on it (ADR 0154).
    - under a snapshot root, a hop below `domainId`: its triple id, hashed twice, verifies under the
      root with its proof. The hops above count on the live tree: they place the domain in the
      tree and do not widen what the delegation covers.
-6. An own vote (a manager link its delegation account redeems) stops here.
+6. An own vote (a manager link its delegation account redeems) stops here: it needs no link
+   below it.
 7. **The window:** both schedule witnesses name one listed admin holding `sessionId`'s
    `starts_on` and `ends_on` (as v2).
-8. A manager link redeemed by anyone else stops here; a delegation or a relay is used once per
-   `sessionId` (`used`, as v2) and emits `DelegationUsed`.
+8. A manager link redeemed by anyone else requires the record its delegation account's link
+   left, earlier in the same redemption, deletes it and stops here; without one it reverts
+   `DelegationWithoutEnforcer` (ADR 0167). A delegation or a relay is used once per `sessionId`
+   (`used`, as v2), records its delegator (`checkedLink`) and emits `DelegationUsed`.
+
+`afterHook` deletes the record of its own delegator, so no record outlives its redemption (ADR
+0167).
 
 `QuestNotInCollection` and `QuestNotInDomain` go, and `NotAQuestEntry` becomes `NotAnEntry`. New
 errors: `InvalidMaxDepth`, `PathTooLong`, `PathEndMismatch`, `HopAdminsMismatch`,
 `DomainNotOnPath`, `SessionTooDeep`, `ProofsMismatch`, `LinkMissing`, `LinkNotATriple`,
-`LinkNotHeld`, `LinkNotInSnapshot`; a hop's admin who is not listed reverts `NotAnAdmin`, as a
-schedule's does.
+`LinkNotHeld`, `LinkNotInSnapshot`, `DelegationWithoutEnforcer`; a hop's admin who is not listed
+reverts `NotAnAdmin`, as a schedule's does.
 
 ### Storage and settings
 
-- One member appended to the namespace: `isDomainOfId` (slot 13). Nothing moves (ADR 0114); the
-  layout file and its test pin it.
+- Two members appended to the namespace: `isDomainOfId` (slot 13) and `checkedLink` (slot 14,
+  ADR 0167). Nothing moves (ADR 0114); the layout file and its test pin them.
 - `initialize` sets `isDomainOfId` with the other settings and refuses a zero or uncreated id
   (ADR 0166): every path to the DAO ends with an `is domain of` hop (ADR 0154).
 - `COLLECTION_ID()` stays readable; the rules no longer read it.
@@ -161,8 +167,9 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
   tree.
 - **Fork:** on 1155, the deploy script deploys v3 on a new proxy and the Safe's batch backs the
   links. Then the links the app signs on v3 vote end to end: the manager link, a delegation on
-  every quest and on one quest, a relay and a carrier's vote, in and outside the window (ADR
-  0163). Nothing is deployed on 13579 (ADR 0161).
+  every quest and on one quest, a relay and a carrier's vote, in and outside the window, and a
+  delegation with no enforcer is refused (ADRs 0163, 0167). Nothing is deployed on 13579 (ADR
+  0161).
 - **`packages/core`:** the path search, the terms, the proofs.
 
 ## The launch on v3 (ADRs 0158, 0161, 0163)

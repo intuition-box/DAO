@@ -698,6 +698,24 @@ contract MainnetLaunchForkTest is DelegationFork {
         _redeemAs(delegate.dm, ctx, exec);
     }
 
+    /// A delegation the owner's delegation account signs with no caveat, as its agent signer could
+    /// (spec ADR 0105), takes no vote under the manager link: a delegated vote needs the link
+    /// below the manager link to carry the enforcer (spec ADR 0167, finding I-1). The same voice
+    /// with the enforcer passes.
+    function test_Launch_RevertWhen_ADelegationCarriesNoEnforcer() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        Delegation memory bare =
+            _sign(owner.keyPk, _delegation(owner.dm, delegate.dm, _hash(_link(owner)), new Caveat[](0), 1));
+        (bytes[] memory ctx, bytes[] memory exec) = _vote(_chain2(bare, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, owner.dm));
+        _redeemAs(delegate.dm, ctx, exec);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 2);
+        (ctx, exec) = _vote(_chain2(voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        _redeemAs(delegate.dm, ctx, exec);
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(voice), QUEST_1), "the enforced voice did not vote");
+    }
+
     /// An own vote needs no schedule, only the quest's links up to the DAO, which the graph batch
     /// filed for both quests and the Safe holds (spec ADRs 0134, 0139, 0154): the owner's browser
     /// key submits it.
