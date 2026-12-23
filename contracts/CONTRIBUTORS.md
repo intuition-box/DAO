@@ -7,6 +7,18 @@ holds this file as it was written for that deployment
 ([spec ADR 0149](../spec/adr/0149-the-deployed-commit-names-who-shaped-the-enforcer.md)). Each
 line links to the work it credits.
 
+## The three contracts
+
+The deployment made three contracts. Only the implementation is this repository's code: the proxy
+and the Timelock are OpenZeppelin's, unchanged, which the deploy script sets up and hands to the
+DAO's Safe.
+
+| Contract | Address on 1155 | Its code | Shaped by, in the sections below |
+| --- | --- | --- | --- |
+| The implementation, `QuestVoteEnforcer`: the caveat every Quest delegation runs | `0x07710ab2f3c2Bf0552332c688732482EDf1e6b98` | [`src/QuestVoteEnforcer.sol`](src/QuestVoteEnforcer.sol), on OpenZeppelin Contracts Upgradeable 5.0.2 and MetaMask's Delegation Framework 1.3.0, as [`soldeer.lock`](soldeer.lock) pins them | Wieedze with Claude; AmateurGenius's reviews (#81, #83); Jérémy's decisions on the admin list and the domains ([spec ADRs 0133](../spec/adr/0133-the-daos-safe-owns-the-admin-list.md) and [0134](../spec/adr/0134-the-daos-domains-hang-from-its-triple-by-is-domain-of.md)); chenyiheng162-byte's review; the Trail of Bits passes and the reviewer passes |
+| The proxy, an `ERC1967Proxy`: the address every delegation names, which an upgrade keeps | `0x22AD5425b1e64e48D57f869C84b09853c31EdDC6` | OpenZeppelin Contracts 5.0.2, as the Delegation Framework 1.3.0 vendors it. Its upgrade rule, UUPS through the Timelock alone, is in the implementation | Wieedze's proposal ([#60](https://github.com/intuition-box/DAO/pull/60)); AmateurGenius's review of the options ([#82](https://github.com/intuition-box/DAO/pull/82), [spec ADR 0110](../spec/adr/0110-the-enforcer-is-upgradeable-behind-a-timelock.md)) |
+| The Timelock, a `TimelockController`: the delay an upgrade waits | `0x834307EAC7E3012e0B8f47200F0c518F69e1B696` | OpenZeppelin Contracts 5.0.2, deployed with a delay of 0, the Safe as its only proposer, canceller and executor, and no admin ([`script/DeployQuestVoteEnforcer.s.sol`](script/DeployQuestVoteEnforcer.s.sol), [spec ADR 0119](../spec/adr/0119-the-deploy-script-hands-the-timelock-and-the-pause-to-the-safe.md)) | AmateurGenius's review of the options (#82, spec ADR 0110); Jérémy's decisions on the Safe and the delay ([spec ADRs 0131](../spec/adr/0131-the-daos-safe-on-intuition-starts-at-one-signature-of-three.md) and [0132](../spec/adr/0132-the-upgrade-delay-starts-at-zero-and-the-safe-raises-it-to-seven-days.md)); chenyiheng162-byte's points on #60; the reviewer's finding A-1, which keeps the raise of the delay until no operation is pending ([spec ADR 0141](../spec/adr/0141-the-safe-raises-the-upgrade-delay-only-once-no-operation-is-pending.md)) |
+
 Most of this work reached the code through reviews and proposals that the lead developer applied.
 Git alone does not show it: before this file, 94 commits touched `contracts/`. Wieedze made 92 of
 them, co-written with Claude. Jérémy made one, the rename to "delegation account"
