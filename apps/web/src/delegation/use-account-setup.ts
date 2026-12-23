@@ -384,7 +384,7 @@ export function useAccountSetup() {
               wallet: owner,
               capPerQuest: MANAGER_LINK_CAP,
               manager: state.manager,
-              // the proxy's enforcer decides the terms' layout (ADR 0159)
+              // the chain's enforcer decides the terms' layout (ADR 0159)
               isOnDomainTree: await readsDomainTree(ctx.client, ctx.config),
             });
             await keepManagerLink(

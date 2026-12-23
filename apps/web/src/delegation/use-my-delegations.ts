@@ -688,7 +688,7 @@ export function useMyDelegations() {
       )
         throw new Error("Nothing changed.");
       await requireFloat(side, plan.revoke.length + plan.revokeRelays.length);
-      // the proxy's enforcer decides the terms' layout: read before the first
+      // the chain's enforcer decides the terms' layout: read before the first
       // revocation, so a failed read leaves every link in place (ADR 0162)
       const isOnDomainTree =
         plan.sign.length + plan.signRelays.length > 0 &&
