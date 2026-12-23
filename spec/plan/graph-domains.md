@@ -1,6 +1,6 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0161). It lands as the first
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0162). It lands as the first
 upgrade of the enforcer's proxy on 1155, before the quests open (ADR 0158, proposed), with no
 deployment on 13579 (ADR 0161).
 
@@ -136,7 +136,9 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
     The app signs the new terms where the enforcer answers `IS_DOMAIN_OF_ID()`, and the v2 terms
     elsewhere (ADR 0159); the v2 terms still decode.
   - `manager-link.ts` and `chain-verification.ts`: the manager link names the DAO, at the most
-    depth, `MAX_PATH_HOPS` (ADR 0153); the chain checks read the 224-byte terms.
+    depth, `MAX_PATH_HOPS` (ADR 0153); the chain checks read the 224-byte terms, in a chain that
+    may mix them with the shorter ones, on the live tree only (ADR 0162). The follow keeps a
+    link's layout (ADR 0162).
   - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: the batch backs a quest's link when the
     Safe holds no shares on it; any scheduled domain after the opening.
   - After the opening: `delegation-domain.ts`, what a link covers, from the tree rather than three
