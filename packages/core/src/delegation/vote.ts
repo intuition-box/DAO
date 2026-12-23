@@ -96,8 +96,8 @@ export type QuestVoteArgs = {
   /** The schedule witnesses; left out on an own vote, whose window the enforcer does not check (ADR 0033). */
   startsOn?: ScheduleWitness;
   endsOn?: ScheduleWitness;
-  /** The path up to the DAO an enforcer on the domain tree walks, own votes included (ADR 0154); left out where the chain's enforcer is the one on the quests. */
-  tree?: DomainPath;
+  /** The path up to the DAO (`readVotePath`), on every vote, own votes included: the enforcer on the domain tree walks it, the one on the quests reads past it (ADRs 0154, 0157). */
+  votePath: DomainPath;
 };
 
 export type VotesPlan = {
@@ -200,7 +200,7 @@ function withArgs(
           entryIds,
           startsOn: quest.startsOn,
           endsOn: quest.endsOn,
-          tree: quest.tree,
+          votePath: quest.votePath,
         }),
       };
     }),

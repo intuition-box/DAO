@@ -12,7 +12,8 @@ import { isEmptyRevert } from "./vote";
  * The DAO's tree as `QuestVoteEnforcer` reads it (spec/plan/graph-domains.md,
  * ADRs 0150, 0154): the path one vote walks from its quest up to the DAO, each
  * hop a link a listed admin holds shares on. A chain runs the enforcer on the
- * quests until the Safe upgrades its proxy (ADR 0120); that one reads no path.
+ * quests until the Safe upgrades its proxy (ADR 0120); that one reads no path,
+ * and the app gives it one all the same (ADR 0157).
  */
 
 type Reads = Pick<PublicClient, "readContract">;
@@ -40,13 +41,15 @@ async function readIsDomainOf(
 }
 
 /**
- * The path of a vote on `questId` and the admin of each hop, or undefined
- * where the chain's enforcer reads none. A quest hangs from the quests, which
- * hang from the DAO (ADR 0134). Each hop takes the first admin of `admins` the
- * enforcer lists who holds shares on its link, on the default curve; where
- * none holds it, the hop still names a listed admin, or the first given, so
- * the enforcer refuses the link by name (`LinkMissing`, `LinkNotHeld`) and the
- * app shows why rather than guess.
+ * The path of a vote on `questId` and the admin of each hop. A quest hangs
+ * from the quests, which hang from the DAO (ADR 0134). On the enforcer on the
+ * domain tree, each hop takes the first admin of `admins` the enforcer lists
+ * who holds shares on its link, on the default curve; where none holds it,
+ * the hop still names a listed admin, or the first given, so the enforcer
+ * refuses the link by name (`LinkMissing`, `LinkNotHeld`) and the app shows
+ * why rather than guess. On the enforcer on the quests, which reads past the
+ * path (ADR 0157), the path ends at the deployment's DAO, or at the quests
+ * where it names none, and every hop names the first listed admin, unread.
  */
 export async function readVotePath(
   client: Reads,
@@ -59,29 +62,35 @@ export async function readVotePath(
     questId: Hex;
     admins: readonly Address[];
   },
-): Promise<DomainPath | undefined> {
-  const isDomainOfId = await readIsDomainOf(client, config);
-  if (isDomainOfId === null) return undefined;
+): Promise<DomainPath> {
   const enforcer = { address: config.enforcer, abi: questVoteEnforcerAbi };
-  const vault = { address: config.multivault, abi: multivaultV2Abi } as const;
-  const [daoId, subdomainOfId, { defaultCurveId }, listing] = await Promise.all(
-    [
-      client.readContract({ ...enforcer, functionName: "DAO_ID" }),
-      client.readContract({ ...enforcer, functionName: "SUBDOMAIN_OF_ID" }),
-      client.readContract({ ...vault, functionName: "getBondingCurveConfig" }),
-      Promise.all(
-        admins.map((admin) =>
-          client.readContract({
-            ...enforcer,
-            functionName: "isAdmin",
-            args: [admin],
-          }),
-        ),
+  const [isDomainOfId, listing] = await Promise.all([
+    readIsDomainOf(client, config),
+    Promise.all(
+      admins.map((admin) =>
+        client.readContract({
+          ...enforcer,
+          functionName: "isAdmin",
+          args: [admin],
+        }),
       ),
-    ],
-  );
+    ),
+  ]);
   const listed = admins.filter((_, i) => listing[i]);
   const fallback = listed[0] ?? admins[0] ?? zeroAddress;
+  if (isDomainOfId === null) {
+    // the listed admin is the Safe on 1155, which holds every link from batch 1: args built before the upgrade still vote after it
+    const path = config.daoId
+      ? [config.collectionId, config.daoId]
+      : [config.collectionId];
+    return { path, hopAdmins: path.map(() => fallback) };
+  }
+  const vault = { address: config.multivault, abi: multivaultV2Abi } as const;
+  const [daoId, subdomainOfId, { defaultCurveId }] = await Promise.all([
+    client.readContract({ ...enforcer, functionName: "DAO_ID" }),
+    client.readContract({ ...enforcer, functionName: "SUBDOMAIN_OF_ID" }),
+    client.readContract({ ...vault, functionName: "getBondingCurveConfig" }),
+  ]);
   const path: Hex[] = [config.collectionId, daoId];
   const hopAdmins = await Promise.all(
     path.map(async (parentId, i) => {

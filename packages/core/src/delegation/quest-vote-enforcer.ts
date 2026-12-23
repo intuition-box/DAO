@@ -335,9 +335,9 @@ export type ScheduleWitness = { timestamp: string; admin: Address };
 export const MAX_PATH_HOPS = 8;
 
 /**
- * The path an enforcer on the domain tree walks for one vote (ADR 0154): the
- * domains above the session, nearest first, ending with the DAO, and for each
- * hop a listed admin holding shares on its link.
+ * The path one vote walks (ADR 0154): the domains above the session, nearest
+ * first, ending with the DAO, and for each hop a listed admin holding shares
+ * on its link. The enforcer on the quests reads past it (ADR 0157).
  */
 export type DomainPath = {
   path: readonly Hex[];
@@ -349,21 +349,12 @@ const WITNESS_COMPONENTS = [
   { name: "admin", type: "address" },
 ] as const;
 
-/** `abi.encode(Args)` of `QuestVoteEnforcer.sol` before the domain tree, the args of the enforcer on the quests. */
+/**
+ * `abi.encode(Args)` of `QuestVoteEnforcer.sol` (ADRs 0150, 0154), the args
+ * the app sends every enforcer: the one on the quests reads their first four
+ * fields as its own args and ignores the rest (ADR 0157).
+ */
 export const ARGS_ABI = [
-  {
-    type: "tuple",
-    components: [
-      { name: "questId", type: "bytes32" },
-      { name: "entryIds", type: "bytes32[]" },
-      { name: "startsOn", type: "tuple", components: WITNESS_COMPONENTS },
-      { name: "endsOn", type: "tuple", components: WITNESS_COMPONENTS },
-    ],
-  },
-] as const;
-
-/** `abi.encode(Args)` of `QuestVoteEnforcer.sol` on the domain tree (ADRs 0150, 0154). */
-export const TREE_ARGS_ABI = [
   {
     type: "tuple",
     components: [
@@ -393,25 +384,24 @@ function encodeWitness(witness: ScheduleWitness | undefined) {
 
 /**
  * The redeemer's args for one execution: the quest, the entry behind each of
- * its term ids in order, and the schedule witnesses a delegated deposit needs.
- * With `tree`, the args of an enforcer on the domain tree, which also walks
- * the path up to the DAO (ADR 0154); without, those of the enforcer on the
- * quests, which reads no path. One execution names 1 to `MAX_TERMS_PER_CALL`
- * term ids, and a path at most `MAX_PATH_HOPS` hops with one admin each;
- * anything else would revert, so it is a programming error here.
+ * its term ids in order, the schedule witnesses a delegated deposit needs, and
+ * the path up to the DAO (ADRs 0154, 0157). One execution names 1 to
+ * `MAX_TERMS_PER_CALL` term ids, and a path at most `MAX_PATH_HOPS` hops with
+ * one admin each; anything else would revert, so it is a programming error
+ * here.
  */
 export function encodeQuestVoteArgs({
   questId,
   entryIds,
   startsOn,
   endsOn,
-  tree,
+  votePath,
 }: {
   questId: Hex;
   entryIds: readonly Hex[];
   startsOn?: ScheduleWitness;
   endsOn?: ScheduleWitness;
-  tree?: DomainPath;
+  votePath: DomainPath;
 }): Hex {
   if (entryIds.length === 0 || entryIds.length > MAX_TERMS_PER_CALL) {
     throw new Error(
@@ -423,8 +413,7 @@ export function encodeQuestVoteArgs({
     startsOn: encodeWitness(startsOn),
     endsOn: encodeWitness(endsOn),
   };
-  if (!tree) return encodeAbiParameters(ARGS_ABI, [{ questId, ...witnesses }]);
-  const { path, hopAdmins } = tree;
+  const { path, hopAdmins } = votePath;
   if (path.length > MAX_PATH_HOPS) {
     throw new Error(
       `A path has at most ${MAX_PATH_HOPS} hops, not ${path.length}`,
@@ -435,7 +424,7 @@ export function encodeQuestVoteArgs({
       `One admin per hop: ${hopAdmins.length} for a path of ${path.length}`,
     );
   }
-  return encodeAbiParameters(TREE_ARGS_ABI, [
+  return encodeAbiParameters(ARGS_ABI, [
     {
       sessionId: questId,
       ...witnesses,

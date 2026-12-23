@@ -1,10 +1,14 @@
 import {
+  BaseError,
   concat,
+  ContractFunctionExecutionError,
+  ContractFunctionRevertedError,
   createWalletClient,
   custom,
   decodeFunctionData,
   encodeAbiParameters,
   encodeEventTopics,
+  ExecutionRevertedError,
   getAddress,
   isAddressEqual,
   keccak256,
@@ -42,7 +46,10 @@ import {
   encodePublication,
   type PublicationKind,
 } from "../delegation/publication";
-import type { QuestVoteEnforcerConfig } from "../delegation/quest-vote-enforcer";
+import {
+  questVoteEnforcerAbi,
+  type QuestVoteEnforcerConfig,
+} from "../delegation/quest-vote-enforcer";
 import { signDelegation, type SignedDelegation } from "../delegation/signing";
 import { userOpHash } from "../delegation/user-operation";
 import { deriveVotingAccount } from "../delegation/voting-account";
@@ -259,6 +266,26 @@ const ownerOf = (account: Address) =>
     isAddressEqual(va as Address, account),
   )?.[1]; // keys are addresses
 
+/**
+ * A read the node refuses with no data, or with `data`, as viem reports it:
+ * `ContractFunctionRevertedError` over `ExecutionRevertedError`. The enforcer
+ * on the quests answers `IS_DOMAIN_OF_ID()` so (code 3, data `0x`, read on
+ * 13579 and 1155 on 2026-12-23).
+ */
+export const revertedRead = (functionName: string, data: Hex = "0x") =>
+  new ContractFunctionExecutionError(
+    new ContractFunctionRevertedError({
+      abi: questVoteEnforcerAbi,
+      data,
+      functionName,
+      message: "execution reverted",
+      cause: new BaseError("execution reverted", {
+        cause: Object.assign(new ExecutionRevertedError({}), { data }),
+      }),
+    }),
+    { abi: questVoteEnforcerAbi, functionName },
+  );
+
 /** The chain: answers the reads the delegation services make, by function name. */
 export const fakeClient = {
   getCode: async ({ address }: { address: Address }) =>
@@ -357,6 +384,9 @@ export const fakeClient = {
         return 0n;
       case "isTermCreated":
         return true;
+      case "IS_DOMAIN_OF_ID":
+        // the enforcer the testnet manifest names runs on the quests, with no domain tree (ADR 0157)
+        throw revertedRead("IS_DOMAIN_OF_ID");
       case "getAtomCost":
       case "getTripleCost":
         return 10n ** 15n;

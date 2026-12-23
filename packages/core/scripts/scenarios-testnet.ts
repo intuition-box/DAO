@@ -625,6 +625,7 @@ const plan = async (
     slippageBps: SLIPPAGE_BPS,
     deposits: split,
     questId: q.id,
+    votePath: q.votePath,
     entryOf: q.entryOf,
     window: q.window,
     now: await now(),
@@ -648,6 +649,7 @@ const forcedCall = (
     quest: {
       config,
       questId: q.id,
+      votePath: q.votePath,
       entryOf: q.entryOf,
       startsOn: q.window.startsOn,
       endsOn: q.window.endsOn,
@@ -671,7 +673,12 @@ const ownCall = (
         deposits: [{ termId, assets: VOTE, minShares: 0n }],
       },
     ],
-    quest: { config, questId: q.id, entryOf: q.entryOf },
+    quest: {
+      config,
+      questId: q.id,
+      entryOf: q.entryOf,
+      votePath: q.votePath,
+    },
   });
 
 /** The DA of `redeemer` runs `call` through `key`: simulated first; a refusal sends nothing. */
@@ -855,6 +862,7 @@ async function ownVote(
     {
       wallet: m.wallet,
       questId: q.id,
+      votePath: q.votePath,
       entryOf: q.entryOf,
       slippageBps: SLIPPAGE_BPS,
       entries,
@@ -1800,6 +1808,7 @@ async function main(): Promise<void> {
         {
           wallet: carrier.wallet,
           questId: Z.id,
+          votePath: Z.votePath,
           entryOf: Z.entryOf,
           slippageBps: SLIPPAGE_BPS,
           ownEntries: terms.map((termId) => ({
@@ -2476,6 +2485,7 @@ async function main(): Promise<void> {
           {
             wallet: max.wallet,
             questId: IMPL.id,
+            votePath: IMPL.votePath,
             entryOf: IMPL.entryOf,
             slippageBps: SLIPPAGE_BPS,
             entries: [{ termId: at(IMPL, 4), side: "for", amount: vote }],
@@ -2622,6 +2632,7 @@ async function main(): Promise<void> {
         {
           wallet: max.wallet,
           questId: Z.id,
+          votePath: Z.votePath,
           entryOf: Z.entryOf,
           slippageBps: SLIPPAGE_BPS,
           entries: [
@@ -2831,6 +2842,7 @@ async function main(): Promise<void> {
         {
           wallet: w9.wallet,
           questId: IMPL.id,
+          votePath: IMPL.votePath,
           entryOf: IMPL.entryOf,
           slippageBps: SLIPPAGE_BPS,
           entries: [{ termId: at(IMPL, 5), side: "for", amount: VOTE }],
@@ -3460,6 +3472,7 @@ async function main(): Promise<void> {
           {
             wallet: m.wallet,
             questId: IMPL.id,
+            votePath: IMPL.votePath,
             entryOf: IMPL.entryOf,
             slippageBps: SLIPPAGE_BPS,
             entries: [{ termId: at(IMPL, 6), side: "for", amount: VOTE }],
@@ -3988,6 +4001,7 @@ async function main(): Promise<void> {
         quest: {
           config,
           questId: Y.id,
+          votePath: Y.votePath,
           entryOf: Y.entryOf,
           startsOn: Y.window.startsOn,
           endsOn: Y.window.endsOn,

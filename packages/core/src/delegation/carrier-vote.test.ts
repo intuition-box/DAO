@@ -43,7 +43,11 @@ import {
   signManagerLink,
 } from "./manager-link";
 import type { OwnVoteContext, OwnVoteEntry } from "./own-vote";
-import { ARGS_ABI, type QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import {
+  ARGS_ABI,
+  type DomainPath,
+  type QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 import type { SignedDelegation } from "./signing";
 import {
   userOpHash,
@@ -328,6 +332,15 @@ async function world(w: World = {}) {
   return { ctx, client, carrierDm, carrierLink, carried, call };
 }
 
+/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0157). */
+const VOTE_PATH: DomainPath = {
+  path: [CONFIG.collectionId, `0x${"da".repeat(32)}`],
+  hopAdmins: [
+    "0x7777777777777777777777777777777777777777",
+    "0x7777777777777777777777777777777777777777",
+  ],
+};
+
 const plan = (
   ctx: OwnVoteContext,
   carried: CarriedChain[],
@@ -342,6 +355,7 @@ const plan = (
     window: OPEN,
     now: NOW,
     carried,
+    votePath: VOTE_PATH,
     ...over,
   });
 
@@ -376,6 +390,7 @@ function executionsOf(data: Hex) {
         minShares: minShares[j],
       })),
       startsOn: voteArgs.startsOn.timestamp,
+      votePath: { path: voteArgs.path, hopAdmins: voteArgs.hopAdmins },
     };
   });
 }
@@ -443,6 +458,10 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
     // every chain carries the schedule witnesses: the carried ones need them
     expect([own, x, y].map((e) => e.startsOn)).toEqual(
       Array(3).fill(stringToHex(OPEN.startsOn.timestamp)),
+    );
+    // and the path up to the DAO, the own part included (ADR 0157)
+    expect([own, x, y].map((e) => e.votePath)).toEqual(
+      Array(3).fill(VOTE_PATH),
     );
     expect(result.carried.casts.map((c) => c.deposits)).toEqual([
       x.lines,

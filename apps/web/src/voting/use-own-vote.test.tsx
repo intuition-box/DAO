@@ -7,6 +7,7 @@ import {
   signManagerLink,
 } from "@intuition-box/core/delegation/manager-link";
 import { keepManagerLink } from "@intuition-box/core/delegation/manager-link-store";
+import { ARGS_ABI } from "@intuition-box/core/delegation/quest-vote-enforcer";
 import { deriveVotingAccount } from "@intuition-box/core/delegation/voting-account";
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
@@ -18,15 +19,20 @@ import {
   tripleOf,
   walletClientFor,
 } from "@intuition-box/core/test/fake-network";
+import { decodePermissionContexts } from "@metamask/smart-accounts-kit/utils";
 import { act, renderHook } from "@testing-library/react";
 import {
+  decodeAbiParameters,
+  decodeFunctionData,
   isAddressEqual,
   keccak256,
+  parseAbi,
   parseEther,
   stringToHex,
   type Address,
   type Hex,
 } from "viem";
+import { entryPoint07Abi } from "viem/account-abstraction";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MANAGER_LINK_CAP } from "@/delegation/use-account-setup";
@@ -57,6 +63,12 @@ vi.mock(
 vi.mock("@intuition-box/core/delegation/manager-key-store", async (actual) =>
   (await import("@/test/delegation-harness")).keyStoreMock(actual),
 );
+vi.mock("@/lib/constants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/constants")>()),
+  QUEST_ADMINS: ["0x9999999999999999999999999999999999999999"],
+}));
+
+const ADMIN: Address = "0x9999999999999999999999999999999999999999";
 
 const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
 if (deployment.kind !== "deployed")
@@ -110,6 +122,30 @@ function vault(against = 0n) {
   net.reads.getBondingCurveConfig = () => ({ defaultCurveId: 1n });
   net.reads.getGeneralConfig = () => ({ minDeposit: MIN });
   net.reads.previewDeposit = ({ args }) => [args?.[2], 0n]; // shares = assets
+  net.reads.isAdmin = ({ args }) => args?.[0] === ADMIN;
+}
+
+const redeemAbi = parseAbi([
+  "function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)",
+]);
+
+/** QuestVoteEnforcer's args on the link the key's operation redeemed: the DA runs `redeemDelegations` as the operation's call. */
+function sentVoteArgs() {
+  const [{ data }] = net.sent;
+  if (!data) throw new Error("the key sent no operation");
+  const handled = decodeFunctionData({ abi: entryPoint07Abi, data });
+  if (handled.functionName !== "handleOps")
+    throw new Error(`not handleOps: ${handled.functionName}`);
+  const redeem = decodeFunctionData({
+    abi: redeemAbi,
+    data: handled.args[0][0].callData,
+  });
+  const [[link]] = decodePermissionContexts([...redeem.args[0]]);
+  const caveat = link.caveats.find((c) =>
+    isAddressEqual(c.enforcer, config.enforcer),
+  );
+  if (!caveat) throw new Error("the link carries no QuestVoteEnforcer");
+  return decodeAbiParameters(ARGS_ABI, caveat.args)[0];
 }
 
 const hook = () =>
@@ -134,6 +170,19 @@ describe("useOwnVote: the own vote through the browser key (ADRs 0033, 0070, 007
     expect(result.ok).toBe(true);
     expect(net.senders).toEqual(["key"]);
     expect(isAddressEqual(net.sent[0].to, FRAMEWORK.entryPoint)).toBe(true);
+  });
+
+  it("gives the enforcer the path the app reads on it: up to the quests, the hop the listed admin's (ADR 0157)", async () => {
+    const prep = await hook().prepare(ONE);
+    if (prep.kind !== "key")
+      throw new Error(`not by the key: ${JSON.stringify(prep)}`);
+    await prep.cast();
+    // the testnet manifest names no DAO, and its enforcer reads no path
+    expect(sentVoteArgs()).toMatchObject({
+      sessionId: QUEST,
+      path: [config.collectionId],
+      hopAdmins: [ADMIN],
+    });
   });
 
   it("asks for a top-up when the key is low on gas, then goes through the key", async () => {

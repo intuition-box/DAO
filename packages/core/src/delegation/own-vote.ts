@@ -17,7 +17,10 @@ import { readManagerState, type DelegationAccount } from "./delegation-account";
 import { keyAccount } from "./manager-key";
 import { loadManagerKey, type KeyStorage } from "./manager-key-store";
 import { delegateLinkOf, isManagerLinkLive } from "./manager-link";
-import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import type {
+  DomainPath,
+  QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 import { redeemThroughManager, type RedemptionResult } from "./redemption";
 import type { SignedDelegation } from "./signing";
 import {
@@ -139,6 +142,8 @@ export type OwnVoteInput = {
   entryOf: (termId: Hex) => Hex | undefined;
   slippageBps: bigint;
   entries: readonly OwnVoteEntry[];
+  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0157). */
+  votePath: DomainPath;
 };
 
 /**
@@ -176,7 +181,12 @@ export async function planOwnVote(
     curveId: lines.curveId,
     voices: [{ chain: [link], wallet, deposits: lines.deposits }],
     // an own vote: the enforcer checks no window, so no schedule witness is given (ADR 0033)
-    quest: { config, questId: input.questId, entryOf: input.entryOf },
+    quest: {
+      config,
+      questId: input.questId,
+      entryOf: input.entryOf,
+      votePath: input.votePath,
+    },
   });
   const float = await floatCovers(client, {
     key: key.address,
@@ -261,7 +271,13 @@ export function castOwnVote(
  */
 export async function readOwnLines(
   { config, client }: OwnVoteContext,
-  { wallet, questId, entryOf, slippageBps, entries }: OwnVoteInput,
+  {
+    wallet,
+    questId,
+    entryOf,
+    slippageBps,
+    entries,
+  }: Omit<OwnVoteInput, "votePath">,
 ): Promise<OwnLines> {
   if (entries.length === 0) throw new Error("Nothing to vote");
   const terms = entries.map((e) => e.termId.toLowerCase());

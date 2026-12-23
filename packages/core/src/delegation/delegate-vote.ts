@@ -23,6 +23,7 @@ import { expiryOf, validAfterOf } from "./delegations";
 import { FRAMEWORK } from "./framework";
 import {
   readUsedFlags,
+  type DomainPath,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
 import { simulateRedemption } from "./redemption";
@@ -143,6 +144,8 @@ export type DelegateVoteInput = {
    * carrier's own lines (ADR 0059): the carried floors are read after them.
    */
   landedBefore?: readonly DepositLine[];
+  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0157). */
+  votePath: DomainPath;
 };
 
 export type DelegateVote = {
@@ -347,6 +350,7 @@ async function planOnce(
     window,
     now,
     carried,
+    votePath,
   } = input;
   const multivault = config.multivault;
   const vault = { address: multivault, abi: multivaultV2Abi } as const;
@@ -559,6 +563,7 @@ async function planOnce(
             entryOf,
             startsOn: window.startsOn,
             endsOn: window.endsOn,
+            votePath,
           },
         })
       : null;

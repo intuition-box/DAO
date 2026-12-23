@@ -37,6 +37,7 @@ import {
   readDelegationWindow,
   type DelegationWindow,
 } from "../src/delegation/delegation-window";
+import { readVotePath } from "../src/delegation/domain-tree";
 import { keyAccount, type ManagerKey } from "../src/delegation/manager-key";
 import type { KeyStorage } from "../src/delegation/manager-key-store";
 import { resolveDelegatesTo } from "../src/delegation/publication";
@@ -47,6 +48,7 @@ import {
 import {
   questVoteEnforcerDeployment,
   readEntryWitness,
+  type DomainPath,
   type QuestVoteEnforcerConfig,
 } from "../src/delegation/quest-vote-enforcer";
 import { keySubmitter, type Submitter } from "../src/delegation/user-operation";
@@ -296,6 +298,8 @@ export type Quest = {
   entry: Hex;
   window: DelegationWindow & { kind: "scheduled" };
   entryOf: (t: Hex) => Hex | undefined;
+  /** The path its votes' args carry, read as the app reads it (ADR 0157). */
+  votePath: DomainPath;
 };
 
 const SCHEDULE = /* GraphQL */ `
@@ -375,7 +379,12 @@ export async function readQuest(
   });
   if (witness.kind !== "ok")
     throw new Error(`No entry witness for ${entry}: ${witness.kind}`);
-  return { id, entry, window, entryOf: witness.entryOf };
+  const votePath = await readVotePath(client, {
+    config,
+    questId: id,
+    admins: SCHEDULE_ADMINS,
+  });
+  return { id, entry, window, entryOf: witness.entryOf, votePath };
 }
 
 // ------------------------------------------------------------------ results, state, steps
