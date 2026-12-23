@@ -3441,3 +3441,196 @@ add D-2's test, which pins a property the snapshot root exists for; review
 `UpgradeToDomainTree.fork.t.sol`; have the app's release that sends v3 args live before batch 2;
 send batch 1 before batch 2, each after Den's hash check; and the user's confirmation in the
 session, as every mainnet write needs. D-3 to D-7 change no behavior of the contract.
+
+### Review of `UpgradeToDomainTree.fork.t.sol`
+
+**Reviewed:** 2026-12-23
+**Commit:** `409b26d0` on `feat/graph-domains` (pull request #110); this subsection is uncommitted.
+The file last changed in `b43a8970`, and no line of `src/` or `script/` changed since `48d1c686`,
+the source the domain tree pass read
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `test/fork/UpgradeToDomainTree.fork.t.sol`, read whole, with the helpers of
+`test/fork/DelegationFork.sol` it calls, against `spec/plan/graph-domains.md` ("The launch on v3")
+and ADRs 0154 to 0161. The runs and the mutants used copies of the tree outside the repository and
+a local anvil fork of 1155 at block 12,895,476; nothing was broadcast
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23
+
+The file rehearses the upgrade itself, on the live proxy, Timelock, Safe, vault and links, in the
+plan's order, and its eight tests fail for the reasons they name: each of six mutants of the
+upgrade's mechanics fails at least one of them. It does not rehearse the launch as ADRs 0158 and
+0159 now set it. Every vote after the upgrade runs under a 128-byte manager link read at depth 5,
+and its only 224-byte links are delegations on the DAO, which the app never signs (ADR 0155). No
+fork suite, on 1155 or 13579, redeems a 224-byte manager link, a delegation on every quest at depth
+8 or on one quest at depth 0, a relay with a depth, or a carrier's vote through delegation accounts
+(ADR 0059; the 13579 suite's three voices in one call, `QuestVoteEnforcer.fork.t.sol:974-988`, are
+96-byte links a wallet redeems), and this file never refuses a vote outside the window. A v3 that
+refuses depth 8, one that reads a 224-byte manager link as a delegation, and one with no delegation
+window each pass all eight tests (E-1, medium). One low finding on stale comments (E-2), one on
+batch 2's bytes (E-3), four informational (E-4 to E-7).
+
+**Runs.**
+
+| Check | Result |
+| --- | --- |
+| `forge build --deny warnings` | No warning |
+| The file on the public RPC of 1155, as given (latest block) | 8 pass |
+| The file on the local anvil fork, block 12,895,476 | 8 pass |
+| `forge test`, no RPC | 14 suites: 349 pass, 0 fail, 7 skipped (the fork suites); the unit suite 252, with D-2's test |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | `src/QuestVoteEnforcer.sol` 100% lines (240/240), statements (319/319), branches (64/64), functions (43/43) |
+| Read on 1155, block 12,895,476 | The proxy runs `0x0771…6b98` at version 1, unpaused. The Timelock's delay is 0; its only `RoleGranted` events (block 12,880,858) give the Safe the proposer, executor and canceller roles, none open, and nothing was ever scheduled. The Safe (1.3.0, 1 of 3) holds 4.1 TRUST and no share on the three links. Word 4 of `getGeneralConfig()`, the minimum the file reads, is 0.01 TRUST: batch 1 costs 0.03. The Safe deposited nothing since the graph batch (block 12,877,096): neither quest is scheduled yet |
+| Gas, `-vvvv` traces and `--gas-report` on the fork | Batch 1's deposits 178,909, 110,009 and 110,009; batch 2's `schedule` 31,335 and `execute` 58,954, `initializeDomainTree` 46,283 of it; the Safe's own cost on top. `beforeHook` in the proxy's frame from 13,214 to 163,956 over 12 calls |
+
+**The batches and the pranks.** setUp checks the live proxy's implementation, version, Timelock,
+owner and admin, and recomputes the three links and `is domain of` on the chain (`:85-99`).
+`_backTheLinks` (`:121-129`), then `_scheduleTheUpgrade` and `_executeTheUpgrade` (`:142-152`), send
+the plan's calls in its order: the vault's minimum on each link, then
+`upgradeToAndCall(v3, initializeDomainTree(0x53ad…1f83))` at delay 0, with no predecessor and no
+salt. The Timelock still checks its roles, so the file shows the Safe holds them. The reinitializer
+runs in the upgrade's call (`DomainTreeInitialized`, version 2) and never again, not even from the
+Timelock. The pranks:
+
+- `vm.prank(SAFE)` before each deposit of batch 1 and each Timelock call of batch 2: fine. What is
+  under test is what the Safe's address holds, roles and links, not the Safe's signature, which
+  Den's hash check and the runbook's `execTransaction` run of the graph batch cover. Batch 2's own
+  bytes are never run (E-3).
+- `vm.prank(SAFE)` in `_scheduleBy` and `_linkBy`, and the fixture creator's: fixtures, fine.
+- `vm.prank(TIMELOCK)` before the second `initializeDomainTree` (`:264`): fine. It stands for a
+  later Timelock operation, the one caller the function's own check lets through.
+- `vm.prank(dm)` in `_redeemAs`: fine. It skips only the delegation account's user-operation
+  signature; every delegation's signature is checked for real (ERC-1271 on the voting account and
+  on the delegation account), and three votes go through the EntryPoint with the browser key.
+- `vm.deal(SAFE, SAFE.balance + 10 ether)` (`:104`): the one thing the fork makes easier. At this
+  block the Safe holds 4.1 TRUST for batch 1's 0.03, so it hides nothing today (E-6).
+
+There is no `vm.store`, `vm.etch`, `vm.mockCall` or `vm.warp`. Two things are not the real chain's:
+the implementation is the fork's `new QuestVoteEnforcer()` (`:115`), not the one step 1 deploys
+(E-3), and before batch 2 nothing pins on the live v2 that only the Timelock upgrades it (E-4).
+
+**Do the tests fail for the right reason.** Each expected revert of a vote names its error and its
+arguments, and comes from the leaf link, whose hook the DelegationManager runs first; the bare
+`expectRevert()` (`:238`) stands for v2's missing `IS_DOMAIN_OF_ID()`, which reverts with no data.
+Mutants of `src/`, on a copy:
+
+| Mutant | The eight tests |
+| --- | --- |
+| `initializeDomainTree` without `reinitializer(2)` (`:448`) | 2 fail: `RevertWhen_TheTreeIsSetAgain`, and `SetsTheTreeAndKeepsEverySetting` at version 1 |
+| `isDomainOfId` moved before `delegationManager` (`:173-177`) | 6 fail (`NotDelegationManager`, "a setting moved") |
+| `initializeDomainTree` writes `subdomainOfId` (`:453`) | 5 fail |
+| The use flag not read (`:760`) | 1 fails: `ADelegationSignedBeforeVotesAfterAndItsUseStays`, on the flag v2 wrote |
+| A hop's holder not read (`:908`) | 1 fails: `RevertWhen_TheSafeHasNotBackedTheLinks` |
+| The depth one lower (`:886`, `return i_;`) | 1 fails: `ADomainAddedAfterwardsVotesByTheSameRules` |
+| Depth 8 refused (`:700`, `>=` for `>`) | All 8 pass; the unit suite fails `test_Depth_TheMostReachesEightLevels` |
+| A 224-byte manager link read as a delegation (`manager` zeroed after `:699`) | All 8 pass; the unit suite fails 3 tests |
+| No delegation window (`:687` removed) | All 8 pass; the unit suite fails 9 tests, and the 13579 fork suites hold window refusals (`DelegationManager.fork.t.sol:366-371`) |
+
+The last three are E-1. With `_upgrade()` emptied in the file, five tests fail and
+`ADelegationSignedBeforeVotesAfterAndItsUseStays` still passes (E-5). The share count asserted after
+the expected panic (`:340`) holds by construction of a revert; it is harmless.
+
+**What the file covers, and what the launch still needs.** It covers batch 1 then batch 2 on the
+live addresses, and the refusal of every vote, own votes included, when batch 2 comes first
+(`LinkNotHeld`); the settings, roles, admin and use flags kept across the upgrade; the new args on
+the live v2 (ADR 0157) and the old args refused on v3; a 96-byte delegation on the quests signed
+before the upgrade voting after it, and refused in a domain beside the quests (`DomainNotOnPath`);
+an own vote under the 128-byte manager link; 224-byte delegations on the DAO at depths 1 and 2, in
+a domain the Safe adds afterwards (`SessionTooDeep(2, 1)`). Missing, each link encoded as
+`abi.encode(QuestVoteEnforcer.Terms)` and naming the delegate's manager link, as `delegations.ts`
+names it today (ADR 0039):
+
+1. **The manager link at depth 8.** After both batches, the owner's browser key votes on quests 1
+   and 2 under a 224-byte manager link on the DAO at depth 8, outside the window too, and no flag is
+   set. The same link reverts `InvalidTermsLength(224)` on the v2 proxy before batch 2, and votes
+   once batch 2 lands, with no new signature.
+2. **Every quest at depth 8.** A delegation on the collection at depth 8, under that link, votes
+   once on quest 1 and once on quest 2 in the window; a second vote on quest 1 reverts
+   `DelegationAlreadyUsed`; a vote in a domain hung beside the quests reverts
+   `DomainNotOnPath(collection)`.
+3. **One quest at depth 0.** A delegation on quest 1 at depth 0 votes on quest 1, and reverts
+   `DomainNotOnPath(quest 1)` on quest 2 and `SessionTooDeep(1, 0)` on a session the Safe files under
+   quest 1.
+4. **Relays.** The delegate of 2 relays at depth 0 on quest 1 to a third member, who votes on quest
+   1 and is refused on quest 2; a relay at depth 8 under the delegation of 3 is refused under quest
+   1 by that delegation's `SessionTooDeep(1, 0)`: the narrowest link (ADR 0153).
+5. **A carrier's vote** (ADR 0059). One user operation of the delegate's key with two contexts, its
+   own manager link alone and the owner's chain of 2, on quest 1 in the window: shares on both
+   wallets, the delegation's flag set, neither manager link's.
+6. **The window and step 6** (ADRs 0160, 0161). The delegation of 2 reverts `OutsideDelegationWindow`
+   one second before start + 3 days and one second after end − 1 day, while the own vote of 1 passes
+   at both times. Before the Safe schedules a quest, the same vote, its witnesses naming the Safe and
+   the dates the scheduling batch will use, reverts with the window check's own error
+   (`ScheduleAtomMissing` or `ScheduleTripleMissing`): the expected revert of step 6's live
+   simulation. setUp schedules both quests, so this needs a session of its own.
+7. **The wrong order, undone.** In `RevertWhen_TheSafeHasNotBackedTheLinks`, `_backTheLinks()` after
+   the refusal, and the same own vote passes: the plan's "until batch 1 lands".
+8. **Only the Timelock, before batch 2** (E-4). On the live v2, `upgradeToAndCall` from the Safe and
+   from an outsider reverts `NotTheTimelock`, and `initializeDomainTree` reverts; on the new
+   implementation, `InvalidInitialization`.
+9. **The deployed implementation** (E-3). Once step 1 is done, the suite upgrades to its address,
+   after asserting its runtime is the build's with the `__self` immutable masked.
+
+Tests 1 to 6 are E-1's fix; 7 to 9 are recommended before batch 2. A link signed for v2 on one
+quest (ADR 0156) stays untested on a fork; no member is to sign one (ADR 0158).
+
+**Against the plan and ADRs 0154 to 0161.**
+
+- Every manager link after the upgrade is 128 bytes (`_managerQve`, `:166-168`), while the plan's
+  step 5 has the app sign 224-byte terms from the upgrade on and step 6 checks an own vote under
+  them (ADRs 0158, 0159): E-1.
+- The new delegation of `AnOwnVoteAndANewDelegationVoteOnTheQuests` (`:356`) and the 224-byte ones
+  of `ADomainAddedAfterwardsVotesByTheSameRules` (`:386-387`) name the DAO, which ADR 0155 says the
+  app never signs. The enforcer accepts them, as ADR 0155 decides, so the tests are right about the
+  enforcer; they rehearse a shape the launch does not use, in place of ADR 0159's: E-1.
+- `V2Args`'s comment (`:53-54`) has the app send the old args until the enforcer answers
+  `IS_DOMAIN_OF_ID()`, which ADR 0157 replaced, and the contract's NatSpec (`:26-32`) cites the
+  plan's "Testnet and mainnet", which `409b26d0` renamed "The launch on v3": E-2.
+- setUp schedules both quests before batch 1 (`:111-112`), where the plan's step 7 schedules them
+  after the upgrade. Both versions read a schedule alike, so no outcome changes, but step 6's
+  state, a quest with no schedule, cannot be shown (missing test 6).
+- The rest agrees: batch 1 before batch 2, delay 0 asserted before the schedule (`:143`), the
+  reinitializer in the upgrade's call, the args of ADR 0157 on both versions, depth 5 for a link
+  signed for v2 (ADRs 0153, 0156), no 13579 step (ADR 0161). Outside the file, the plan's "Tests"
+  still asks for the upgrade "the same on 13579" (`spec/plan/graph-domains.md`, the **Fork** line),
+  which ADR 0161 drops. ADR 0162, committed in `e3ae0d14` during this review with no change under
+  `contracts/`, lets a chain mix the layouts: the file's 224-byte delegations under a 128-byte
+  manager link (`:345-364`, `:383-410`) are such chains, and on 1155 no member signs a shorter
+  layout, since the app goes live after the upgrade (the plan's last paragraph of "The launch on
+  v3"), so it asks for no further test. The domain tree pass asked for the release that sends v3
+  args to be live before batch 2; the plan now releases the app after the upgrade (step 5), which
+  is safe while no member has signed on 1155 (ADR 0158), since no vote goes through a delegation
+  account before then.
+
+**Threat model (security.md).** No contract changed (`git diff 48d1c686..409b26d0 --
+contracts/src contracts/script` is empty), so the domain tree pass's checklist holds. For what this
+file rehearses:
+
+- Reentrancy: clean. The upgrade's setup makes one view call, `isTermCreated`, before its write.
+- Access control: the upgrade and the reinitializer go through the Timelock, which the Safe alone
+  drives; pinned after the upgrade, not before it (E-4).
+- Integer arithmetic, input validation, signature replay, DoS: unchanged, pinned by the unit suite;
+  the file adds no contract.
+- Front-running / MEV: clean. Batch 2 schedules and executes in one Safe transaction, the Safe the
+  only proposer and executor, so nobody runs the operation between its two calls.
+- Oracles: the links batch 1 backs join the schedules as the admins' input; `LinkNotHeld` pins it.
+- Upgradeability: the layout, settings, roles and v2's flags pinned on the live proxy (the layout
+  mutants above); the deployed implementation is not rehearsed (E-3).
+- Events: `Upgraded`, then `DomainTreeInitialized`, asserted on the proxy.
+
+**Findings.**
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| E-1 | Medium | `test/fork/UpgradeToDomainTree.fork.t.sol:166-168` (`_managerQve`, 128 bytes), `:172-198` (`_delegateWithDepth`, used on the DAO only), `:345-364`, `:383-410`; `test/fork/DelegationFork.sol:206-208` (`_qve`, 96 bytes); ADRs 0158 to 0161; the plan's "The launch on v3", steps 5, 6 and 8 | From the upgrade on, members sign only 224-byte links: the manager link at depth 8, delegations and relays on every quest at 8 and on one quest at 0. The file redeems none of them, nor a relay, nor a carrier's vote, and no delegated vote meets the window; no other fork suite signs 224 bytes. So the launch's only rehearsal (ADR 0161) passes whole under a v3 that refuses depth 8, which would refuse every link the app signs at 8 and, with the manager link, every vote through a delegation account; under one that reads a 224-byte manager link as a delegation, which would make every own vote capped, once per quest and inside the window; and under one with no window, which would let delegates vote at any time. The unit suite kills all three, on the mock vault with the hook called directly, and the 13579 fork suites, which run this branch's code behind a fresh proxy with links of the v2 lengths, kill the third. On 1155, through the DelegationManager, the EntryPoint and the accounts, nothing kills any of them before batch 2 lands. Step 6's live own vote and simulated delegated vote would, on the upgraded proxy and after the app went live in step 5; the first relay and carrier's vote are sent live in the first window, where ADR 0161 answers a defect with new signatures from the members it touches | Add missing tests 1 to 6 to this file, the terms encoded as `abi.encode(QuestVoteEnforcer.Terms)` the way #112 will sign them. Or accept in writing, in an ADR, that the launch's links are rehearsed by the unit suite and step 6's live checks only |
+| E-2 | Low | `:26-32` (the contract's NatSpec), `:53-54` (`V2Args`) | The NatSpec cites the plan's "Testnet and mainnet", renamed "The launch on v3" in `409b26d0`, and ADRs 0150 to 0154 only. `V2Args` says the app sends the old args "until the enforcer answers `IS_DOMAIN_OF_ID()`": ADR 0157 has the app send the new args to both versions and drops the old encoder, and `b43a8970` changed the test below the comment, not the comment. A reader of the rehearsal takes the comment's word for what the app sends | Cite "The launch on v3" and ADRs 0154 to 0161; say on `V2Args` that only a page loaded before the release of ADR 0157 still sends them (code.md, "Comments") |
+| E-3 | Low | `:115` (`new QuestVoteEnforcer()`), `:133-152` (batch 2's calls under `vm.prank(SAFE)`); finding D-6 | The Safe will sign batch 2 with the address step 1 deploys and the `is domain of` id typed into it; the file upgrades to its own build and never produces the bytes the Safe signs. Den's hash check shows that Den sends what the signer built, not that it is right. An implementation from another commit or other settings goes live as it is; a wrong created term is accepted as `is domain of` (D-6), and since version 2 runs once, only another upgrade with a version-3 setup corrects it. The delay is 0, so the Safe can upgrade again at once; no TRUST is at risk, and every vote under the DAO fails closed meanwhile | Once step 1 is done, take the implementation from an environment variable, assert its runtime is `type(QuestVoteEnforcer).runtimeCode` with the `__self` immutable masked, and upgrade to it (missing test 9). Log batch 2's two calls as the Safe signs them, for the signer to compare with Den's; or send the batch through `execTransaction`, as the runbook did for the graph batch |
+| E-4 | Info | `:235-267` | The file pins the reinitializer in the upgrade's call and its refusal afterwards. Before batch 2 it pins nothing of the live v2's guard: the Safe calling the proxy directly, or an outsider calling `upgradeToAndCall(v3, initializeDomainTree(another id))`. That rests on v2's suites at `80641d26` and the runtime match read in the domain tree pass; `MainnetLaunch.fork.t.sol` now deploys this branch's code behind a fresh proxy, so no suite on this branch runs the live guard | Missing test 8 |
+| E-5 | Info | `:298-325` | With `_upgrade()` emptied, `ADelegationSignedBeforeVotesAfterAndItsUseStays` passes: v2 votes with the new args (ADR 0157) and refuses the second vote with the same `DelegationAlreadyUsed(bytes32,bytes32)` selector. Five other tests catch an upgrade that does not land, so the suite holds; this test alone does not show that v3 reads the flag v2 wrote | End `_upgrade()` with `assertEq(_implementation(), implementation)`, so every test after it runs on v3 |
+| E-6 | Info | `:104` | The deal pays batch 1 and the fixtures alike, so the rehearsal never shows that the Safe can pay batch 1. At block 12,895,476 it holds 4.1 TRUST for 0.03 | In setUp, before the deal, assert the Safe's balance covers three times the vault's minimum; or deal only the fixtures' costs |
+| E-7 | Info | `:87`; `contracts/.env.example:18-31` | setUp asserts the v2 implementation, so once batch 2 lands the file fails on a fork of the latest block; `.env.example` lists the two other 1155 suites, not this one | Document its run there, with `INTUITION_MAINNET_FORK_BLOCK` before batch 2 once it lands; or skip the batches when the proxy already runs the deployed v3, so the vote tests check the live state of step 6 |
+
+**Verdict.** **FAIL** for the file as the rehearsal of the launch. Its eight tests are sound, each
+fails for the reason it names, and the upgrade's mechanics run on the live addresses in the plan's
+order. The links members sign from the first signature, the relays, the carrier's vote and the
+window do not, and three mutants that break them pass the whole file (E-1). To pass: missing tests
+1 to 6, or E-1 accepted in writing in an ADR; and E-2's comments. Before batch 2, also E-3's run on
+the deployed implementation. E-4 to E-7 change no outcome. The last condition of the domain tree
+pass is not met yet.
