@@ -51,6 +51,8 @@ import {
 } from "./quest-vote-enforcer";
 import type { SignedDelegation } from "./signing";
 import {
+  callReserve,
+  HANDLE_OPS_OVERHEAD,
   userOpHash,
   type PackedUserOp,
   type Submitter,
@@ -424,12 +426,17 @@ describe("planOwnVote: the wallet votes, and the plan says why", () => {
       reason: "float-low",
       have: 1n,
     });
-    // handleOps gas (verification 300k + call 1.5M + pre-verification 60k + overhead 150k) at 10 wei
-    expect(
+    // handleOps gas at 10 wei: verification 300k, the call's 1.5M through both holdbacks, pre-verification 60k, overhead 150k, and the data's intrinsic gas
+    const need =
       result.kind === "wallet" && result.reason === "float-low"
         ? result.need
-        : null,
-    ).toBe(2_010_000n * 10n);
+        : 0n;
+    expect(need % 10n).toBe(0n);
+    const intrinsic =
+      need / 10n -
+      (300_000n + callReserve(1_500_000n) + 60_000n + HANDLE_OPS_OVERHEAD);
+    expect(intrinsic).toBeGreaterThan(21_000n);
+    expect(intrinsic).toBeLessThan(200_000n);
   });
 });
 
