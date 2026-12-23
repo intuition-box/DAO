@@ -16,6 +16,8 @@ import {
   buildDelegation,
   buildRelay,
   delegationTerms,
+  expiryOf,
+  isExpired,
 } from "@intuition-box/core/delegation/delegations";
 import {
   keyAccount,
@@ -233,6 +235,7 @@ async function readGiven(
       delegate: p.delegate,
       domainId: terms.domainId,
       cap: terms.capPerQuest,
+      expiresAt: expiryOf(delegation),
       delegation,
       tripleId: p.tripleId,
       relays: await relaysOf(ctx, p.delegate, delegation, 0),
@@ -280,11 +283,14 @@ export function useMyDelegations() {
       ]);
       const voices = carried.kind === "found" ? carried.voices : [];
       const delegations = await readGiven(reads.ctx, wallet, mine);
+      const now = BigInt(Math.floor(Date.now() / 1000));
       return {
         kind: "found",
         wallet,
         delegations,
-        totalPerQuest: delegations.reduce((sum, d) => sum + d.cap, 0n),
+        totalPerQuest: delegations
+          .filter((d) => !isExpired(d.expiresAt, now))
+          .reduce((sum, d) => sum + d.cap, 0n),
         relays: liveRelaysThroughManager(mine, wallet, reads.ctx.config),
         voices,
       };
@@ -606,6 +612,7 @@ export function useMyDelegations() {
         current: data.delegations,
         voices: data.voices,
         relays: data.relays,
+        now: BigInt(Math.floor(Date.now() / 1000)),
       });
       if (plan.kind === "invalid")
         throw new Error(`${message}. ${plan.reason}`);
@@ -645,7 +652,8 @@ export function useMyDelegations() {
     ): Promise<SaveOutcome> => {
       const found = query.data?.kind === "found" ? query.data : null;
       const current = found?.delegations ?? [];
-      const own = planDelegateChanges({ total, rows, current });
+      const now = BigInt(Math.floor(Date.now() / 1000));
+      const own = planDelegateChanges({ total, rows, current, now });
       if (own.kind === "invalid") throw new Error(own.reason);
       const ctx = await publishable();
       const side = await managerSide();
@@ -673,6 +681,7 @@ export function useMyDelegations() {
         current,
         voices,
         relays: found?.relays ?? [],
+        now,
       });
       if (plan.kind === "invalid") throw new Error(plan.reason);
       if (
@@ -695,7 +704,10 @@ export function useMyDelegations() {
           saveRun.done += 1;
           report?.({ phase: "done" });
         }
-        for (const [i, { delegate, domainId, cap }] of plan.sign.entries()) {
+        for (const [
+          i,
+          { delegate, domainId, cap, expiresAt },
+        ] of plan.sign.entries()) {
           const report = reporter(onProgress, `sign:${i}`);
           const to = await delegateSide(side, delegate);
           const unsigned = buildDelegation({
@@ -705,6 +717,7 @@ export function useMyDelegations() {
             delegateLink: to.delegateLink,
             domainId,
             capPerQuest: cap,
+            expiresAt: expiresAt ?? undefined,
           });
           saveRun.hashes.push(
             ...(await signAndPublish(

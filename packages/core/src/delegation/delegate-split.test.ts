@@ -29,11 +29,13 @@ const current = (
   delegate: Address,
   cap: bigint,
   domainId: Hex = COLLECTION,
+  expiresAt: bigint | null = null,
 ): CurrentDelegation => ({
   hash: `0x${hash.repeat(64)}` as Hex, // test fixture: 64 hex digits
   delegate,
   domainId,
   cap,
+  expiresAt,
 });
 
 describe('casts covered and the low-balance alert (spec/plan/voting-account.md "Budget")', () => {
@@ -420,5 +422,140 @@ describe('planDelegateChanges: what saving the delegates signs and revokes (spec
     expect(
       planDelegateChanges({ total: 0n, current: [zet], rows: [] }),
     ).toEqual({ kind: "ok", revoke: [zet], sign: [] });
+  });
+
+  it("signs a new end date and keeps it when the row still gives that date", () => {
+    const now = 1_800_000_000n;
+    const expiresAt = now + 3_600n;
+    const newPlan = planDelegateChanges({
+      total,
+      now,
+      current: [],
+      rows: [{ delegate: ZET, percent: 100, domainId: COLLECTION, expiresAt }],
+    });
+    expect(newPlan).toEqual({
+      kind: "ok",
+      revoke: [],
+      sign: [{ delegate: ZET, domainId: COLLECTION, cap: total, expiresAt }],
+    });
+    const live = current("a", ZET, total, COLLECTION, expiresAt);
+    const kept = planDelegateChanges({
+      total,
+      now,
+      current: [live],
+      rows: [
+        {
+          delegate: ZET,
+          percent: 100,
+          domainId: COLLECTION,
+          expiresAt,
+          current: live.hash,
+        },
+      ],
+    });
+    expect(kept).toEqual({ kind: "ok", revoke: [], sign: [] });
+  });
+
+  it("replaces a delegation when its end date changes, and when it is added or removed", () => {
+    const now = 1_800_000_000n;
+    const oldExpiry = now + 3_600n;
+    const newExpiry = now + 7_200n;
+    const live = current("a", ZET, total, COLLECTION, oldExpiry);
+    const extended = planDelegateChanges({
+      total,
+      now,
+      current: [live],
+      rows: [
+        {
+          delegate: ZET,
+          percent: 100,
+          domainId: COLLECTION,
+          expiresAt: newExpiry,
+          current: live.hash,
+        },
+      ],
+    });
+    expect(extended).toEqual({
+      kind: "ok",
+      revoke: [live],
+      sign: [
+        {
+          delegate: ZET,
+          domainId: COLLECTION,
+          cap: total,
+          expiresAt: newExpiry,
+        },
+      ],
+    });
+    const removed = planDelegateChanges({
+      total,
+      now,
+      current: [live],
+      rows: [
+        {
+          delegate: ZET,
+          percent: 100,
+          domainId: COLLECTION,
+          expiresAt: null,
+          current: live.hash,
+        },
+      ],
+    });
+    expect(removed.kind).toBe("ok");
+    if (removed.kind !== "ok") return;
+    expect(removed.revoke).toEqual([live]);
+    expect(removed.sign).toEqual([
+      { delegate: ZET, domainId: COLLECTION, cap: total },
+    ]);
+  });
+
+  it("refuses an end date already passed for a new or changed delegation", () => {
+    const now = 1_800_000_000n;
+    expect(
+      planDelegateChanges({
+        total,
+        now,
+        current: [],
+        rows: [
+          {
+            delegate: ZET,
+            percent: 100,
+            domainId: COLLECTION,
+            expiresAt: now,
+          },
+        ],
+      }),
+    ).toEqual({
+      kind: "invalid",
+      reason: `Choose an end date in the future for ${ZET}.`,
+    });
+  });
+
+  it("does not revoke an ended delegation when it is left out or renewed", () => {
+    const now = 1_800_000_000n;
+    const ended = current("a", ZET, total, COLLECTION, now - 1n);
+    expect(
+      planDelegateChanges({ total: 0n, now, current: [ended], rows: [] }),
+    ).toEqual({ kind: "ok", revoke: [], sign: [] });
+    const expiresAt = now + 3_600n;
+    expect(
+      planDelegateChanges({
+        total,
+        now,
+        current: [ended],
+        rows: [
+          {
+            delegate: ZET,
+            percent: 100,
+            domainId: COLLECTION,
+            expiresAt,
+          },
+        ],
+      }),
+    ).toEqual({
+      kind: "ok",
+      revoke: [],
+      sign: [{ delegate: ZET, domainId: COLLECTION, cap: total, expiresAt }],
+    });
   });
 });

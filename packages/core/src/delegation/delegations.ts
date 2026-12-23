@@ -78,6 +78,31 @@ export function expiryCaveat(expiresAt: bigint): Caveat {
   };
 }
 
+/** Unix seconds at the end (23:59:59 UTC) of a `YYYY-MM-DD` calendar day; null when not a real date. */
+export function expiryAtEndOfDay(day: string): bigint | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const start = Date.parse(`${day}T00:00:00Z`);
+  if (
+    !Number.isFinite(start) ||
+    new Date(start).toISOString().slice(0, 10) !== day
+  )
+    return null;
+  return BigInt(start / 1000 + 86_399);
+}
+
+/** The UTC calendar day (`YYYY-MM-DD`) of `expiresAt`, for a date input. */
+export function expiryDateOf(expiresAt: bigint): string {
+  return new Date(Number(expiresAt) * 1000).toISOString().slice(0, 10);
+}
+
+/** Whether an expiry has passed at `now`: `TimestampEnforcer` allows a redemption while `now < expiresAt`. */
+export function isExpired(
+  expiresAt: bigint | null | undefined,
+  now: bigint,
+): boolean {
+  return expiresAt !== null && expiresAt !== undefined && now >= expiresAt;
+}
+
 /** The second before which `delegation` is valid, from its `TimestampEnforcer`; null without one. */
 export function expiryOf(delegation: Delegation): bigint | null {
   const caveat = delegation.caveats.find((c) =>

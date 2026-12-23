@@ -1,4 +1,7 @@
-import { delegationTerms } from "@intuition-box/core/delegation/delegations";
+import {
+  delegationTerms,
+  expiryOf,
+} from "@intuition-box/core/delegation/delegations";
 import { loadQuestVoteEnforcer } from "@intuition-box/core/delegation/deployments";
 import { FRAMEWORK } from "@intuition-box/core/delegation/framework";
 import {
@@ -160,6 +163,27 @@ describe("useMyDelegations: the delegations a wallet gives (spec/plan/profile.md
     expect(result.current.collectionId).toBe(config.collectionId);
   });
 
+  it("reads expiry and leaves ended delegations out of the active total per quest", async () => {
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const future = now + 3_600n;
+    await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("6"),
+      expiresAt: future,
+    });
+    await publishDelegation(config, OWNER, OTHER.address, {
+      cap: parseEther("4"),
+      expiresAt: 1n,
+    });
+    const { result } = await loaded();
+    const data = result.current.data;
+    if (data?.kind !== "found") throw new Error("not found");
+    expect(data.delegations.map((d) => expiryOf(d.delegation))).toEqual([
+      1n,
+      future,
+    ]);
+    expect(data.totalPerQuest).toBe(parseEther("6"));
+  });
+
   it("reports a missing “delegates to” predicate rather than inventing one (ADR 0014)", async () => {
     net.predicateExists = false;
     const { result } = await loaded();
@@ -263,6 +287,29 @@ describe("useMyDelegations: the delegations a wallet gives (spec/plan/profile.md
       INTUITION.multivault,
     ]);
     expect(net.senders).toEqual(["wallet", "wallet"]);
+  });
+
+  it("signs a new delegation with an end date through the browser key", async () => {
+    await funded();
+    await onboard(config, DELEGATE);
+    net.reads.isTermCreated = () => false;
+    const { result } = await loaded();
+    const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 3_600);
+    await act(() =>
+      result.current.save({
+        total: parseEther("2"),
+        rows: [
+          {
+            delegate: DELEGATE.address,
+            percent: 100,
+            domainId: config.collectionId,
+            expiresAt,
+          },
+        ],
+      }),
+    );
+    const [publication] = pinnedPublications();
+    expect(expiryOf(publication.delegation)).toBe(expiresAt);
   });
 
   it("hands a new delegation to the Quest publisher: no wallet transaction", async () => {

@@ -43,18 +43,21 @@ The domain you set is kept all the way down the [chain](/docs/delegation/chains)
 
 ## Expiry
 
-| Domain      | Ends                                                                          |
-| ----------- | ----------------------------------------------------------------------------- |
-| Every quest | When you revoke it. Nothing to sign again from week to week.                  |
-| One quest   | With the quest in practice: delegates vote only inside its delegation window. |
+A delegation has **no end date by default**: it lasts until you
+[revoke](/docs/delegation/revoke-and-recover). In **My delegates**, set an
+optional **Ends** date on any row to end it on that day (23:59:59 UTC).
 
-<Callout type="info">
-  The contracts accept an optional expiry date, but the app has no field for it
-  in this version. [Revoking](/docs/delegation/revoke-and-recover) is the way
-  out.
-</Callout>
+| Domain      | Ends                                                                             |
+| ----------- | -------------------------------------------------------------------------------- |
+| Every quest | When you revoke it, or at your chosen end date.                                  |
+| One quest   | The same, and in practice with the quest: delegates vote only inside its window. |
 
-A delegate gets no notice: a voice that was revoked, or that does not cover the quest it looks at, is no longer in its list.
+Before the date the delegation works normally. Once it passes, the row shows
+**Ended** with the date and your delegate no longer sees the voice in "Voices
+I carry" or can stake with it. To extend a delegation, choose a new future end
+date and save: the old delegation is revoked and a replacement is signed.
+
+A delegate gets no notice: a voice that was revoked, expired, or that does not cover the quest it looks at, is no longer in its list.
 
 ## Seeing the domains at work
 

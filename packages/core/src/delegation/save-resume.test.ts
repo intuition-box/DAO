@@ -82,4 +82,43 @@ describe("adoptSigned: a save stopped midway resumes with what is left (PR #21 r
       ),
     ).toEqual([h(1), undefined]);
   });
+
+  it("adopts a signed delegation only when the expiry matches the row", () => {
+    const expiry = 1_800_000_000n;
+    const rowsWithExpiry = [
+      {
+        delegate: B,
+        percent: 50,
+        domainId: COLLECTION,
+        expiresAt: expiry,
+      },
+      {
+        delegate: C,
+        percent: 50,
+        domainId: COLLECTION,
+        expiresAt: expiry + 3_600n,
+      },
+    ];
+    const current = [
+      {
+        hash: h(1),
+        delegate: B,
+        domainId: COLLECTION,
+        cap: parseEther("1"),
+        expiresAt: null,
+      },
+      {
+        hash: h(2),
+        delegate: C,
+        domainId: COLLECTION,
+        cap: parseEther("1"),
+        expiresAt: expiry + 3_600n,
+      },
+    ];
+    expect(
+      adoptSigned({ total, rows: rowsWithExpiry, before: [], current }).map(
+        (r) => r.current,
+      ),
+    ).toEqual([undefined, h(2)]);
+  });
 });

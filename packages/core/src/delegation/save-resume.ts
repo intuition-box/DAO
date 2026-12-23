@@ -41,7 +41,8 @@ export function adoptSigned({
         !has(claimed, c.hash) &&
         isAddressEqual(c.delegate, row.delegate) &&
         c.domainId.toLowerCase() === row.domainId.toLowerCase() &&
-        c.cap === cap,
+        c.cap === cap &&
+        (c.expiresAt ?? null) === (row.expiresAt ?? null),
     );
     if (!signed) return row;
     claimed.push(signed.hash);

@@ -362,11 +362,13 @@ describe('planSave: what saving "My delegates" asks for (ADR 0017)', () => {
     h: string,
     delegate: Address,
     cap: bigint,
+    expiresAt: bigint | null = null,
   ): CurrentDelegation => ({
     hash: hash(h),
     delegate,
     domainId: COLLECTION,
     cap,
+    expiresAt,
   });
 
   it("signs the delegations and one relay per delegate and carried voice: 2 + 6 signatures for 3 voices and 2 delegates", () => {

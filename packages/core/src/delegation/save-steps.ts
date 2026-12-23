@@ -28,6 +28,8 @@ export type SaveStep = {
   owner?: Address;
   domainId?: Hex;
   cap?: bigint;
+  /** Unix seconds when the new delegation ends; absent for no end date. */
+  expiresAt?: bigint;
   /** For the revocation: each delegation it disables. */
   revoked?: Array<{ delegate: Address; domainId: Hex; cap: bigint }>;
   /** Wallet signature popups, then transaction popups at most. */
@@ -117,6 +119,7 @@ export function saveSteps(
       delegate: d.delegate,
       domainId: d.domainId,
       cap: d.cap,
+      ...(d.expiresAt === undefined ? {} : { expiresAt: d.expiresAt }),
       signatures: accountSignature,
       transactions: share,
     });

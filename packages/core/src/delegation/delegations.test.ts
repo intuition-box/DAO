@@ -22,8 +22,11 @@ import {
   buildDelegation,
   buildRelay,
   delegationTerms,
+  expiryAtEndOfDay,
   expiryCaveat,
+  expiryDateOf,
   expiryOf,
+  isExpired,
   validAfterOf,
 } from "./delegations";
 import { FRAMEWORK } from "./framework";
@@ -161,6 +164,16 @@ describe('buildDelegation: the owner’s delegation account to the delegate’s 
     );
     expect(expiryOf(d)).toBe(SIGNED + 60n);
     expect(expiryOf({ ...d, caveats: [d.caveats[0]] })).toBeNull();
+  });
+
+  it("maps a calendar day to its end in UTC, and tells a day before from a day after", () => {
+    const end = expiryAtEndOfDay("2026-12-31");
+    expect(end).toBe(BigInt(Date.UTC(2026, 11, 31, 23, 59, 59) / 1000));
+    expect(expiryDateOf(end!)).toBe("2026-12-31");
+    expect(isExpired(end, end! - 1n)).toBe(false);
+    expect(isExpired(end, end!)).toBe(true);
+    expect(isExpired(null, end!)).toBe(false);
+    expect(expiryAtEndOfDay("2026-02-31")).toBeNull();
   });
 
   it("reads a TimestampEnforcer start bound when a delegation carries one", () => {

@@ -237,14 +237,17 @@ export function planSave<T extends CurrentDelegation, R extends LiveRelay>({
   current,
   voices,
   relays,
+  now,
 }: {
   total: bigint;
   rows: readonly DelegateRow[];
   current: readonly T[];
   voices: readonly RelayableVoice[];
   relays: readonly R[];
+  /** Unix seconds, for refusing an end date already passed; now when omitted. */
+  now?: bigint;
 }): SavePlan<T, R> {
-  const own = planDelegateChanges({ total, rows, current });
+  const own = planDelegateChanges({ total, rows, current, now });
   if (own.kind === "invalid") return own;
   const passed = planRelayChanges({
     voices,

@@ -1,5 +1,9 @@
 import type { ChangeEvent, ReactNode } from "react";
 
+import {
+  expiryAtEndOfDay,
+  expiryDateOf,
+} from "@intuition-box/core/delegation/delegations";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Hex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -514,5 +518,103 @@ describe("MyDelegates: the editor’s rows (PR #21 review, finding 10)", () => {
       "value",
       "",
     );
+  });
+
+  it("shows no end date by default, an end date before it passes, and Ended after it with Renew", () => {
+    const now = Math.floor(Date.now() / 1000);
+    const future = BigInt(now + 3_600);
+    const past = BigInt(now - 3_600);
+    const props = {
+      funded: true,
+      quests: [],
+      isMember: () => false,
+      memberCount: 0,
+      signalSource: { quests: [], curveId: "1" },
+    };
+    const withExpiry = (letter: string, expiresAt: bigint | null) => ({
+      hash: `0x${letter.repeat(64)}`,
+      delegate: B,
+      domainId: COLLECTION,
+      cap: 10n ** 18n,
+      expiresAt,
+      tripleId: `0x${"d".repeat(64)}`,
+      delegation: {},
+      relays: [],
+    });
+    const viewFor = (given: ReturnType<typeof withExpiry>) => (
+      <MyDelegates
+        hook={
+          {
+            ...hook,
+            data: {
+              ...hook.data,
+              delegations: [given],
+              totalPerQuest: given.cap,
+            },
+          } as unknown as typeof hook
+        }
+        {...props}
+      />
+    );
+    const view = render(viewFor(withExpiry("a", null)));
+    expect(screen.getByLabelText("Ends")).toHaveProperty("value", "");
+    expect(screen.queryByText(/Ended on/)).toBeNull();
+
+    view.rerender(viewFor(withExpiry("b", future)));
+    expect(screen.getByLabelText("Ends")).toHaveProperty(
+      "value",
+      expiryDateOf(future),
+    );
+    expect(screen.queryByText(/Ended on/)).toBeNull();
+
+    view.rerender(viewFor(withExpiry("c", past)));
+    expect(screen.queryByLabelText("Ends")).toBeNull();
+    expect(screen.getByText(/Ended on/)).toBeTruthy();
+    const futureDay = expiryDateOf(future);
+    fireEvent.change(screen.getByLabelText("Renew until"), {
+      target: { value: futureDay },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    expect(screen.getByLabelText("Ends")).toHaveProperty("value", futureDay);
+  });
+
+  it("passes a chosen end date to saving, and refuses one already passed", async () => {
+    const save = vi.fn<() => Promise<{ kind: "saved" }>>(async () => ({
+      kind: "saved",
+    }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <MyDelegates
+        hook={{ ...hook, save } as typeof hook}
+        funded
+        quests={[]}
+        isMember={() => false}
+        memberCount={0}
+        signalSource={{ quests: [], curveId: "1" }}
+      />,
+    );
+    add(B);
+    fireEvent.change(screen.getByLabelText(/Total per quest/), {
+      target: { value: "1" },
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const futureDay = expiryDateOf(BigInt(now + 86_400));
+    fireEvent.change(screen.getByLabelText("Ends"), {
+      target: { value: futureDay },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign and publish" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const args = (save.mock.calls[0] as unknown[])[0] as {
+      rows: Array<{ expiresAt?: bigint | null }>;
+    };
+    expect(args.rows[0].expiresAt).toBe(expiryAtEndOfDay(futureDay));
+
+    const pastDay = expiryDateOf(BigInt(now - 86_400));
+    fireEvent.change(screen.getByLabelText("Ends"), {
+      target: { value: pastDay },
+    });
+    expect(
+      await screen.findByText(/Choose an end date in the future for/i),
+    ).toBeTruthy();
   });
 });
