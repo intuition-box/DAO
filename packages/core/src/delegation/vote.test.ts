@@ -305,6 +305,35 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
     });
   });
 
+  it("hands every link the path up to the DAO when the enforcer walks the domain tree (ADR 0154)", () => {
+    const DAO: Hex = `0x${"da".repeat(32)}`;
+    const tree = {
+      path: [CONFIG.collectionId, DAO],
+      hopAdmins: [ADMIN, ADMIN],
+    };
+    const { chains } = decodeVote(
+      buildVotesCall({ ...plan, quest: { ...quest, tree } }).data,
+    );
+    const expected = [[T3], [T2, T1]].map((termIds) =>
+      encodeQuestVoteArgs({
+        questId: QUEST,
+        entryIds: termIds.map((t) => ENTRY[t]),
+        startsOn,
+        endsOn,
+        tree,
+      }),
+    );
+    chains.forEach((chain, i) => {
+      for (const link of chain) {
+        for (const caveat of link.caveats) {
+          const isEnforcer =
+            caveat.enforcer.toLowerCase() === CONFIG.enforcer.toLowerCase();
+          expect(caveat.args).toBe(isEnforcer ? expected[i] : "0x");
+        }
+      }
+    });
+  });
+
   it("leaves the signed delegations untouched: args are not part of the hash", () => {
     const { chains } = decodeVote(buildVotesCall(plan).data);
     expect(getDelegationHashOffchain(chains[1][0])).toBe(bToC.hash);
