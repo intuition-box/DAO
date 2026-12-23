@@ -144,7 +144,7 @@ export type DelegateVoteInput = {
    * carrier's own lines (ADR 0059): the carried floors are read after them.
    */
   landedBefore?: readonly DepositLine[];
-  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0157). */
+  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0154). */
   votePath: DomainPath;
 };
 

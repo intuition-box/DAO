@@ -119,7 +119,7 @@ export type CarrierVoteInput = {
   /** Unix seconds, ideally the latest block's. */
   now: bigint;
   carried: readonly CarriedChain[];
-  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0157). */
+  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0154). */
   votePath: DomainPath;
 };
 

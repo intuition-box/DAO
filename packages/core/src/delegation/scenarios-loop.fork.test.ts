@@ -166,7 +166,7 @@ const SCHEDULE_ADMINS: Address[] = [
   "0x868fE5943fc9F1f515b72601951eFA20B693Daf0",
 ];
 
-/** The path a vote's args carry, read as the app reads it (ADR 0157). */
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
 const votePathOf = (
   client: PublicClient,
   config: QuestVoteEnforcerConfig,

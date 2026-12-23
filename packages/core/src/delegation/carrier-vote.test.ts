@@ -50,6 +50,8 @@ import {
 } from "./quest-vote-enforcer";
 import type { SignedDelegation } from "./signing";
 import {
+  callReserve,
+  HANDLE_OPS_OVERHEAD,
   userOpHash,
   type PackedUserOp,
   type Submitter,
@@ -332,7 +334,7 @@ async function world(w: World = {}) {
   return { ctx, client, carrierDm, carrierLink, carried, call };
 }
 
-/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0157). */
+/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0154). */
 const VOTE_PATH: DomainPath = {
   path: [CONFIG.collectionId, `0x${"da".repeat(32)}`],
   hopAdmins: [
@@ -459,7 +461,7 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
     expect([own, x, y].map((e) => e.startsOn)).toEqual(
       Array(3).fill(stringToHex(OPEN.startsOn.timestamp)),
     );
-    // and the path up to the DAO, the own part included (ADR 0157)
+    // and the path up to the DAO, the own part included (ADR 0154)
     expect([own, x, y].map((e) => e.votePath)).toEqual(
       Array(3).fill(VOTE_PATH),
     );
@@ -468,6 +470,16 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
       y.lines,
     ]);
     expect(result.carried.notCast).toEqual([]);
+  });
+
+  it("simulates the carried voices with the path up to the DAO, so a refusal is the vault’s, not the enforcer’s (ADR 0154)", async () => {
+    const { ctx, carried, call } = await world();
+    await plan(ctx, carried);
+    expect(call).toHaveBeenCalled();
+    for (const [simulated] of call.mock.calls)
+      expect(executionsOf(simulated.data).map((e) => e.votePath)).toEqual(
+        executionsOf(simulated.data).map(() => VOTE_PATH),
+      );
   });
 
   it("a blocked own line: the own part is named and left out, the call carries the voices alone, floored as the first deposits", async () => {
@@ -569,14 +581,23 @@ describe("planCarrierVote: the DA cannot run the vote", () => {
   it("float-low: the key cannot pay the gas of all chains", async () => {
     const { ctx, carried } = await world({ float: 1n });
     const result = await plan(ctx, carried);
-    // handleOps gas (verification 300k + call 3.5M + pre-verification 60k + overhead 150k) at 10 wei
     expect(result).toMatchObject({
       kind: "wallet",
       reason: "float-low",
-      need: 4_010_000n * 10n,
       have: 1n,
       own: { kind: "lines" },
     });
+    // handleOps gas at 10 wei: verification 300k, the call's 3.5M through both holdbacks, pre-verification 60k, overhead 150k, and the data's intrinsic gas
+    const need =
+      result.kind === "wallet" && result.reason === "float-low"
+        ? result.need
+        : 0n;
+    expect(need % 10n).toBe(0n);
+    const intrinsic =
+      need / 10n -
+      (300_000n + callReserve(3_500_000n) + 60_000n + HANDLE_OPS_OVERHEAD);
+    expect(intrinsic).toBeGreaterThan(21_000n);
+    expect(intrinsic).toBeLessThan(200_000n);
   });
 });
 

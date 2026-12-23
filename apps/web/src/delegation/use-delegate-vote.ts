@@ -197,7 +197,7 @@ export function useDelegateVote({
           abi: multivaultV2Abi,
           functionName: "getBondingCurveConfig",
         }),
-        // the path QuestVoteEnforcer is given on every link, read on it (ADR 0157)
+        // the path QuestVoteEnforcer is given on every link, read on it (ADR 0154)
         readVotePath(client, {
           config,
           questId,

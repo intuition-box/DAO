@@ -686,7 +686,7 @@ type Quest = {
   entry: Hex;
   window: DelegationWindow & { kind: "scheduled" };
   entryOf: (t: Hex) => Hex | undefined;
-  /** The path its votes' args carry, read as the app reads it (ADR 0157). */
+  /** The path its votes' args carry, read as the app reads it (ADR 0154). */
   votePath: DomainPath;
 };
 

@@ -2,7 +2,9 @@
 import {
   BaseError,
   ContractFunctionExecutionError,
+  ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
+  ExecutionRevertedError,
   zeroAddress,
   type Address,
   type Hex,
@@ -10,8 +12,7 @@ import {
 } from "viem";
 import { describe, expect, it } from "vitest";
 
-import { revertedRead } from "../test/fake-network";
-import { readsDomainTree, readVotePath } from "./domain-tree";
+import { readVotePath } from "./domain-tree";
 import {
   questVoteEnforcerAbi,
   type QuestVoteEnforcerConfig,
@@ -43,17 +44,33 @@ const QUEST_LINK = link(QUEST, SUBDOMAIN_OF, CONFIG.collectionId);
 const TOP_LINK = link(CONFIG.collectionId, IS_DOMAIN_OF, DAO);
 
 /**
- * The chain at the network boundary: the enforcer on the domain tree (or the
- * one on the quests, which has no `IS_DOMAIN_OF_ID`), listing `SAFE` and
- * `ADMIN`; the vault computes link ids from their parts and reports shares
- * on the default curve.
+ * A read the node refuses with `data`, as viem reports it:
+ * `ContractFunctionRevertedError` over `ExecutionRevertedError`. An enforcer
+ * that predates the tree answers `IS_DOMAIN_OF_ID()` so, with no data (read on
+ * 13579 on 2026-12-23).
+ */
+const revertedRead = (functionName: string, data: Hex = "0x") =>
+  new ContractFunctionExecutionError(
+    new ContractFunctionRevertedError({
+      abi: questVoteEnforcerAbi,
+      data,
+      functionName,
+      message: "execution reverted",
+      cause: new BaseError("execution reverted", {
+        cause: Object.assign(new ExecutionRevertedError({}), { data }),
+      }),
+    }),
+    { abi: questVoteEnforcerAbi, functionName },
+  );
+
+/**
+ * The chain at the network boundary: v3, listing `SAFE` and `ADMIN`; the vault
+ * computes link ids from their parts and reports shares on the default curve.
  */
 function chain({
-  tree = true,
   held = new Set<string>(),
   domainTreeRead,
 }: {
-  tree?: boolean;
   held?: Set<string>;
   domainTreeRead?: () => never;
 }) {
@@ -73,7 +90,6 @@ function chain({
       switch (functionName) {
         case "IS_DOMAIN_OF_ID":
           if (domainTreeRead) domainTreeRead();
-          if (!tree) throw revertedRead("IS_DOMAIN_OF_ID");
           return IS_DOMAIN_OF;
         case "DAO_ID":
           return DAO;
@@ -105,7 +121,7 @@ const read = (
   admins: readonly Address[] = [SAFE],
 ) => readVotePath(client, { config: CONFIG, questId: QUEST, admins });
 
-describe("readVotePath: the path a vote walks up to the DAO, each hop held by a listed admin (ADRs 0150, 0154, 0157)", () => {
+describe("readVotePath: the path a vote walks up to the DAO, each hop held by a listed admin (ADRs 0150, 0154, 0168)", () => {
   it("gives a quest the path [quests, DAO], with the admin holding each link", async () => {
     const { client } = chain({
       held: new Set([`${SAFE}@${QUEST_LINK}`, `${SAFE}@${TOP_LINK}`]),
@@ -126,29 +142,14 @@ describe("readVotePath: the path a vote walks up to the DAO, each hop held by a 
     });
   });
 
-  it("still gives the path up to the deployment’s DAO where the enforcer reads none, each hop the first listed admin (ADR 0157)", async () => {
-    const { client, reads } = chain({ tree: false });
-    const votePath = await readVotePath(client, {
-      config: { ...CONFIG, daoId: DAO },
-      questId: QUEST,
-      admins: [DELISTED, ADMIN, SAFE],
+  it("finds the DAO hop's holder when it is not the first listed admin", async () => {
+    const { client } = chain({
+      held: new Set([`${SAFE}@${QUEST_LINK}`, `${ADMIN}@${TOP_LINK}`]),
     });
-    expect(votePath).toEqual({
-      path: [CONFIG.collectionId, DAO],
-      hopAdmins: [ADMIN, ADMIN],
-    });
-    // the enforcer on 13579 has neither, and the one on the quests reads no shares on the links
-    expect(reads).not.toContain("DAO_ID");
-    expect(reads).not.toContain("SUBDOMAIN_OF_ID");
-    expect(reads).not.toContain("getShares");
-  });
-
-  it("stops the path at the quests where the deployment names no DAO, as on 13579", async () => {
-    const { client } = chain({ tree: false });
-    expect(await read(client, [DELISTED])).toEqual({
-      path: [CONFIG.collectionId],
-      hopAdmins: [DELISTED],
-    });
+    expect((await read(client, [SAFE, ADMIN])).hopAdmins).toEqual([
+      SAFE,
+      ADMIN,
+    ]);
   });
 
   it("skips an admin the enforcer does not list, even one holding the link", async () => {
@@ -185,9 +186,10 @@ describe("readVotePath: the path a vote walks up to the DAO, each hop held by a 
     });
   });
 
-  it("rethrows a read that fails otherwise than with no data, the network’s or an address with no code: no args are guessed", async () => {
+  it("rethrows every failed read, an enforcer that predates the tree included: no args are guessed (ADR 0168)", async () => {
     const failures = [
       new BaseError("HTTP request failed."),
+      revertedRead("IS_DOMAIN_OF_ID"),
       revertedRead("IS_DOMAIN_OF_ID", "0x12345678"),
       new ContractFunctionExecutionError(
         new ContractFunctionZeroDataError({ functionName: "IS_DOMAIN_OF_ID" }),
@@ -201,35 +203,6 @@ describe("readVotePath: the path a vote walks up to the DAO, each hop held by a 
         },
       });
       await expect(read(client)).rejects.toBe(failure);
-    }
-  });
-});
-
-describe("readsDomainTree: whether the chain's enforcer reads the domain tree, so the app signs its terms (ADRs 0157, 0159)", () => {
-  it("is true where the enforcer answers IS_DOMAIN_OF_ID, with that read alone", async () => {
-    const { client, reads } = chain({});
-    expect(await readsDomainTree(client, CONFIG)).toBe(true);
-    expect(reads).toEqual(["IS_DOMAIN_OF_ID"]);
-  });
-
-  it("is false where it reverts with no data: the enforcer on the quests, which reads the v2 terms only", async () => {
-    expect(await readsDomainTree(chain({ tree: false }).client, CONFIG)).toBe(
-      false,
-    );
-  });
-
-  it("rethrows any other failure: terms signed for the wrong enforcer would stop every vote through them", async () => {
-    const failures = [
-      new BaseError("HTTP request failed."),
-      revertedRead("IS_DOMAIN_OF_ID", "0x12345678"),
-    ];
-    for (const failure of failures) {
-      const { client } = chain({
-        domainTreeRead: () => {
-          throw failure;
-        },
-      });
-      await expect(readsDomainTree(client, CONFIG)).rejects.toBe(failure);
     }
   });
 });

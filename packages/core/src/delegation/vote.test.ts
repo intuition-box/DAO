@@ -299,7 +299,7 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
     ]);
   });
 
-  it("hands QuestVoteEnforcer on every link the quest, the entries, the schedule witnesses and the path up to the DAO (ADRs 0008, 0154, 0157)", () => {
+  it("hands QuestVoteEnforcer on every link the quest, the entries, the schedule witnesses and the path up to the DAO (ADRs 0008, 0154)", () => {
     const { chains } = decodeVote(buildVotesCall(plan).data);
     const expected = [delegatedArgs([T3]), delegatedArgs([T2, T1])];
     chains.forEach((chain, i) => {

@@ -94,15 +94,6 @@ describe("revertMessage: every revert a vote or a revocation meets has a cause t
     );
   });
 
-  it("names a quest outside the delegation’s domain or the collection", () => {
-    expect(
-      revertMessage(enforcerError("QuestNotInDomain", [QUEST, HASH])),
-    ).toBe("This quest is outside the delegation’s domain.");
-    expect(revertMessage(enforcerError("QuestNotInCollection", [QUEST]))).toBe(
-      "This quest is not in the Intuition.box Quest collection.",
-    );
-  });
-
   it("names a quest outside the delegation’s domain, or deeper under it than its depth (ADRs 0153, 0154)", () => {
     expect(revertMessage(enforcerError("DomainNotOnPath", [HASH]))).toBe(
       "This quest is outside the delegation’s domain.",
@@ -126,12 +117,10 @@ describe("revertMessage: every revert a vote or a revocation meets has a cause t
     );
   });
 
-  it("names a position off the quest’s entries, before and after the domain tree", () => {
-    for (const name of ["NotAQuestEntry", "NotAnEntry"])
-      expect(
-        revertMessage(enforcerError(name, [HASH, HASH, QUEST])),
-        name,
-      ).toBe("One of these positions is not on an entry of this quest.");
+  it("names a position off the quest’s entries", () => {
+    expect(
+      revertMessage(enforcerError("NotAnEntry", [HASH, HASH, QUEST])),
+    ).toBe("One of these positions is not on an entry of this quest.");
   });
 
   it("names a schedule that does not count: no admin, not held, not a timestamp", () => {
@@ -278,6 +267,14 @@ describe("revertMessage: every revert a vote or a revocation meets has a cause t
     );
     expect(revertMessage(enforcerError("DelegateLinkDisabled", [HASH]))).toBe(
       "The delegate revoked the delegation account this delegation names: it must be signed again for the delegate’s new one.",
+    );
+  });
+
+  it("names a delegation signed without the enforcer below a manager link (ADR 0167)", () => {
+    expect(
+      revertMessage(enforcerError("DelegationWithoutEnforcer", [OTHER])),
+    ).toBe(
+      "This delegation was signed without the enforcer, so it casts no vote. Its signer must sign a new one.",
     );
   });
 

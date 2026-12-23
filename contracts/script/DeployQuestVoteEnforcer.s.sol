@@ -41,7 +41,7 @@ interface ISafe {
 ///         the environment gives the chain id alone; on another chain every address and term id
 ///         comes from the environment (`contracts/.env.example`). A missing variable or a failed
 ///         guard stops the script before anything is broadcast, since forge simulates every
-///         transaction first. The six terms must already exist on the vault: no id is invented
+///         transaction first. The seven terms must already exist on the vault: no id is invented
 ///         here. The offsets (spec ADR 0008), the delay (spec ADR 0132) and the DelegationManager
 ///         (spec ADR 0122) are the same on every chain, so they are constants, not inputs.
 contract DeployQuestVoteEnforcer is Script {
@@ -110,6 +110,11 @@ contract DeployQuestVoteEnforcer is Script {
     ///         the graph script pins, read on 1155 at block 12848864. The Safe's graph batch creates it.
     bytes32 public constant MAINNET_SUBDOMAIN_OF_ID =
         0x8231a9d7296bb8d87902636a5e32730edabcb8c0855bed88577b1a8f18702eea;
+    /// @notice The `is domain of` atom, the tree's top predicate (spec ADRs 0134, 0150), which
+    ///         `initialize` takes (spec ADR 0166): the vault's `calculateAtomId` of the data the graph
+    ///         script pins, read on 1155 on 2026-12-23. The Safe's graph batch created it.
+    bytes32 public constant MAINNET_IS_DOMAIN_OF_ID =
+        0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83;
     /// @notice The `starts_on` atom, the same id as on 13579 (spec ADR 0008), read on 1155.
     bytes32 public constant MAINNET_STARTS_ON_ID = 0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c;
     /// @notice The `ends_on` atom, the same id as on 13579 (spec ADR 0008), read on 1155.
@@ -147,6 +152,7 @@ contract DeployQuestVoteEnforcer is Script {
             collectionId: vm.envBytes32("COLLECTION_TERM_ID"),
             bestOfId: vm.envBytes32("BEST_OF_TERM_ID"),
             subdomainOfId: vm.envBytes32("SUBDOMAIN_OF_TERM_ID"),
+            isDomainOfId: vm.envBytes32("IS_DOMAIN_OF_TERM_ID"),
             startsOnId: vm.envBytes32("STARTS_ON_TERM_ID"),
             endsOnId: vm.envBytes32("ENDS_ON_TERM_ID"),
             delegateOpens: DELEGATE_OPENS,
@@ -199,6 +205,7 @@ contract DeployQuestVoteEnforcer is Script {
         if (!vault.isAtom(config.collectionId)) revert NotAnAtom("COLLECTION_TERM_ID", config.collectionId);
         if (!vault.isAtom(config.bestOfId)) revert NotAnAtom("BEST_OF_TERM_ID", config.bestOfId);
         if (!vault.isAtom(config.subdomainOfId)) revert NotAnAtom("SUBDOMAIN_OF_TERM_ID", config.subdomainOfId);
+        if (!vault.isAtom(config.isDomainOfId)) revert NotAnAtom("IS_DOMAIN_OF_TERM_ID", config.isDomainOfId);
         if (!vault.isAtom(config.startsOnId)) revert NotAnAtom("STARTS_ON_TERM_ID", config.startsOnId);
         if (!vault.isAtom(config.endsOnId)) revert NotAnAtom("ENDS_ON_TERM_ID", config.endsOnId);
         // `getVaultType` reverts on an unknown id, so it is read only once the term exists.
@@ -248,6 +255,8 @@ contract DeployQuestVoteEnforcer is Script {
         console2.logBytes32(deployment.enforcer.DAO_ID());
         console2.log("is subdomain of id");
         console2.logBytes32(deployment.enforcer.SUBDOMAIN_OF_ID());
+        console2.log("is domain of id");
+        console2.logBytes32(deployment.enforcer.IS_DOMAIN_OF_ID());
         console2.log("MultiVault", address(vault));
         console2.log("DelegationManager", address(deployment.enforcer.DELEGATION_MANAGER()));
         console2.log("owner (keeps the admin list)", deployment.enforcer.owner());
@@ -257,7 +266,7 @@ contract DeployQuestVoteEnforcer is Script {
     }
 
     /// @notice The settings the enforcer takes on 1155 (spec ADR 0140).
-    /// @return config The MultiVault, the DelegationManager, the six term ids and the offsets.
+    /// @return config The MultiVault, the DelegationManager, the seven term ids and the offsets.
     function mainnetConfig() public pure returns (QuestVoteEnforcer.Config memory config) {
         config = QuestVoteEnforcer.Config({
             multiVault: IMultiVault(MAINNET_MULTIVAULT),
@@ -266,6 +275,7 @@ contract DeployQuestVoteEnforcer is Script {
             collectionId: MAINNET_COLLECTION_ID,
             bestOfId: MAINNET_BEST_OF_ID,
             subdomainOfId: MAINNET_SUBDOMAIN_OF_ID,
+            isDomainOfId: MAINNET_IS_DOMAIN_OF_ID,
             startsOnId: MAINNET_STARTS_ON_ID,
             endsOnId: MAINNET_ENDS_ON_ID,
             delegateOpens: DELEGATE_OPENS,
@@ -302,6 +312,7 @@ contract DeployQuestVoteEnforcer is Script {
         if (config.collectionId != pinned.collectionId) revert NotTheMainnetValue("COLLECTION_TERM_ID");
         if (config.bestOfId != pinned.bestOfId) revert NotTheMainnetValue("BEST_OF_TERM_ID");
         if (config.subdomainOfId != pinned.subdomainOfId) revert NotTheMainnetValue("SUBDOMAIN_OF_TERM_ID");
+        if (config.isDomainOfId != pinned.isDomainOfId) revert NotTheMainnetValue("IS_DOMAIN_OF_TERM_ID");
         if (config.startsOnId != pinned.startsOnId) revert NotTheMainnetValue("STARTS_ON_TERM_ID");
         if (config.endsOnId != pinned.endsOnId) revert NotTheMainnetValue("ENDS_ON_TERM_ID");
         if (config.delegateOpens != pinned.delegateOpens) revert NotTheMainnetValue("DELEGATE_OPENS");

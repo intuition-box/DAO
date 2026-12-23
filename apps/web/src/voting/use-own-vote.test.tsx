@@ -12,6 +12,7 @@ import { deriveVotingAccount } from "@intuition-box/core/delegation/voting-accou
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   CHAIN,
+  DAO,
   memoryKeyStorage,
   net,
   OWNER,
@@ -172,16 +173,16 @@ describe("useOwnVote: the own vote through the browser key (ADRs 0033, 0070, 007
     expect(isAddressEqual(net.sent[0].to, FRAMEWORK.entryPoint)).toBe(true);
   });
 
-  it("gives the enforcer the path the app reads on it: up to the quests, the hop the listed admin's (ADR 0157)", async () => {
+  it("gives the enforcer the path the app reads on it: up to the DAO, each hop the listed admin's (ADR 0154)", async () => {
     const prep = await hook().prepare(ONE);
     if (prep.kind !== "key")
       throw new Error(`not by the key: ${JSON.stringify(prep)}`);
     await prep.cast();
-    // the testnet manifest names no DAO, and its enforcer reads no path
+    // no admin holds a link on the fake network, so each hop names the listed admin
     expect(sentVoteArgs()).toMatchObject({
       sessionId: QUEST,
-      path: [config.collectionId],
-      hopAdmins: [ADMIN],
+      path: [config.collectionId, DAO],
+      hopAdmins: [ADMIN, ADMIN],
     });
   });
 
