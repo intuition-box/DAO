@@ -178,6 +178,12 @@ within its depth (ADRs 0134, 0150). It names a domain hanging from the DAO or on
 the DAO, which only the manager link names (ADR 0155).
 _Avoid_: scope (fine in prose), topic.
 
+**Path**: the domains above a vote's session, nearest first, up to the DAO. Each step up is a
+hop, the link between two domains, and names the listed admin who holds it on the default curve.
+The redeemer gives the path, and every link of the chain checks it whole (ADRs 0150, 0154). The
+enforcer on the quests reads past it (ADR 0157).
+_Avoid_: route, branch, chain (a chain is the delegations', leaf to root).
+
 **Timelock**: the OpenZeppelin `TimelockController` through which alone `QuestVoteEnforcer` is
 upgraded; an upgrade the Safe queues runs 7 days later at the earliest (ADR 0110).
 _Avoid_: upgrader, proxy admin, governor.
