@@ -548,7 +548,7 @@ describe("questVoteEnforcerAbi: the manager-link surface", () => {
     );
   });
 
-  it("keeps the errors of the enforcer on the quests, live until the Safe upgrades it", () => {
+  it("keeps the errors of the enforcer on the quests, live on 13579", () => {
     const errors = questVoteEnforcerErrorsAbi.map(
       (e) => `${e.name}(${e.inputs.map((i) => i.type).join(",")})`,
     );
@@ -745,7 +745,7 @@ describe("QuestVoteEnforcer args (ADRs 0008, 0154, 0157)", () => {
     "0000000000000000000000002222222222222222222222222222222222222222",
     "0000000000000000000000000000000000000000000000000000000000000000",
   ].join("")}`;
-  /** `abi.encode(Args)` of the enforcer on the quests, live on 1155 until the upgrade (`80641d26`). */
+  /** `abi.encode(Args)` of the enforcer on the quests, as v2 declares it (`80641d26`). */
   const QUESTS_ENFORCER_ARGS_ABI = [
     {
       type: "tuple",
