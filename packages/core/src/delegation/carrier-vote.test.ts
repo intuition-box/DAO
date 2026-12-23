@@ -529,6 +529,7 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
       managerLinkHash(carrierLink),
     ]);
     expect(own.startsOn).toBe("0x");
+    expect(own.votePath).toEqual(VOTE_PATH);
   });
 
   it("nothing to send: the own part blocked and no voice castable", async () => {

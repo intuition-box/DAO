@@ -19,10 +19,10 @@ import { isEmptyRevert } from "./vote";
 type Reads = Pick<PublicClient, "readContract">;
 
 /**
- * The `is domain of` predicate of the chain's enforcer, or null where the
- * proxy runs the enforcer on the quests, whose `IS_DOMAIN_OF_ID()` reverts
- * with no data (read on 1155 on 2026-12-23). Any other failure is rethrown:
- * args encoded for the wrong enforcer would revert every vote.
+ * The `is domain of` predicate of the chain's enforcer, or null where it is
+ * the enforcer on the quests, whose `IS_DOMAIN_OF_ID()` reverts with no data
+ * (read on 13579 and on 1155's v2 proxy on 2026-12-23). Any other failure is
+ * rethrown: a guess would give the vote a wrong path and wrong hop admins.
  */
 async function readIsDomainOf(
   client: Reads,
