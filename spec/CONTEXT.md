@@ -174,7 +174,8 @@ _Avoid_: sub-delegation (fine in prose), redelegation.
 `(DAO, of, intuition.box)`, the root), a domain hanging from it by `is domain of` (the quests,
 later the others), or a subdomain below by `is subdomain of` at any depth (each quest is one).
 Only the links an admin holds count. A delegation covers its domain and every domain under it,
-within its depth (ADRs 0134, 0150).
+within its depth (ADRs 0134, 0150). It names a domain hanging from the DAO or one below it, never
+the DAO, which only the manager link names (ADR 0155).
 _Avoid_: scope (fine in prose), topic.
 
 **Timelock**: the OpenZeppelin `TimelockController` through which alone `QuestVoteEnforcer` is

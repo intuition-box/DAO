@@ -1,6 +1,6 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0154). It lands as the first
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0155). It lands as the first
 upgrade of the enforcer's proxy on 1155, after a deployment and an upgrade on 13579.
 
 ## Goal
@@ -32,6 +32,7 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | Depth | `maxDepth` signed in each new link: the member's choice for a delegation or a relay, 0 (the domain only) to 5, 5 by default; the most, `MAX_PATH_HOPS` (8), for a manager link; a link signed before the upgrade reads as 5 (ADR 0153) |
 | Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed: the hops below its domain must be leaves of it (ADRs 0151, 0154) |
 | The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152) |
+| A delegation's domain | a domain hanging from the DAO by `is domain of`, or one below it, never the DAO itself: a domain added later gets its own delegations, each with its depth (ADR 0155) |
 | How it lands | an upgrade of the proxy through the Timelock, at the same address (ADRs 0110, 0120) |
 
 ## Contract change (`QuestVoteEnforcer`)
@@ -136,7 +137,8 @@ schedule's does.
   `IS_DOMAIN_OF_ID()` and the v2 args elsewhere, so the upgrade and the app's release need no
   common moment; the v2 args go once both chains are upgraded. The domain picker, the tree
   explorer and "why this vote passes or fails" are the Mission 11 screens, issues for the
-  contributors.
+  contributors. The picker lists the domains hanging from the DAO and their subdomains, never the
+  DAO (ADR 0155).
 
 ## Tests (first, `tdd`)
 
