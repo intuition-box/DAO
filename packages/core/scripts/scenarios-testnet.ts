@@ -2264,7 +2264,7 @@ async function main(): Promise<void> {
           chain,
           Z,
           "out-of-domain",
-          `QuestNotInDomain(${Z.id}, ${Y.id})`,
+          `DomainNotOnPath(${Y.id})`,
           { termId: at(Z, 2) },
         );
       const scoped = await delegate(max, saulo, { domainId: Y.id });

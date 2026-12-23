@@ -486,7 +486,7 @@ describe("questVoteEnforcerAbi: the deployment's settings", () => {
     );
   });
 
-  it("reads IS_DOMAIN_OF_ID, which only the enforcer on the domain tree answers (ADR 0150)", () => {
+  it("reads IS_DOMAIN_OF_ID, a setting of v3 (ADRs 0150, 0166)", () => {
     const view = questVoteEnforcerAbi.find(
       (item) => item.type === "function" && item.name === "IS_DOMAIN_OF_ID",
     );
@@ -514,7 +514,7 @@ describe("questVoteEnforcerAbi: the manager-link surface", () => {
     );
   });
 
-  it("decodes ManagerLinkNotFromVotingAccount and DelegateLinkDisabled", () => {
+  it("decodes ManagerLinkNotFromVotingAccount, DelegateLinkDisabled and DelegationWithoutEnforcer (ADR 0167)", () => {
     const errors = questVoteEnforcerErrorsAbi.map(
       (e) => `${e.name}(${e.inputs.map((i) => i.type).join(",")})`,
     );
@@ -522,11 +522,12 @@ describe("questVoteEnforcerAbi: the manager-link surface", () => {
       expect.arrayContaining([
         "ManagerLinkNotFromVotingAccount(address,address)",
         "DelegateLinkDisabled(bytes32)",
+        "DelegationWithoutEnforcer(address)",
       ]),
     );
   });
 
-  it("decodes the errors of the enforcer on the domain tree (ADRs 0150, 0153, 0154)", () => {
+  it("decodes the errors of the domain tree (ADRs 0150, 0153, 0154)", () => {
     const errors = questVoteEnforcerErrorsAbi.map(
       (e) => `${e.name}(${e.inputs.map((i) => i.type).join(",")})`,
     );
@@ -548,17 +549,14 @@ describe("questVoteEnforcerAbi: the manager-link surface", () => {
     );
   });
 
-  it("keeps the errors of the enforcer on the quests, live on 13579", () => {
-    const errors = questVoteEnforcerErrorsAbi.map(
-      (e) => `${e.name}(${e.inputs.map((i) => i.type).join(",")})`,
-    );
-    expect(errors).toEqual(
-      expect.arrayContaining([
-        "NotAQuestEntry(bytes32,bytes32,bytes32)",
-        "QuestNotInCollection(bytes32)",
-        "QuestNotInDomain(bytes32,bytes32)",
-      ]),
-    );
+  it("names none of v2's errors, which v3 no longer declares (ADR 0168)", () => {
+    const names = questVoteEnforcerErrorsAbi.map((e) => e.name);
+    for (const v2 of [
+      "NotAQuestEntry",
+      "QuestNotInCollection",
+      "QuestNotInDomain",
+    ])
+      expect(names, v2).not.toContain(v2);
   });
 });
 
@@ -704,7 +702,7 @@ describe("readUsedFlags: the use flags of delegations on a quest (ADR 0004)", ()
   });
 });
 
-describe("QuestVoteEnforcer args (ADRs 0008, 0154, 0157)", () => {
+describe("QuestVoteEnforcer args (ADRs 0008, 0154, 0168)", () => {
   const E1: Hex = `0x${"e1".repeat(32)}`;
   const E2: Hex = `0x${"e2".repeat(32)}`;
   const DAO: Hex = `0x${"da".repeat(32)}`;
@@ -745,33 +743,6 @@ describe("QuestVoteEnforcer args (ADRs 0008, 0154, 0157)", () => {
     "0000000000000000000000002222222222222222222222222222222222222222",
     "0000000000000000000000000000000000000000000000000000000000000000",
   ].join("")}`;
-  /** `abi.encode(Args)` of the enforcer on the quests, as v2 declares it (`80641d26`). */
-  const QUESTS_ENFORCER_ARGS_ABI = [
-    {
-      type: "tuple",
-      components: [
-        { name: "questId", type: "bytes32" },
-        { name: "entryIds", type: "bytes32[]" },
-        {
-          name: "startsOn",
-          type: "tuple",
-          components: [
-            { name: "timestamp", type: "bytes" },
-            { name: "admin", type: "address" },
-          ],
-        },
-        {
-          name: "endsOn",
-          type: "tuple",
-          components: [
-            { name: "timestamp", type: "bytes" },
-            { name: "admin", type: "address" },
-          ],
-        },
-      ],
-    },
-  ] as const;
-
   it("are the contract’s abi.encode(Args), with the path up to the DAO and an admin per hop", () => {
     const args = encodeQuestVoteArgs({
       questId: QUEST,
@@ -800,24 +771,6 @@ describe("QuestVoteEnforcer args (ADRs 0008, 0154, 0157)", () => {
       path: [COLLECTION, DAO],
       hopAdmins: [ADMIN, ADMIN],
       proofs: [],
-    });
-  });
-
-  it("read as its own args by the enforcer on the quests, which ignores the path (ADR 0157)", () => {
-    const [decoded] = decodeAbiParameters(
-      QUESTS_ENFORCER_ARGS_ABI,
-      encodeQuestVoteArgs({
-        questId: QUEST,
-        entryIds: [E1, E2],
-        ...witnesses,
-        votePath,
-      }),
-    );
-    expect(decoded).toEqual({
-      questId: QUEST,
-      entryIds: [E1, E2],
-      startsOn: { timestamp: stringToHex("1796688000"), admin: ADMIN },
-      endsOn: { timestamp: stringToHex("1797292799"), admin: ADMIN },
     });
   });
 

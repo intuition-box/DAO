@@ -260,7 +260,7 @@ async function world(w: World = {}) {
   return { ctx, client, dm, va, links, readContract, call };
 }
 
-/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0157). */
+/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0154). */
 const VOTE_PATH: DomainPath = {
   path: [CONFIG.collectionId, `0x${"da".repeat(32)}`],
   hopAdmins: [
@@ -318,7 +318,7 @@ describe("planOwnVote: the DA casts the owner’s vote", () => {
     expect(chain).toHaveLength(1);
     expect(managerLinkHash(chain[0])).toBe(managerLinkHash(links[0]));
     expect(modes).toEqual([ExecutionMode.SingleDefault]);
-    // the own vote gives the entries, the path up to the DAO and no schedule witness (ADRs 0033, 0157)
+    // the own vote gives the entries, the path up to the DAO and no schedule witness (ADRs 0033, 0154)
     const [voteArgs] = decodeAbiParameters(ARGS_ABI, chain[0].caveats[0].args);
     expect(voteArgs.sessionId).toBe(QUEST);
     expect([voteArgs.path, voteArgs.hopAdmins]).toEqual([

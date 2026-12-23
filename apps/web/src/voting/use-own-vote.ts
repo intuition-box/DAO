@@ -189,7 +189,7 @@ export function useOwnVote({
           multivault: config.multivault,
           termIds: entries.map((e) => e.termId),
         }),
-        // the path QuestVoteEnforcer is given on every link, read on it (ADR 0157)
+        // the path QuestVoteEnforcer is given on every link, read on it (ADR 0154)
         readVotePath(client, {
           config,
           questId,

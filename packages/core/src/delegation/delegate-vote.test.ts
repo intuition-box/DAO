@@ -250,7 +250,7 @@ function chainReads({
   }; // only these reads are reached
 }
 
-/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0157). */
+/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0154). */
 const VOTE_PATH: DomainPath = {
   path: [CONFIG.collectionId, `0x${"da".repeat(32)}`],
   hopAdmins: [
@@ -414,7 +414,7 @@ describe("planDelegateVote: every usable carried delegation, one call (ADRs 0012
     expect(out.notCast.map((n) => n.reason)).toEqual(["out-of-domain"]);
   });
 
-  it("hands the schedule witnesses and the path up to the DAO to every carried chain (ADR 0157)", async () => {
+  it("hands the schedule witnesses and the path up to the DAO to every carried chain (ADR 0154)", async () => {
     const plan = await planDelegateVote(chainReads(), input());
     if (!plan.call) throw new Error("expected a call");
     const [aArgs] = executionsOf(plan.call.data).map(

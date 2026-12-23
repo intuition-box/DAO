@@ -142,7 +142,7 @@ export type OwnVoteInput = {
   entryOf: (termId: Hex) => Hex | undefined;
   slippageBps: bigint;
   entries: readonly OwnVoteEntry[];
-  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0157). */
+  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0154). */
   votePath: DomainPath;
 };
 

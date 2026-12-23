@@ -6,6 +6,7 @@ import { INTUITION } from "@intuition-box/core/intuition/network";
 import type { ScheduleTriple } from "@intuition-box/core/quests/schedule";
 import {
   CHAIN,
+  DAO,
   DELEGATE,
   net,
   OTHER,
@@ -180,7 +181,7 @@ describe("useDelegateVote: the delegate’s carried voices on a quest (spec/plan
     ]);
   });
 
-  it("gives the enforcer the path the app reads on it, on every link of the voice: up to the quests, the hop the listed admin's (ADR 0157)", async () => {
+  it("gives the enforcer the path the app reads on it, on every link of the voice: up to the DAO, each hop the listed admin's (ADR 0154)", async () => {
     quest({ own: 5n });
     await publishDelegation(config, OWNER, DELEGATE.address);
     const { result } = render(OPEN);
@@ -203,9 +204,12 @@ describe("useDelegateVote: the delegate’s carried voices on a quest (spec/plan
       const [args] = decodeAbiParameters(ARGS_ABI, caveat.args);
       return { path: args.path, hopAdmins: args.hopAdmins };
     });
-    // the testnet manifest names no DAO, and its enforcer reads no path
+    // no admin holds a link on the fake network, so each hop names the listed admin
     expect(paths).toEqual(
-      chain.map(() => ({ path: [config.collectionId], hopAdmins: [ADMIN] })),
+      chain.map(() => ({
+        path: [config.collectionId, DAO],
+        hopAdmins: [ADMIN, ADMIN],
+      })),
     );
   });
 

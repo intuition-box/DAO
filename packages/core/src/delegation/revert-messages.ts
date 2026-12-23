@@ -140,13 +140,7 @@ const CUSTOM: Record<string, (args: readonly unknown[]) => string> = {
     "A delegate only deposits: withdrawing is left to the voice’s owner.",
   CurveNotDefault: ([curveId, defaultCurveId]) =>
     `Delegated votes deposit on the vault’s default curve (${String(defaultCurveId)}), not on curve ${String(curveId)}.`,
-  // QuestVoteEnforcer: the quest and its schedule (ADRs 0002, 0008)
-  QuestNotInDomain: () => "This quest is outside the delegation’s domain.",
-  QuestNotInCollection: () =>
-    "This quest is not in the Intuition.box Quest collection.",
-  NotAQuestEntry: () =>
-    "One of these positions is not on an entry of this quest.",
-  // the schedule's admin and each hop's admin of the domain tree are checked alike (ADR 0150)
+  // QuestVoteEnforcer: the schedule (ADR 0008), whose admin is checked as each hop's admin of the domain tree is (ADR 0150)
   NotAnAdmin: ([account]) =>
     `This vote relies on ${String(account)}, who is not a listed admin.`,
   ScheduleNotHeld: () =>
@@ -236,11 +230,13 @@ const CUSTOM: Record<string, (args: readonly unknown[]) => string> = {
   InvalidERC1271Signature: () =>
     "A delegation in this chain has an invalid signature.",
   EmptySignature: () => "A delegation in this chain is not signed.",
-  // QuestVoteEnforcer: the manager link and the delegate link (ADRs 0033, 0039)
+  // QuestVoteEnforcer: the manager link and the delegate link (ADRs 0033, 0039, 0167)
   ManagerLinkNotFromVotingAccount: ([delegator, votingAccount]) =>
     `A manager link is signed by the wallet’s voting account, ${String(votingAccount)}, not by ${String(delegator)}.`,
   DelegateLinkDisabled: () =>
     "The delegate revoked the delegation account this delegation names: it must be signed again for the delegate’s new one.",
+  DelegationWithoutEnforcer: () =>
+    `This delegation was signed without the enforcer, so it casts no vote. ${RESIGN}`,
   // Delegation account (MultiSigDeleGator) and EntryPoint
   NotASigner: () => "This key is not a signer of the delegation account.",
   MultiVault_SenderNotApproved: () =>

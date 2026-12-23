@@ -337,9 +337,7 @@ export const MAX_PATH_HOPS = 8;
 /**
  * The path one vote walks (ADR 0154): the domains above the session, nearest
  * first, up to the DAO, and an admin for each hop, who holds shares on its
- * link. The enforcer on the quests reads past it (ADR 0157): there the path
- * ends where the deployment names its top, the DAO on 1155 and the quests on
- * 13579, and its admins are not read.
+ * link.
  */
 export interface DomainPath {
   path: readonly Hex[];
@@ -351,11 +349,7 @@ const WITNESS_COMPONENTS = [
   { name: "admin", type: "address" },
 ] as const;
 
-/**
- * `abi.encode(Args)` of `QuestVoteEnforcer.sol` (ADRs 0150, 0154), the args
- * the app sends every enforcer: the one on the quests reads their first four
- * fields as its own args and ignores the rest (ADR 0157).
- */
+/** `abi.encode(Args)` of `QuestVoteEnforcer.sol` (ADRs 0150, 0154), the only args the app sends (ADR 0168). */
 export const ARGS_ABI = [
   {
     type: "tuple",
@@ -387,7 +381,7 @@ function encodeWitness(witness: ScheduleWitness | undefined) {
 /**
  * The redeemer's args for one execution: the quest, the entry behind each of
  * its term ids in order, the schedule witnesses a delegated deposit needs, and
- * the path up to the DAO (ADRs 0154, 0157). One execution names 1 to
+ * the path up to the DAO (ADR 0154). One execution names 1 to
  * `MAX_TERMS_PER_CALL` term ids, and a path at most `MAX_PATH_HOPS` hops with
  * one admin each; anything else would revert, so it is a programming error
  * here.
@@ -467,10 +461,9 @@ export const questVoteEnforcerAbi = parseAbi([
 ]);
 
 /**
- * Every error `QuestVoteEnforcer` declares, on the quests and on the domain
- * tree (ADR 0150), since 13579 runs the first and 1155 the second (ADR 0163),
- * and those of its OpenZeppelin parents a call from the app can meet
- * (`Ownable2Step`, `Pausable`), for readable preflight reasons.
+ * Every error `QuestVoteEnforcer` v3 declares, the only enforcer the app
+ * speaks to (ADR 0168), and those of its OpenZeppelin parents a call from the
+ * app can meet (`Ownable2Step`, `Pausable`), for readable preflight reasons.
  */
 export const questVoteEnforcerErrorsAbi = parseAbi([
   "error OwnableUnauthorizedAccount(address account)",
@@ -492,9 +485,6 @@ export const questVoteEnforcerErrorsAbi = parseAbi([
   "error InvalidReceiver(address receiver, address wallet)",
   "error TermCountOutOfRange(uint256 count)",
   "error ArgsLengthMismatch(uint256 entries, uint256 termIds)",
-  "error NotAQuestEntry(bytes32 termId, bytes32 entryId, bytes32 questId)",
-  "error QuestNotInCollection(bytes32 questId)",
-  "error QuestNotInDomain(bytes32 questId, bytes32 domainId)",
   "error NotAnEntry(bytes32 termId, bytes32 entryId, bytes32 sessionId)",
   "error PathTooLong(uint256 hops, uint256 maxHops)",
   "error PathEndMismatch(bytes32 end, bytes32 daoId)",
@@ -520,6 +510,7 @@ export const questVoteEnforcerErrorsAbi = parseAbi([
   "error OutsideDelegationWindow(bytes32 questId, uint256 start, uint256 end, uint256 timestamp)",
   "error DelegationAlreadyUsed(bytes32 delegationHash, bytes32 questId)",
   "error ManagerLinkNotFromVotingAccount(address delegator, address votingAccount)",
+  "error DelegationWithoutEnforcer(address delegationAccount)",
   "error DelegateLinkDisabled(bytes32 delegateLink)",
   "error NotTheTimelock(address account)",
   "error NotThePauser(address account)",

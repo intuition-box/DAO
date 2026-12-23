@@ -178,7 +178,7 @@ const QUESTS = {
 type Quest = { id: Hex; entryA: Hex };
 const SCHEDULE_ADMIN: Address = "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74";
 
-/** The path a vote's args carry, read as the app reads it (ADR 0157). */
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
 const votePathOf = (
   client: PublicClient,
   config: QuestVoteEnforcerConfig,

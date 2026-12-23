@@ -332,7 +332,7 @@ async function world(w: World = {}) {
   return { ctx, client, carrierDm, carrierLink, carried, call };
 }
 
-/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0157). */
+/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0154). */
 const VOTE_PATH: DomainPath = {
   path: [CONFIG.collectionId, `0x${"da".repeat(32)}`],
   hopAdmins: [
@@ -459,7 +459,7 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
     expect([own, x, y].map((e) => e.startsOn)).toEqual(
       Array(3).fill(stringToHex(OPEN.startsOn.timestamp)),
     );
-    // and the path up to the DAO, the own part included (ADR 0157)
+    // and the path up to the DAO, the own part included (ADR 0154)
     expect([own, x, y].map((e) => e.votePath)).toEqual(
       Array(3).fill(VOTE_PATH),
     );
