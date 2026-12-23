@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity >=0.8.23 <0.9.0;
 
+import {console2} from "forge-std/console2.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
-import {Delegation} from "@delegation-framework/utils/Types.sol";
+import {Delegation, Caveat} from "@delegation-framework/utils/Types.sol";
+import {DeleGatorCore} from "@delegation-framework/DeleGatorCore.sol";
 
 import {DeployQuestVoteEnforcer, ISafe} from "../../script/DeployQuestVoteEnforcer.s.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
@@ -29,12 +33,34 @@ interface ISafeSettings {
     function enableModule(address module) external;
 }
 
-/// @notice The mainnet launch on a fork of 1155, in its order (spec ADRs 0138-0140): setUp sends,
-///         from the DAO's Safe, the calls the graph script prints for its batch (spec ADRs 0127,
-///         0134); the deploy script deploys with the settings it pins, the Safe its only admin;
-///         then the Safe schedules a quest, a delegate votes, an owner votes, the Safe pauses and
-///         upgrades. Runs only when `INTUITION_MAINNET_RPC` is set, against a local anvil fork;
-///         skipped otherwise.
+/// @notice The vault's general settings, for its minimum deposit.
+interface IMultiVaultConfig {
+    /// @notice The admin, the protocol multisig, the fee denominator, the trust bonding, the
+    ///         minimum deposit, the minimum share, the atom data's longest length and the fee
+    ///         threshold.
+    function getGeneralConfig()
+        external
+        view
+        returns (address, address, uint256, address, uint256 minDeposit, uint256, uint256, uint256);
+}
+
+/// @notice The launch on v3 on a fork of 1155, in its order (spec ADRs 0138-0140, 0163).
+///         - setUp sends, from the DAO's Safe, the calls the graph script prints for its batch,
+///           when the fork's block predates it (spec ADRs 0127, 0134).
+///         - The deploy script deploys v3 on a new proxy, with the settings it pins and the Safe its
+///           only admin.
+///         - The Safe's batch backs the tree's three links and sets `is domain of` through the new
+///           Timelock.
+///         - Then the links the app signs on v3 vote (spec ADR 0159): the manager link, delegations
+///           on every quest and on one quest, relays and a carrier's vote, in and outside the
+///           window. The Safe schedules, pauses and upgrades.
+///         With `LAUNCH_ENFORCER` naming the deployed proxy and `LAUNCH_DEPLOYER` the wallet that
+///         deployed it, on a fork taken after the deployment and before the Safe's batch, the suite
+///         runs on the deployed contracts, checks that their code is the build's and their settings
+///         the pins, and prints the batch for the signers to compare with Den's; setUp refuses a
+///         fork taken after the batch. Runs only when `INTUITION_MAINNET_RPC` is set, against a
+///         local anvil fork; skipped otherwise. Without `LAUNCH_ENFORCER`, the check of the links
+///         nobody holds yet skips itself once the Safe holds them.
 contract MainnetLaunchForkTest is DelegationFork {
     IMultiVault internal constant MAINNET_VAULT = IMultiVault(0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e);
     address internal constant SAFE = 0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658;
@@ -56,19 +82,38 @@ contract MainnetLaunchForkTest is DelegationFork {
         "ipfs://bafkreig3ipdjaipick466bqyup5anahhnxi5qofb4syjbgdfz5hxyjp2pq";
     /// An app admin, who holds the two quests' schedules on 1155.
     address internal constant APP_ADMIN = 0x868fE5943fc9F1f515b72601951eFA20B693Daf0;
+    /// `is domain of` and the three links of the tree the graph batch created, which the Safe's
+    /// batch backs (spec/plan/graph-domains.md, "The launch on v3"; read on 1155, 2026-12-23).
+    bytes32 internal constant IS_DOMAIN_OF_PINNED = 0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83;
+    bytes32 internal constant QUESTS_LINK = 0x5cb0b983121d9e5cdbbfd29f3007dd1e28458c18073c9a3f6a10b4fec4e4b5b0;
+    bytes32 internal constant QUEST_1_LINK = 0xbf29f4545475a9a987eab526bb685e120a2afbd677aa80a7a66cc930259fdfb5;
+    bytes32 internal constant QUEST_2_LINK = 0xded194a10c93d1966a680744bb11bdd455b0fc05c66a524b014862f09c7aa263;
+    /// The depths the app signs on v3 until members choose one (spec ADR 0159): 8 for the manager
+    /// link and for every quest, 0 for one quest.
+    uint256 internal constant DEPTH_EVERY_QUEST = 8;
+    uint256 internal constant DEPTH_ONE_QUEST = 0;
+    /// OpenZeppelin's `Initializable` slot, ERC-7201 `openzeppelin.storage.Initializable`.
+    bytes32 internal constant INITIALIZABLE = 0xf0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a00;
 
     DeployQuestVoteEnforcer internal script;
     address internal deployer = makeAddr("deployer");
     /// The fork's state before the batch, to test a deployment that comes first.
     uint256 internal beforeTheGraph;
     bool internal hadTheGraph;
+    /// The deployed proxy, from `LAUNCH_ENFORCER`; zero to deploy on the fork.
+    address internal deployed;
+    /// The wallet that deployed the launch's contracts: `LAUNCH_DEPLOYER` with `LAUNCH_ENFORCER`,
+    /// else the script's wallet on the fork.
+    address internal launchDeployer;
 
     TimelockController internal timelock;
+    QuestVoteEnforcer internal implementation;
     /// Whoever creates the fork's entries: who creates a term does not matter to the enforcer.
     address internal fixtures = makeAddr("fixtureCreator");
-    /// The owner of a voice, and the delegate it names.
+    /// The owner of a voice, the delegate it names, and a third wallet the delegate passes it to.
     User internal owner;
     User internal delegate;
+    User internal third;
     /// `(entry1, best of, quest)` for each of the two quests: the terms a vote deposits on.
     bytes32 internal entryOnQuest1;
     bytes32 internal entryOnQuest2;
@@ -90,8 +135,22 @@ contract MainnetLaunchForkTest is DelegationFork {
         script = new DeployQuestVoteEnforcer();
         hadTheGraph = vault.isTermCreated(script.MAINNET_SUBDOMAIN_OF_ID());
         beforeTheGraph = vm.snapshotState();
-        // The Safe holds no TRUST today: it receives the batch's costs and the schedules' deposits.
-        vm.deal(SAFE, 10 ether);
+        deployed = vm.envOr("LAUNCH_ENFORCER", address(0));
+        launchDeployer = deployer;
+        if (deployed != address(0)) {
+            launchDeployer = vm.envAddress("LAUNCH_DEPLOYER");
+            assertGt(deployed.code.length, 0, "LAUNCH_ENFORCER holds no code at the fork's block");
+            assertEq(
+                QuestVoteEnforcer(deployed).IS_DOMAIN_OF_ID(), bytes32(0), "the Safe's batch landed: fork before it"
+            );
+        }
+        // Once the graph exists, the Safe pays its own batch with what it holds (4.1 TRUST on
+        // 2026-12-23). The fork then tops it up for the graph batch, the fixtures and the schedules.
+        if (hadTheGraph) {
+            (,,,, uint256 minDeposit,,,) = IMultiVaultConfig(address(vault)).getGeneralConfig();
+            assertGe(SAFE.balance, 3 * minDeposit, "the Safe cannot pay its batch");
+        }
+        vm.deal(SAFE, SAFE.balance + 10 ether);
         _sendTheGraphBatchAsTheSafe();
     }
 
@@ -119,28 +178,47 @@ contract MainnetLaunchForkTest is DelegationFork {
         list[0] = SAFE;
     }
 
+    /// A deployment by the script on the fork, whatever `LAUNCH_ENFORCER` says: the tests of the
+    /// script use it.
     function _deploy() internal returns (DeployQuestVoteEnforcer.Deployment memory) {
         return script.deploy(deployer, 1155, script.mainnetConfig(), SAFE, _safeAlone());
     }
 
-    /// The deployment, then what the launch's votes need: the tree's top predicate, the quests'
-    /// links held by the Safe (spec ADR 0154), an entry on each quest, a session open for delegates
-    /// now (started 3 days ago, ends in 2), and an owner and a delegate onboarded as the app
-    /// onboards them.
-    function _launch() internal {
-        _launchWithoutTheLinks();
-        _holdTheQuestsLinks();
+    /// The launch's deployment: the one `LAUNCH_ENFORCER` names, else the script's on the fork.
+    function _deployment() internal returns (DeployQuestVoteEnforcer.Deployment memory d) {
+        if (deployed == address(0)) return _deploy();
+        d.enforcer = QuestVoteEnforcer(deployed);
+        d.implementation = QuestVoteEnforcer(_implementationOf(deployed));
+        d.timelock = TimelockController(payable(d.enforcer.timelock()));
     }
 
-    /// `_launch` up to the links, which nobody holds yet.
+    function _implementationOf(address proxy) internal view returns (address) {
+        return address(uint160(uint256(vm.load(proxy, ERC1967Utils.IMPLEMENTATION_SLOT))));
+    }
+
+    /// The deployment and the Safe's batch, then what the launch's votes need: an entry on each
+    /// quest, a session open for delegates now (started 3 days ago, ends in 2), and three wallets
+    /// onboarded as the app onboards them on v3.
+    function _launch() internal {
+        _deployAndOnboard();
+        _sendTheSafesBatch();
+    }
+
+    /// `_launch` with the batch's last two calls only: the tree is set, and nobody holds its links.
     function _launchWithoutTheLinks() internal {
-        DeployQuestVoteEnforcer.Deployment memory d = _deploy();
+        _deployAndOnboard();
+        _sendTheSafesCalls(3, 2);
+    }
+
+    /// The deployment, with no call of the Safe's batch yet, and the fixtures.
+    function _deployAndOnboard() internal {
+        DeployQuestVoteEnforcer.Deployment memory d = _deployment();
         enforcer = d.enforcer;
         timelock = d.timelock;
+        implementation = d.implementation;
         admin = SAFE;
-        dao = script.MAINNET_DAO_ID();
-        _setTheTreeThroughTheTimelock();
-        vm.deal(fixtures, 1 ether);
+        dao = enforcer.DAO_ID();
+        vm.deal(fixtures, 10 ether);
         entry1 = _atom(fixtures, "mainnet-launch-fork-fixture: entry");
         entryOnQuest1 = _triple(fixtures, entry1, BEST_OF, QUEST_1);
         entryOnQuest2 = _triple(fixtures, entry1, BEST_OF, QUEST_2);
@@ -148,25 +226,232 @@ contract MainnetLaunchForkTest is DelegationFork {
         end = block.timestamp + 2 days;
         _onboard(owner, "mainnetOwner");
         _onboard(delegate, "mainnetDelegate");
+        _onboard(third, "mainnetThird");
     }
 
-    /// A fresh proxy takes the tree's top predicate from the Timelock, which the Safe drives in one
-    /// batch of two calls at delay 0, the schedule then the execution (spec ADRs 0132, 0154).
-    function _setTheTreeThroughTheTimelock() internal {
-        bytes memory setTree =
-            abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (vault.calculateAtomId(bytes(IS_DOMAIN_OF))));
-        vm.startPrank(SAFE);
-        timelock.schedule(address(enforcer), 0, setTree, bytes32(0), bytes32(0), 0);
-        timelock.execute(address(enforcer), 0, setTree, bytes32(0), bytes32(0));
-        vm.stopPrank();
+    /// `is domain of`, the tree's top predicate, as the graph script pins it and the plan names it.
+    function _isDomainOf() internal view returns (bytes32 id) {
+        id = vault.calculateAtomId(bytes(IS_DOMAIN_OF));
+        assertEq(id, IS_DOMAIN_OF_PINNED, "is domain of is not the plan's");
     }
 
-    /// The Safe, the only admin, holds the links from both quests up to the DAO (spec ADR 0150).
-    function _holdTheQuestsLinks() internal {
-        bytes32 subdomainOf = script.MAINNET_SUBDOMAIN_OF_ID();
-        _linkBy(SAFE, collection, vault.calculateAtomId(bytes(IS_DOMAIN_OF)), dao);
-        _linkBy(SAFE, QUEST_1, subdomainOf, collection);
-        _linkBy(SAFE, QUEST_2, subdomainOf, collection);
+    /// The tree's three links the graph batch created, as the plan names them.
+    function _theTreesLinks() internal view returns (bytes32[3] memory links) {
+        bytes32 subdomainOf = enforcer.SUBDOMAIN_OF_ID();
+        links = [
+            vault.calculateTripleId(collection, _isDomainOf(), dao),
+            vault.calculateTripleId(QUEST_1, subdomainOf, collection),
+            vault.calculateTripleId(QUEST_2, subdomainOf, collection)
+        ];
+        assertEq(links[0], QUESTS_LINK, "the quests' link is not the plan's");
+        assertEq(links[1], QUEST_1_LINK, "quest 1's link is not the plan's");
+        assertEq(links[2], QUEST_2_LINK, "quest 2's link is not the plan's");
+    }
+
+    /// The Safe's batch after the deployment, call by call, as Den sends it (spec ADR 0163):
+    /// - the vault's minimum on each of the tree's three links (spec ADR 0154);
+    /// - the schedule, then the execution, of `initializeDomainTree(is domain of)` on the new
+    ///   Timelock at delay 0 (spec ADRs 0132, 0150).
+    function _theSafesBatch() internal view returns (address[] memory to, uint256[] memory value, bytes[] memory data) {
+        (,,,, uint256 minDeposit,,,) = IMultiVaultConfig(address(vault)).getGeneralConfig();
+        bytes32[3] memory links = _theTreesLinks();
+        to = new address[](5);
+        value = new uint256[](5);
+        data = new bytes[](5);
+        for (uint256 i; i < links.length; ++i) {
+            to[i] = address(vault);
+            value[i] = minDeposit;
+            data[i] = abi.encodeCall(IMultiVault.deposit, (SAFE, links[i], curveId, 0));
+        }
+        bytes memory setTree = abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (_isDomainOf()));
+        to[3] = address(timelock);
+        data[3] =
+            abi.encodeCall(TimelockController.schedule, (address(enforcer), 0, setTree, bytes32(0), bytes32(0), 0));
+        to[4] = address(timelock);
+        data[4] = abi.encodeCall(TimelockController.execute, (address(enforcer), 0, setTree, bytes32(0), bytes32(0)));
+    }
+
+    /// Sends the Safe's batch as the Safe, from the Safe's own balance.
+    function _sendTheSafesBatch() internal {
+        _sendTheSafesCalls(0, 5);
+    }
+
+    /// Sends `count` calls of the Safe's batch from the call at `first`, each as the Safe.
+    function _sendTheSafesCalls(uint256 first, uint256 count) internal {
+        (address[] memory to, uint256[] memory value, bytes[] memory data) = _theSafesBatch();
+        for (uint256 i = first; i < first + count; ++i) {
+            vm.prank(SAFE);
+            (bool ok, bytes memory reason) = to[i].call{value: value[i]}(data[i]);
+            if (!ok) {
+                // the call's own revert, so a test names the error
+                assembly ("memory-safe") {
+                    revert(add(reason, 32), mload(reason))
+                }
+            }
+        }
+    }
+
+    /// The build's implementation code as it runs at `at`. UUPS keeps the implementation's own
+    /// address in the immutable `__self`, so a copy deployed here holds its own address where the
+    /// deployed one holds `at`.
+    function _builtImplementationAt(address at) internal returns (bytes memory code) {
+        address built = address(new QuestVoteEnforcer());
+        code = built.code;
+        uint256 replaced;
+        for (uint256 i; i + 20 <= code.length; ++i) {
+            bytes20 word;
+            // the 20 bytes from `i`, the word's lower 12 bytes cleared
+            assembly ("memory-safe") {
+                word := and(mload(add(add(code, 32), i)), not(0xffffffffffffffffffffffff))
+            }
+            if (word != bytes20(built)) continue;
+            for (uint256 j; j < 20; ++j) {
+                code[i + j] = bytes20(at)[j];
+            }
+            ++replaced;
+            i += 19;
+        }
+        assertGt(replaced, 0, "the build holds no __self");
+    }
+
+    /// The settings `initialize` set, read through `proxy`.
+    function _configOf(QuestVoteEnforcer proxy) internal view returns (QuestVoteEnforcer.Config memory c) {
+        c.multiVault = proxy.MULTI_VAULT();
+        c.delegationManager = proxy.DELEGATION_MANAGER();
+        c.daoId = proxy.DAO_ID();
+        c.collectionId = proxy.COLLECTION_ID();
+        c.bestOfId = proxy.BEST_OF_ID();
+        c.subdomainOfId = proxy.SUBDOMAIN_OF_ID();
+        c.startsOnId = proxy.STARTS_ON_ID();
+        c.endsOnId = proxy.ENDS_ON_ID();
+        c.delegateOpens = proxy.DELEGATE_OPENS();
+        c.delegateCloses = proxy.DELEGATE_CLOSES();
+    }
+
+    ////////////////////////////// The links the app signs on v3 (spec ADR 0159) //////////////////////////////
+
+    /// Every field of the terms, with no snapshot root: the 224 bytes the app signs on v3 (spec
+    /// ADRs 0151, 0159).
+    function _treeTerms(
+        address wallet,
+        bytes32 domain,
+        uint256 cap,
+        address manager,
+        bytes32 delegateLink,
+        uint256 maxDepth
+    ) internal pure returns (bytes memory) {
+        return abi.encode(
+            QuestVoteEnforcer.Terms({
+                wallet: wallet,
+                domainId: domain,
+                capPerSession: cap,
+                manager: manager,
+                delegateLink: delegateLink,
+                maxDepth: maxDepth,
+                snapshotRoot: bytes32(0)
+            })
+        );
+    }
+
+    /// The manager link as the app signs it on v3: on the DAO, at depth 8 (spec ADRs 0152, 0159).
+    function _managerQve(address wallet, address dm) internal view override returns (Caveat memory) {
+        return Caveat({
+            enforcer: address(enforcer),
+            terms: _treeTerms(wallet, dao, MANAGER_CAP, dm, bytes32(0), DEPTH_EVERY_QUEST),
+            args: ""
+        });
+    }
+
+    /// A delegation as the app signs it on v3: `from`'s delegation account to `to`'s, naming `to`'s
+    /// manager link (spec ADR 0039), on `domain`, `maxDepth` levels deep, under `from`'s manager
+    /// link.
+    function _delegateOnTree(User storage from, User storage to, bytes32 domain, uint256 maxDepth, uint256 salt)
+        internal
+        view
+        returns (Delegation memory)
+    {
+        bytes memory terms = _treeTerms(from.wallet, domain, CAP, address(0), _hash(_link(to)), maxDepth);
+        return _sign(
+            from.keyPk,
+            _delegation(
+                from.dm,
+                to.dm,
+                _hash(_link(from)),
+                _only(Caveat({enforcer: address(enforcer), terms: terms, args: ""})),
+                salt
+            )
+        );
+    }
+
+    /// A relay as the app signs it on v3: `carrier` passes `parent` on to `to`, naming `to`'s manager
+    /// link, for the wallet whose voice `parent` carries (spec ADR 0004).
+    function _relayOnTree(
+        User storage carrier,
+        Delegation memory parent,
+        User storage to,
+        bytes32 domain,
+        uint256 maxDepth,
+        uint256 salt
+    ) internal view returns (Delegation memory) {
+        address wallet = enforcer.getTermsInfo(parent.caveats[0].terms).wallet;
+        bytes memory terms = _treeTerms(wallet, domain, CAP, address(0), _hash(_link(to)), maxDepth);
+        return _sign(
+            carrier.keyPk,
+            _delegation(
+                carrier.dm,
+                to.dm,
+                _hash(parent),
+                _only(Caveat({enforcer: address(enforcer), terms: terms, args: ""})),
+                salt
+            )
+        );
+    }
+
+    /// A session the Safe files under `parent`, holding its link, and schedules from `s` to `e`,
+    /// with entry 1 on it.
+    function _sessionUnder(string memory name, bytes32 parent, uint256 s, uint256 e)
+        internal
+        returns (bytes32 session, bytes32 entryOnSession)
+    {
+        session = _atom(fixtures, name);
+        _linkBy(SAFE, session, enforcer.SUBDOMAIN_OF_ID(), parent);
+        _scheduleBy(SAFE, session, s, e);
+        entryOnSession = _triple(fixtures, entry1, BEST_OF, session);
+    }
+
+    /// The args of a vote on entry 1 of `sessionId` scheduled from `start` to `end`, on `path`,
+    /// every hop the Safe's.
+    function _argsOnPath(bytes32 sessionId, bytes32[] memory path) internal view returns (bytes memory) {
+        QuestVoteEnforcer.Args memory a = abi.decode(_args(sessionId), (QuestVoteEnforcer.Args));
+        a.path = path;
+        a.hopAdmins = new address[](path.length);
+        for (uint256 i; i < path.length; ++i) {
+            a.hopAdmins[i] = SAFE;
+        }
+        return abi.encode(a);
+    }
+
+    function _two(bytes32 a, bytes32 b) internal pure returns (bytes32[] memory list) {
+        list = new bytes32[](2);
+        list[0] = a;
+        list[1] = b;
+    }
+
+    function _three(bytes32 a, bytes32 b, bytes32 c) internal pure returns (bytes32[] memory list) {
+        list = new bytes32[](3);
+        list[0] = a;
+        list[1] = b;
+        list[2] = c;
+    }
+
+    /// One vote on entry 1 of `sessionId`, for the owner, through `chain`, with `args`.
+    function _vote(Delegation[] memory chain, bytes memory args, bytes32 entryOnSession)
+        internal
+        view
+        returns (bytes[] memory contexts, bytes[] memory executions)
+    {
+        contexts = _asList(_context(chain, args));
+        executions = _asList(_depositExec(owner.wallet, entryOnSession, VOTE));
     }
 
     /// The ids the deploy script pins are those the Safe's batch creates.
@@ -213,8 +498,7 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertTrue(e.isAdmin(SAFE), "the Safe is not an admin");
         assertFalse(e.isAdmin(APP_ADMIN), "an app admin is listed");
         assertFalse(e.paused());
-        address implementation = address(uint160(uint256(vm.load(address(e), ERC1967Utils.IMPLEMENTATION_SLOT))));
-        assertEq(implementation, address(d.implementation));
+        assertEq(_implementationOf(address(e)), address(d.implementation));
     }
 
     /// The Timelock as on 13579: no delay at the launch (spec ADR 0132), the Safe alone drives it,
@@ -359,7 +643,7 @@ contract MainnetLaunchForkTest is DelegationFork {
     function test_Launch_ADelegatedVoteCountsTheSafesSchedule() public {
         _launch();
         _scheduleBy(SAFE, QUEST_1, start, end);
-        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
         uint256 budget = owner.va.balance;
         bool ok = _redeemOp(
             delegate,
@@ -379,10 +663,21 @@ contract MainnetLaunchForkTest is DelegationFork {
         _launch();
         vm.deal(APP_ADMIN, 1 ether);
         _scheduleBy(APP_ADMIN, QUEST_1, start, end);
-        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
         bytes[] memory ctx = _asList(_context(_chain2(voice, _link(owner)), _argsBy(QUEST_1, start, end, APP_ADMIN)));
         bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnQuest1, VOTE));
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, APP_ADMIN));
+        _redeemAs(delegate.dm, ctx, exec);
+    }
+
+    /// Before the Safe schedules any quest, a delegated vote finds no date atom: the state of the
+    /// launch's step 6, where the simulated vote stops (spec ADR 0161).
+    function test_Launch_RevertWhen_NoQuestIsScheduledYet() public {
+        _launch();
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        (bytes[] memory ctx, bytes[] memory exec) = _vote(_chain2(voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        bytes32 startAtom = vault.calculateAtomId(bytes(vm.toString(start)));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAtomMissing.selector, startAtom));
         _redeemAs(delegate.dm, ctx, exec);
     }
 
@@ -391,7 +686,7 @@ contract MainnetLaunchForkTest is DelegationFork {
     function test_Launch_RevertWhen_TheSafeHasNotScheduledTheQuest() public {
         _launch();
         _scheduleBy(SAFE, QUEST_1, start, end);
-        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
         bytes[] memory ctx = _asList(_context(_chain2(voice, _link(owner)), _args(QUEST_2)));
         bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE));
         bytes32 startAtom = vault.calculateAtomId(bytes(vm.toString(start)));
@@ -436,15 +731,23 @@ contract MainnetLaunchForkTest is DelegationFork {
     }
 
     /// Until the Safe holds the quests' links, no vote passes, the owner's own included: a link
-    /// counts only while a listed admin holds it (spec ADRs 0150, 0154).
+    /// counts only while a listed admin holds it (spec ADRs 0150, 0154). Once the Safe backs them,
+    /// the same vote passes, with no new signature.
     function test_Launch_RevertWhen_TheSafeHoldsNoLinkYet() public {
         _launchWithoutTheLinks();
         bytes32 questLink = vault.calculateTripleId(QUEST_2, script.MAINNET_SUBDOMAIN_OF_ID(), collection);
-        if (vault.getShares(SAFE, questLink, curveId) > 0) vm.skip(true, "the Safe holds the link at the fork's block");
+        if (vault.getShares(SAFE, questLink, curveId) > 0) {
+            vm.skip(true, "the Safe holds the link at the fork's block");
+        }
         bytes[] memory ctx = _asList(_context(_chain1(_link(owner)), _args(QUEST_2)));
         bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE));
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, questLink, SAFE));
         _redeemAs(owner.dm, ctx, exec);
+        _sendTheSafesCalls(0, 3);
+        _redeemAs(owner.dm, ctx, exec);
+        assertGt(
+            vault.getShares(owner.wallet, entryOnQuest2, curveId), 0, "the vote did not pass once the links are held"
+        );
     }
 
     /// The Safe pauses: every vote stops, own votes too; it unpauses and they resume (spec ADR 0110).
@@ -466,8 +769,8 @@ contract MainnetLaunchForkTest is DelegationFork {
     /// Nobody but the Safe pauses: not the deploying wallet, not an app admin.
     function test_Launch_RevertWhen_AnotherAccountPauses() public {
         _launch();
-        vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, deployer));
+        vm.prank(launchDeployer);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, launchDeployer));
         enforcer.pause();
         vm.prank(APP_ADMIN);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, APP_ADMIN));
@@ -480,15 +783,14 @@ contract MainnetLaunchForkTest is DelegationFork {
     function test_Launch_TheSafeUpgradesAndADelegationSignedBeforeVotes() public {
         _launch();
         _scheduleBy(SAFE, QUEST_1, start, end);
-        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
         address next = address(new QuestVoteEnforcerV2Mock());
         bytes memory upgrade = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (next, ""));
         vm.startPrank(SAFE);
         timelock.schedule(address(enforcer), 0, upgrade, bytes32(0), bytes32(0), 0);
         timelock.execute(address(enforcer), 0, upgrade, bytes32(0), bytes32(0));
         vm.stopPrank();
-        address current = address(uint160(uint256(vm.load(address(enforcer), ERC1967Utils.IMPLEMENTATION_SLOT))));
-        assertEq(current, next, "the upgrade did not land");
+        assertEq(_implementationOf(address(enforcer)), next, "the upgrade did not land");
         assertEq(QuestVoteEnforcerV2Mock(address(enforcer)).version(), 2);
         assertEq(enforcer.owner(), SAFE);
         assertEq(enforcer.pauser(), SAFE);
@@ -506,13 +808,16 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertGt(vault.getShares(owner.wallet, entryOnQuest1, curveId), 0, "no shares on the owner");
     }
 
-    /// Nobody but the Safe upgrades: the deploying wallet cannot call the proxy, and an app admin
-    /// cannot schedule on the Timelock.
+    /// Nobody upgrades but through the Timelock: neither the Safe nor the deploying wallet calls the
+    /// proxy, and an app admin cannot schedule on the Timelock.
     function test_Launch_RevertWhen_AnotherAccountUpgrades() public {
         _launch();
         address next = address(new QuestVoteEnforcerV2Mock());
-        vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, deployer));
+        vm.prank(SAFE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, SAFE));
+        enforcer.upgradeToAndCall(next, "");
+        vm.prank(launchDeployer);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, launchDeployer));
         enforcer.upgradeToAndCall(next, "");
         bytes memory upgrade = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (next, ""));
         bytes32 proposer = timelock.PROPOSER_ROLE();
@@ -521,5 +826,303 @@ contract MainnetLaunchForkTest is DelegationFork {
             abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, APP_ADMIN, proposer)
         );
         timelock.schedule(address(enforcer), 0, upgrade, bytes32(0), bytes32(0), 0);
+    }
+
+    ////////////////////////////// The deployed contracts and the Safe's batch (spec ADR 0163) //////////////////////////////
+
+    /// With `LAUNCH_ENFORCER`, the deployed contracts are those this build creates, with the settings
+    /// the script pins: OpenZeppelin's proxy and Timelock, this build's implementation behind the
+    /// proxy, the Safe alone in every role, and the tree not set yet (spec ADRs 0110, 0138, 0163).
+    function test_Deployed_TheCodeIsTheBuildsAndTheSettingsThePins() public {
+        if (deployed == address(0)) vm.skip(true, "LAUNCH_ENFORCER is not set");
+        DeployQuestVoteEnforcer.Deployment memory d = _deployment();
+        address impl = address(d.implementation);
+        TimelockController t = d.timelock;
+        assertEq(deployed.code, type(ERC1967Proxy).runtimeCode, "the proxy is not OpenZeppelin's ERC1967Proxy");
+        assertEq(address(t).code, type(TimelockController).runtimeCode, "the Timelock is not OpenZeppelin's");
+        assertEq(impl.code, _builtImplementationAt(impl), "the implementation is not this build's");
+        assertEq(abi.encode(_configOf(d.enforcer)), abi.encode(script.mainnetConfig()), "the settings are not the pins");
+        assertEq(d.enforcer.owner(), SAFE, "the Safe does not keep the admin list");
+        assertEq(d.enforcer.pendingOwner(), address(0), "an owner is pending");
+        assertEq(d.enforcer.pauser(), SAFE, "the Safe is not the pauser");
+        assertTrue(d.enforcer.isAdmin(SAFE), "the Safe is not an admin");
+        assertFalse(d.enforcer.isAdmin(launchDeployer), "the deploying wallet is an admin");
+        assertFalse(d.enforcer.paused(), "the enforcer is paused");
+        assertEq(d.enforcer.IS_DOMAIN_OF_ID(), bytes32(0), "the tree is set");
+        assertEq(uint64(uint256(vm.load(deployed, INITIALIZABLE))), 1, "the proxy is not at version 1");
+        assertEq(uint64(uint256(vm.load(impl, INITIALIZABLE))), type(uint64).max, "the implementation can be set up");
+        assertEq(t.getMinDelay(), 0, "the Timelock has a delay");
+        assertTrue(t.hasRole(t.PROPOSER_ROLE(), SAFE), "the Safe cannot schedule");
+        assertTrue(t.hasRole(t.CANCELLER_ROLE(), SAFE), "the Safe cannot cancel");
+        assertTrue(t.hasRole(t.EXECUTOR_ROLE(), SAFE), "the Safe cannot execute");
+        assertTrue(t.hasRole(t.DEFAULT_ADMIN_ROLE(), address(t)), "the Timelock is not its own admin");
+        bytes32[4] memory roles = [t.DEFAULT_ADMIN_ROLE(), t.PROPOSER_ROLE(), t.CANCELLER_ROLE(), t.EXECUTOR_ROLE()];
+        for (uint256 i; i < roles.length; ++i) {
+            assertFalse(t.hasRole(roles[i], launchDeployer), "the deploying wallet kept a role");
+            assertFalse(t.hasRole(roles[i], address(0)), "anyone holds a role");
+        }
+    }
+
+    /// The Safe's batch, printed call by call for the signers to compare with the transactions Den
+    /// shows before they sign (spec ADR 0163). Paid from the Safe's balance, it backs the tree's
+    /// three links with the vault's minimum and sets `is domain of` through the Timelock.
+    function test_Batch_TheSafesCallsBackTheLinksAndSetTheTree() public {
+        _deployAndOnboard();
+        (address[] memory to, uint256[] memory value, bytes[] memory data) = _theSafesBatch();
+        uint256 total;
+        for (uint256 i; i < to.length; ++i) {
+            console2.log(
+                string.concat(
+                    "call ", vm.toString(i + 1), ": to ", vm.toString(to[i]), ", value ", vm.toString(value[i])
+                )
+            );
+            console2.log(string.concat("  data ", vm.toString(data[i])));
+            total += value[i];
+        }
+        uint256 balance = SAFE.balance;
+        _sendTheSafesBatch();
+        assertEq(SAFE.balance, balance - total, "the batch spent more than its values");
+        assertEq(enforcer.IS_DOMAIN_OF_ID(), IS_DOMAIN_OF_PINNED, "the tree is not set");
+        bytes32[3] memory links = _theTreesLinks();
+        for (uint256 i; i < links.length; ++i) {
+            assertGt(vault.getShares(SAFE, links[i], curveId), 0, "the Safe does not hold a link");
+        }
+        bytes memory setTree = abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (IS_DOMAIN_OF_PINNED));
+        bytes32 operation = timelock.hashOperation(address(enforcer), 0, setTree, bytes32(0), bytes32(0));
+        assertTrue(timelock.isOperationDone(operation), "the Timelock did not execute");
+        assertEq(uint64(uint256(vm.load(address(enforcer), INITIALIZABLE))), 2, "the proxy is not at version 2");
+    }
+
+    /// The tree is set through the Timelock only, and once: not by the Safe or the deploying wallet
+    /// directly, never on the implementation, and not again through the Timelock (spec ADRs 0110,
+    /// 0150).
+    function test_Batch_RevertWhen_TheTreeIsSetOutsideTheTimelockOrTwice() public {
+        _deployAndOnboard();
+        bytes32 id = _isDomainOf();
+        vm.prank(SAFE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, SAFE));
+        enforcer.initializeDomainTree(id);
+        vm.prank(launchDeployer);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, launchDeployer));
+        enforcer.initializeDomainTree(id);
+        vm.prank(address(timelock));
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        implementation.initializeDomainTree(id);
+        _sendTheSafesBatch();
+        bytes memory again = abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (id));
+        bytes32 salt = bytes32(uint256(1));
+        vm.startPrank(SAFE);
+        timelock.schedule(address(enforcer), 0, again, bytes32(0), salt, 0);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        timelock.execute(address(enforcer), 0, again, bytes32(0), salt);
+        vm.stopPrank();
+    }
+
+    ////////////////////////////// The links the app signs on v3, voting (spec ADR 0159) //////////////////////////////
+
+    /// The manager link, on the DAO at depth 8, is the owner's own vote on every quest, at any time
+    /// and as often as the owner likes: on the second quest, and twice on the first before its
+    /// window opens, never marked used. A delegated vote at that moment stops at the window (spec
+    /// ADRs 0033, 0128, 0152).
+    function test_Launch_TheManagerLinkVotesOnEveryQuestAtAnyTime() public {
+        _launch();
+        uint256 s = block.timestamp;
+        uint256 e = block.timestamp + 7 days;
+        _scheduleBy(SAFE, QUEST_1, s, e);
+        bytes memory onQuest1 = _argsWith(QUEST_1, s, e);
+        (bytes[] memory ctx, bytes[] memory exec) = _vote(_chain1(_link(owner)), onQuest1, entryOnQuest1);
+        _redeemAs(owner.dm, ctx, exec);
+        _redeemAs(owner.dm, ctx, exec);
+        (ctx, exec) = _vote(_chain1(_link(owner)), _args(QUEST_2), entryOnQuest2);
+        _redeemAs(owner.dm, ctx, exec);
+        bytes32 managerLink = _hash(_link(owner));
+        assertGt(vault.getShares(owner.wallet, entryOnQuest1, curveId), 0, "no shares on the first quest");
+        assertGt(vault.getShares(owner.wallet, entryOnQuest2, curveId), 0, "no shares on the second quest");
+        assertFalse(enforcer.isUsed(address(MANAGER), managerLink, QUEST_1), "the manager link is used on quest 1");
+        assertFalse(enforcer.isUsed(address(MANAGER), managerLink, QUEST_2), "the manager link is used on quest 2");
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        (ctx, exec) = _vote(_chain2(voice, _link(owner)), onQuest1, entryOnQuest1);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, QUEST_1, s, e, block.timestamp)
+        );
+        _redeemAs(delegate.dm, ctx, exec);
+    }
+
+    /// A delegation on every quest, at depth 8: the delegate casts the voice once on each quest the
+    /// Safe scheduled, and a second time on one quest is refused (spec ADRs 0004, 0159).
+    function test_Launch_ADelegationOnEveryQuestVotesOncePerQuest() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        _scheduleBy(SAFE, QUEST_2, start, end);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        (bytes[] memory onQuest1, bytes[] memory exec1) =
+            _vote(_chain2(voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        (bytes[] memory onQuest2, bytes[] memory exec2) =
+            _vote(_chain2(voice, _link(owner)), _args(QUEST_2), entryOnQuest2);
+        _redeemAs(delegate.dm, onQuest1, exec1);
+        _redeemAs(delegate.dm, onQuest2, exec2);
+        bytes32 voiceHash = _hash(voice);
+        assertTrue(enforcer.isUsed(address(MANAGER), voiceHash, QUEST_1), "the voice is not used on quest 1");
+        assertTrue(enforcer.isUsed(address(MANAGER), voiceHash, QUEST_2), "the voice is not used on quest 2");
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, voiceHash, QUEST_1));
+        _redeemAs(delegate.dm, onQuest1, exec1);
+    }
+
+    /// A delegation on one quest, at depth 0: the voice counts on that quest only, not on the other
+    /// quest, scheduled too, and not on a session filed under it (spec ADRs 0153, 0159).
+    function test_Launch_ADelegationOnOneQuestVotesThereOnly() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        _scheduleBy(SAFE, QUEST_2, start, end);
+        (bytes32 below, bytes32 entryBelow) =
+            _sessionUnder("mainnet-launch-fork-fixture: a session under quest 1", QUEST_1, start, end);
+        Delegation memory voice = _delegateOnTree(owner, delegate, QUEST_1, DEPTH_ONE_QUEST, 1);
+        (bytes[] memory ctx, bytes[] memory exec) = _vote(_chain2(voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        _redeemAs(delegate.dm, ctx, exec);
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(voice), QUEST_1), "the voice is not used");
+        (ctx, exec) = _vote(_chain2(voice, _link(owner)), _args(QUEST_2), entryOnQuest2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, QUEST_1));
+        _redeemAs(delegate.dm, ctx, exec);
+        (ctx, exec) =
+            _vote(_chain2(voice, _link(owner)), _argsOnPath(below, _three(QUEST_1, collection, dao)), entryBelow);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.SessionTooDeep.selector, 1, 0));
+        _redeemAs(delegate.dm, ctx, exec);
+    }
+
+    /// A relay, as the app signs it: the delegate passes a voice on one quest to a third wallet,
+    /// which casts it there. Signed wider, on every quest at depth 8, it still counts only where the
+    /// voice it passes on counts (spec ADRs 0004, 0153).
+    function test_Launch_ARelayVotesWithinTheVoiceItPassesOn() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        _scheduleBy(SAFE, QUEST_2, start, end);
+        (bytes32 below, bytes32 entryBelow) =
+            _sessionUnder("mainnet-launch-fork-fixture: a session under quest 1", QUEST_1, start, end);
+        Delegation memory voice = _delegateOnTree(owner, delegate, QUEST_1, DEPTH_ONE_QUEST, 1);
+        Delegation memory relay = _relayOnTree(delegate, voice, third, QUEST_1, DEPTH_ONE_QUEST, 2);
+        Delegation memory wider = _relayOnTree(delegate, voice, third, collection, DEPTH_EVERY_QUEST, 3);
+        (bytes[] memory ctx, bytes[] memory exec) =
+            _vote(_chain3(relay, voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        _redeemAs(third.dm, ctx, exec);
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(relay), QUEST_1), "the relay is not used");
+        assertGt(vault.getShares(owner.wallet, entryOnQuest1, curveId), 0, "no shares on the owner");
+        assertEq(vault.getShares(third.wallet, entryOnQuest1, curveId), 0, "shares on the third wallet");
+        (ctx, exec) = _vote(_chain3(wider, voice, _link(owner)), _args(QUEST_2), entryOnQuest2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, QUEST_1));
+        _redeemAs(third.dm, ctx, exec);
+        (ctx, exec) = _vote(
+            _chain3(wider, voice, _link(owner)), _argsOnPath(below, _three(QUEST_1, collection, dao)), entryBelow
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.SessionTooDeep.selector, 1, 0));
+        _redeemAs(third.dm, ctx, exec);
+    }
+
+    /// A carrier's vote, as the app sends it: the delegate's browser key submits one user operation
+    /// with two contexts and two executions, the delegate's own vote and the voice it carries. Each
+    /// deposit lands on its wallet, paid by its voting account; the voice is used, neither manager
+    /// link is (spec ADRs 0033, 0129).
+    function test_Launch_ACarriersVoteCastsItsOwnVoteAndTheVoiceItCarries() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        bytes[] memory ctx = new bytes[](2);
+        bytes[] memory exec = new bytes[](2);
+        ctx[0] = _context(_chain1(_link(delegate)), _args(QUEST_1));
+        exec[0] = _depositExec(delegate.wallet, entryOnQuest1, VOTE);
+        ctx[1] = _context(_chain2(voice, _link(owner)), _args(QUEST_1));
+        exec[1] = _depositExec(owner.wallet, entryOnQuest1, VOTE);
+        uint256 ownerBudget = owner.va.balance;
+        uint256 delegateBudget = delegate.va.balance;
+        (bool ok, bytes memory reason) = _redeemOpResult(delegate, ctx, exec);
+        if (!ok) console2.logBytes(reason);
+        assertTrue(ok, "the carrier's vote failed");
+        assertGt(vault.getShares(delegate.wallet, entryOnQuest1, curveId), 0, "no shares on the delegate");
+        assertGt(vault.getShares(owner.wallet, entryOnQuest1, curveId), 0, "no shares on the owner");
+        assertEq(delegate.va.balance, delegateBudget - VOTE, "the delegate's voting account did not pay its vote");
+        assertEq(owner.va.balance, ownerBudget - VOTE, "the owner's voting account did not pay the voice");
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(voice), QUEST_1), "the voice is not used");
+        assertFalse(enforcer.isUsed(address(MANAGER), _hash(_link(owner)), QUEST_1), "the owner's link is used");
+        assertFalse(enforcer.isUsed(address(MANAGER), _hash(_link(delegate)), QUEST_1), "the delegate's link is used");
+    }
+
+    /// The window to the second, with the settings the deployment pinned: a delegated vote counts
+    /// from `start + DELEGATE_OPENS` to `end - DELEGATE_CLOSES`, both included, and not one second
+    /// outside; the owner's own vote counts outside it (spec ADRs 0001, 0002, 0160).
+    function test_Launch_TheWindowToTheSecond() public {
+        _launch();
+        uint256 opens = enforcer.DELEGATE_OPENS();
+        uint256 closes = enforcer.DELEGATE_CLOSES();
+        uint256 now_ = block.timestamp;
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        _voteAround(voice, "mainnet-launch-fork-fixture: opens now", now_ - opens, now_ + 10 days, true);
+        _voteAround(voice, "mainnet-launch-fork-fixture: opens in a second", now_ - opens + 1, now_ + 10 days, false);
+        _voteAround(voice, "mainnet-launch-fork-fixture: closes now", now_ - 10 days, now_ + closes, true);
+        _voteAround(voice, "mainnet-launch-fork-fixture: closed a second ago", now_ - 10 days, now_ + closes - 1, false);
+    }
+
+    /// A session under the quests that the Safe schedules from `s` to `e`: the voice counts there
+    /// when `isOpen`, and the owner's own vote counts either way.
+    function _voteAround(Delegation memory voice, string memory name, uint256 s, uint256 e, bool isOpen) internal {
+        (bytes32 session, bytes32 entryOnSession) = _sessionUnder(name, collection, s, e);
+        bytes memory args = _argsWith(session, s, e);
+        (bytes[] memory ctx, bytes[] memory exec) = _vote(_chain2(voice, _link(owner)), args, entryOnSession);
+        if (!isOpen) {
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    QuestVoteEnforcer.OutsideDelegationWindow.selector, session, s, e, block.timestamp
+                )
+            );
+        }
+        _redeemAs(delegate.dm, ctx, exec);
+        assertEq(enforcer.isUsed(address(MANAGER), _hash(voice), session), isOpen, name);
+        (ctx, exec) = _vote(_chain1(_link(owner)), args, entryOnSession);
+        _redeemAs(owner.dm, ctx, exec);
+        assertGt(vault.getShares(owner.wallet, entryOnSession, curveId), 0, name);
+    }
+
+    /// A domain the Safe files under the DAO after the deployment, as another area of the DAO would
+    /// be: a delegation on it counts on its sessions, one on the quests does not, and the owner's
+    /// manager link, on the DAO, counts there with no new signature (spec ADRs 0150, 0152, 0155).
+    function test_Launch_ADomainAddedAfterTheDeploymentTakesVotes() public {
+        _launch();
+        bytes32 domain = _atom(fixtures, "mainnet-launch-fork-fixture: a domain beside the quests");
+        _linkBy(SAFE, domain, enforcer.IS_DOMAIN_OF_ID(), dao);
+        (bytes32 session, bytes32 entryOnSession) =
+            _sessionUnder("mainnet-launch-fork-fixture: a session of that domain", domain, start, end);
+        bytes memory args = _argsOnPath(session, _two(domain, dao));
+        Delegation memory onTheDomain = _delegateOnTree(owner, delegate, domain, DEPTH_EVERY_QUEST, 1);
+        Delegation memory onTheQuests = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 2);
+        (bytes[] memory ctx, bytes[] memory exec) = _vote(_chain2(onTheDomain, _link(owner)), args, entryOnSession);
+        _redeemAs(delegate.dm, ctx, exec);
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(onTheDomain), session), "the voice is not used");
+        (ctx, exec) = _vote(_chain1(_link(owner)), args, entryOnSession);
+        _redeemAs(owner.dm, ctx, exec);
+        (ctx, exec) = _vote(_chain2(onTheQuests, _link(owner)), args, entryOnSession);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, collection));
+        _redeemAs(delegate.dm, ctx, exec);
+    }
+
+    /// The delegate revokes everything by disabling its manager link: the voice it carries stops,
+    /// cast by the delegate or by the third wallet it passed it on to, though no delegation of their
+    /// chain is disabled (spec ADR 0039).
+    function test_Launch_RevertWhen_TheDelegateDisabledItsManagerLink() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        _scheduleBy(SAFE, QUEST_2, start, end);
+        Delegation memory voice = _delegateOnTree(owner, delegate, collection, DEPTH_EVERY_QUEST, 1);
+        Delegation memory relay = _relayOnTree(delegate, voice, third, collection, DEPTH_EVERY_QUEST, 2);
+        (bytes[] memory ctx, bytes[] memory exec) =
+            _vote(_chain3(relay, voice, _link(owner)), _args(QUEST_1), entryOnQuest1);
+        _redeemAs(third.dm, ctx, exec);
+        bytes memory disable = abi.encodeCall(DeleGatorCore.disableDelegation, (_link(delegate)));
+        assertTrue(_op(delegate.va, delegate.pk, disable, delegate.wallet), "the manager link was not disabled");
+        bytes32 disabled = _hash(_link(delegate));
+        assertTrue(MANAGER.disabledDelegations(disabled), "the manager link is not disabled");
+        (ctx, exec) = _vote(_chain3(relay, voice, _link(owner)), _args(QUEST_2), entryOnQuest2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegateLinkDisabled.selector, disabled));
+        _redeemAs(third.dm, ctx, exec);
+        (ctx, exec) = _vote(_chain2(voice, _link(owner)), _args(QUEST_2), entryOnQuest2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegateLinkDisabled.selector, disabled));
+        _redeemAs(delegate.dm, ctx, exec);
     }
 }
