@@ -79,7 +79,7 @@ export async function readVotePath(
   const listed = admins.filter((_, i) => listing[i]);
   const fallback = listed[0] ?? admins[0] ?? zeroAddress;
   if (isDomainOfId === null) {
-    // the listed admin is the Safe on 1155, which holds every link from batch 1: args built before the upgrade still vote after it
+    // on 1155 the listed admin is the Safe, whose batch 1 backs the quests' link and quest 1's and 2's: votes on those quests built before the upgrade still pass after it
     const path = config.daoId
       ? [config.collectionId, config.daoId]
       : [config.collectionId];
