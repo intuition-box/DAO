@@ -3,8 +3,10 @@
  * (ADR 0139), schedules a quest (ADRs 0002, 0011, 0134): the timestamp atoms
  * and schedule triples its dates need, the quest's claim
  * `(quest, is subdomain of, Intuition.box Quest)` when it is missing, the
- * vault's minimum FOR deposit on both schedule triples for the Safe, and the
- * redemption of the Safe's earlier schedule of the quest, so that one stays.
+ * vault's minimum FOR deposit for the Safe on both schedule triples and on
+ * the claim when the Safe holds none of it, since the enforcer on the domain
+ * tree refuses a link no listed admin holds (ADR 0154), and the redemption of
+ * the Safe's earlier schedule of the quest, so that one stays.
  *
  *   cd packages/core && bun scripts/schedule-quest-as-safe.ts --chain 1155|13579
  *     --enforcer address --safe address --quest id --start YYYY-MM-DD
@@ -22,8 +24,8 @@
  * Transaction Builder's format; it sends nothing. With `--simulate` and the
  * `--rpc` of a local anvil fork, it first runs the calls from the Safe's
  * address, then reads the schedule as the enforcer reads it: both dates held
- * by the Safe on the default curve, the claim created, the earlier schedule
- * redeemed.
+ * by the Safe on the default curve, the claim created and held by the Safe,
+ * the earlier schedule redeemed.
  */
 import { writeFileSync } from "node:fs";
 import {
@@ -234,6 +236,10 @@ const redeemShares = await Promise.all(
     }),
   })),
 );
+const [isClaimCreated, claimShares] = await Promise.all([
+  isCreated(claimId),
+  sharesOf(claimId),
+]);
 const calls = safeScheduleCalls({
   multivault: MV,
   safe: SAFE,
@@ -245,9 +251,13 @@ const calls = safeScheduleCalls({
   atomCost,
   tripleCost,
   redeemShares,
-  claim: (await isCreated(claimId))
-    ? null
-    : { id: claimId, subdomainOfId, collectionId },
+  claim: {
+    id: claimId,
+    subdomainOfId,
+    collectionId,
+    isCreated: isClaimCreated,
+    isHeld: claimShares > 0n,
+  },
 });
 const total = calls.reduce((sum, { value }) => sum + value, 0n);
 
@@ -347,7 +357,11 @@ async function simulate() {
     fail(
       "after the batch on the fork, the quest has no (quest, is subdomain of, Intuition.box Quest) claim",
     );
+  if ((await sharesOf(claimId)) === 0n)
+    fail(
+      "after the batch on the fork, the Safe holds no shares on the claim (quest, is subdomain of, Intuition.box Quest): the enforcer on the domain tree would refuse it",
+    );
   console.log(
-    "Simulated as the Safe on the fork: the enforcer reads the Safe's schedule, the claim exists and no earlier schedule is held.",
+    "Simulated as the Safe on the fork: the enforcer reads the Safe's schedule, the Safe holds the claim and no earlier schedule.",
   );
 }

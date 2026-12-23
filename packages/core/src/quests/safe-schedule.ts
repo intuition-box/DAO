@@ -20,8 +20,15 @@ export interface SafeScheduleInput {
   tripleCost: bigint;
   /** the Safe's shares on each earlier schedule triple the plan redeems */
   redeemShares: ReadonlyArray<{ termId: Hex; shares: bigint }>;
-  /** the quest's `(quest, is subdomain of, Intuition.box Quest)` claim, when it is missing */
-  claim: { id: Hex; subdomainOfId: Hex; collectionId: Hex } | null;
+  /** the quest's `(quest, is subdomain of, Intuition.box Quest)` claim, the hop from the quest up to the quests (ADRs 0134, 0154) */
+  claim: {
+    id: Hex;
+    subdomainOfId: Hex;
+    collectionId: Hex;
+    isCreated: boolean;
+    /** whether the Safe holds shares on it on the default curve: the enforcer on the domain tree refuses a link no listed admin holds (`LinkNotHeld`) */
+    isHeld: boolean;
+  };
 }
 
 const sameId = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
@@ -31,9 +38,10 @@ const sameId = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
  * admin (ADRs 0002, 0011, 0134, 0139): the timestamp atoms and schedule
  * triples the plan finds missing, with the quest's claim when it is missing
  * too, then the vault's minimum FOR deposit on each schedule triple the Safe
- * does not hold, then the redemption of its earlier schedule of the quest, so
- * one stays. The deposits and the redemption take no slippage bound: each moves
- * the vault's minimum deposit, or what it bought.
+ * does not hold and on the claim when the Safe holds none of it (ADR 0154),
+ * then the redemption of its earlier schedule of the quest, so one stays. The
+ * deposits and the redemption take no slippage bound: each moves the vault's
+ * minimum deposit, or what it bought.
  */
 export function safeScheduleCalls(
   input: SafeScheduleInput,
@@ -75,10 +83,11 @@ export function safeScheduleCalls(
       label: `(quest, ${isStart ? "starts_on" : "ends_on"}, ${textOf(t.objectId)})`,
     };
   });
-  const claim = input.claim;
+  const { claim } = input;
+  const creates = !claim.isCreated;
   const links = [
     ...schedules.map((s) => s.link),
-    ...(claim
+    ...(creates
       ? [[questId, claim.subdomainOfId, claim.collectionId] as const]
       : []),
   ];
@@ -86,7 +95,7 @@ export function safeScheduleCalls(
     const claimLabel =
       "the claim (quest, is subdomain of, Intuition.box Quest)";
     const what = schedules.length
-      ? `create the schedule triples ${schedules.map((s) => s.label).join(", ")}${claim ? ` and ${claimLabel}` : ""}`
+      ? `create the schedule triples ${schedules.map((s) => s.label).join(", ")}${creates ? ` and ${claimLabel}` : ""}`
       : `create ${claimLabel}`;
     calls.push({
       what,
@@ -102,28 +111,36 @@ export function safeScheduleCalls(
           links.map(() => input.tripleCost),
         ],
       }),
-      creates: [...schedules.map((s) => s.id), ...(claim ? [claim.id] : [])],
+      creates: [...schedules.map((s) => s.id), ...(creates ? [claim.id] : [])],
     });
   }
 
-  if (plan.stakes.length)
+  const stakes = [...plan.stakes, ...(claim.isHeld ? [] : [claim.id])];
+  if (stakes.length) {
+    const dates = plan.stakes.length
+      ? `${plan.stakes.length} schedule triple${plan.stakes.length === 1 ? "" : "s"}`
+      : "";
+    const backed = claim.isHeld
+      ? dates
+      : `${dates ? `${dates} and ` : ""}the claim (quest, is subdomain of, Intuition.box Quest)`;
     calls.push({
-      what: `deposit the vault's minimum FOR on ${plan.stakes.length} schedule triple${plan.stakes.length === 1 ? "" : "s"}, for the Safe`,
+      what: `deposit the vault's minimum FOR on ${backed}, for the Safe`,
       to,
-      value: plan.stake * BigInt(plan.stakes.length),
+      value: plan.stake * BigInt(stakes.length),
       data: encodeFunctionData({
         abi: multivaultV2Abi,
         functionName: "depositBatch",
         args: [
           safe,
-          plan.stakes,
-          plan.stakes.map(() => curveId),
-          plan.stakes.map(() => plan.stake),
-          plan.stakes.map(() => 0n),
+          stakes,
+          stakes.map(() => curveId),
+          stakes.map(() => plan.stake),
+          stakes.map(() => 0n),
         ],
       }),
       creates: [],
     });
+  }
 
   if (plan.redeem.length) {
     const shares = plan.redeem.map((termId) => {

@@ -20,6 +20,14 @@ const CLAIM: Hex = `0x${"cc".repeat(32)}`;
 const OLD_START: Hex = `0x${"2a".repeat(32)}`;
 const OLD_END: Hex = `0x${"2b".repeat(32)}`;
 const STAKE = 10n ** 16n;
+/** The quest's claim `(quest, is subdomain of, Intuition.box Quest)`, created and held by the Safe unless a test says otherwise. */
+const HELD_CLAIM: SafeScheduleInput["claim"] = {
+  id: CLAIM,
+  subdomainOfId: SUBDOMAIN_OF,
+  collectionId: COLLECTION,
+  isCreated: true,
+  isHeld: true,
+};
 
 /** A quest nobody scheduled at these dates: both atoms, both triples, both stakes. */
 const fresh: DateSchedulePlan = {
@@ -47,7 +55,7 @@ const input = (change: Partial<SafeScheduleInput> = {}): SafeScheduleInput => ({
   atomCost: 3n,
   tripleCost: 5n,
   redeemShares: [],
-  claim: null,
+  claim: HELD_CLAIM,
   ...change,
 });
 
@@ -114,13 +122,7 @@ describe("safeScheduleCalls", () => {
 
   it("files the quest with its claim in the same creation, when the claim is missing (ADR 0134)", () => {
     const calls = safeScheduleCalls(
-      input({
-        claim: {
-          id: CLAIM,
-          subdomainOfId: SUBDOMAIN_OF,
-          collectionId: COLLECTION,
-        },
-      }),
+      input({ claim: { ...HELD_CLAIM, isCreated: false, isHeld: false } }),
     );
     expect(calls[1].what).toBe(
       "create the schedule triples (quest, starts_on, 1766448000), (quest, ends_on, 1767052799) and the claim (quest, is subdomain of, Intuition.box Quest)",
@@ -133,6 +135,57 @@ describe("safeScheduleCalls", () => {
       [START_ATOM, END_ATOM, COLLECTION],
       [5n, 5n, 5n],
     ]);
+  });
+
+  it("backs the claim with the vault's minimum FOR, for the Safe, with the dates: the enforcer on the domain tree refuses a link no listed admin holds (ADR 0154)", () => {
+    const calls = safeScheduleCalls(
+      input({ claim: { ...HELD_CLAIM, isCreated: false, isHeld: false } }),
+    );
+    const deposit = calls[2];
+    expect(deposit.what).toBe(
+      "deposit the vault's minimum FOR on 2 schedule triples and the claim (quest, is subdomain of, Intuition.box Quest), for the Safe",
+    );
+    expect(deposit.value).toBe(3n * STAKE);
+    expect(decoded(deposit.data)).toEqual({
+      functionName: "depositBatch",
+      args: [
+        SAFE,
+        [START_TRIPLE, END_TRIPLE, CLAIM],
+        [1n, 1n, 1n],
+        [STAKE, STAKE, STAKE],
+        [0n, 0n, 0n],
+      ],
+    });
+  });
+
+  it("backs a claim someone else created, when the Safe holds no shares on it, even with its dates held", () => {
+    const calls = safeScheduleCalls(
+      input({
+        plan: { ...fresh, atoms: [], create: [], stakes: [] },
+        atomIds: {},
+        curveId: 4n,
+        claim: { ...HELD_CLAIM, isHeld: false },
+      }),
+    );
+    expect(
+      calls.map(({ what, to, value, creates }) => ({
+        what,
+        to,
+        value,
+        creates,
+      })),
+    ).toEqual([
+      {
+        what: "deposit the vault's minimum FOR on the claim (quest, is subdomain of, Intuition.box Quest), for the Safe",
+        to: MULTIVAULT,
+        value: STAKE,
+        creates: [],
+      },
+    ]);
+    expect(decoded(calls[0].data)).toEqual({
+      functionName: "depositBatch",
+      args: [SAFE, [CLAIM], [4n], [STAKE], [0n]],
+    });
   });
 
   it("only stakes when another admin already created the dates, on the vault's default curve", () => {
@@ -177,7 +230,7 @@ describe("safeScheduleCalls", () => {
     });
   });
 
-  it("sends nothing when the Safe already holds both dates and the quest is filed", () => {
+  it("sends nothing when the Safe already holds both dates and the quest’s claim", () => {
     expect(
       safeScheduleCalls(
         input({
