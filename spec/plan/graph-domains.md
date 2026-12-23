@@ -1,0 +1,166 @@
+# Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
+
+**Status:** plan, decided, not built (user, 2026-12-23; ADRs 0150, 0151). It lands as the first
+upgrade of the enforcer's proxy on 1155, after a deployment and an upgrade on 13579.
+
+## Goal
+
+A member delegates their vote on any domain of the DAO, and the enforcer reads the domain from the
+graph, as Mission 10's `GraphDomainScope` does. Every domain votes by the quests' rules, and a
+domain the Safe adds after the deployment works at once, with no upgrade and no new signature.
+
+```
+(DAO, of, intuition.box)                     the root, DAO_ID
+├── Intuition.box Quest   is domain of root  a domain
+│   ├── Quest #1          is subdomain of    a scheduled domain: starts_on, ends_on held by an admin
+│   │   └── (entry, best of, Quest #1)       the votes
+│   └── Quest #2          is subdomain of
+├── Budget                is domain of root  a domain added later (to confirm with Jérémy)
+│   └── Budget 2027-01    is subdomain of    a scheduled domain
+│       └── (line, best of, Budget 2027-01)  the votes
+└── ...
+```
+
+## Decisions taken
+
+| Decision | Choice |
+| --- | --- |
+| Rules | the quests' rules in every domain: a session from an admin's dates, the window, once per delegation and scheduled domain, the cap (ADR 0150) |
+| What a vote is | a deposit on `(entry, best of, scheduled domain)` or its counter-triple (ADR 0134) |
+| How a domain is resolved | a path from the scheduled domain up to the link's domain, given by the redeemer and checked hop by hop (ADR 0150) |
+| Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
+| Depth | `maxDepth` signed in each new link, 5 in the app, at most `MAX_PATH_HOPS`; a v2 link reads as 2 |
+| Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed (ADR 0151) |
+| The manager link | names the DAO, so own votes reach every domain |
+| How it lands | an upgrade of the proxy through the Timelock, at the same address (ADRs 0110, 0120) |
+
+## Contract change (`QuestVoteEnforcer`)
+
+### Terms
+
+- A new link is `abi.encode(wallet, domainId, capPerSession, manager, delegateLink, maxDepth,
+  snapshotRoot)`, 224 bytes, for a delegation, a relay or a manager link alike (`manager` and
+  `delegateLink` zero where they do not apply, as today).
+- The three v2 lengths (96, 128 and 160 bytes) still decode, with `maxDepth` 2 and `snapshotRoot`
+  zero.
+- `maxDepth` above `MAX_PATH_HOPS` (8) reverts.
+
+### Args (from the redeemer, untrusted)
+
+```solidity
+struct Args {
+    bytes32 sessionId;          // the scheduled domain voted in; v2's questId
+    bytes32[] entryIds;
+    ScheduleWitness startsOn;
+    ScheduleWitness endsOn;
+    bytes32[] path;             // path[0] = sessionId, path[last] = this link's domainId
+    address[] hopAdmins;        // one listed admin per hop, holding shares on it
+    bytes32[][] proofs;         // one Merkle proof per hop under a snapshot root, else empty
+}
+```
+
+Each link of the chain gets its own args, so each one checks its own path to its own domain.
+
+### `beforeHook`, in order
+
+1. The pause, the caller, the mode, the terms, the delegate's manager link (as v2).
+2. The vote: the MultiVault, `deposit` or `depositBatch`, the receiver is the wallet, 1 to 32
+   term ids, as many entries as term ids (as v2).
+3. A manager link comes from the wallet's voting account; every vote deposits; a delegated vote
+   stays within the cap; every deposit uses the default curve, read live (as v2).
+4. **The entries:** each term id is `(entry, best of, sessionId)` or its counter-triple (v2,
+   with `sessionId` for `questId`).
+5. **The path:** `path[0]` is `sessionId`, the last is the terms' `domainId`, the hops are at most
+   `maxDepth` and `MAX_PATH_HOPS`, and there is one admin per hop. For each hop:
+   - the predicate is `is domain of` when the parent is `DAO_ID`, `is subdomain of` otherwise;
+   - `getVaultType` of `(child, predicate, parent)` is 1, a positive triple, a revert of the vault
+     read as missing (`GraphDomainScope`, its ADR 0005);
+   - the hop's admin is listed and holds shares on it, on the default curve;
+   - under a snapshot root, the hop's triple id, hashed twice, verifies under the root with its
+     proof.
+6. An own vote (a manager link its delegation account redeems) stops here.
+7. **The window:** both schedule witnesses name one listed admin holding `sessionId`'s
+   `starts_on` and `ends_on` (as v2).
+8. A manager link redeemed by anyone else stops here; a delegation or a relay is used once per
+   `sessionId` (`used`, as v2) and emits `DelegationUsed`.
+
+`QuestNotInCollection` and `QuestNotInDomain` go. New errors name the hop: `InvalidMaxDepth`,
+`PathTooLong`, `PathStartMismatch`, `PathEndMismatch`, `HopAdminsMismatch`, `LinkNotATriple`,
+`LinkAdminNotListed`, `LinkNotHeld`, `ProofsMismatch`, `LinkNotInSnapshot`.
+
+### Storage and settings
+
+- One member appended to the namespace: `isDomainOfId` (slot 13). Nothing moves (ADR 0114); the
+  layout file and its test pin it.
+- A reinitializer, `initializeDomainTree(isDomainOfId)`, version 2, runs in the upgrade's own
+  call (`upgradeToAndCall` from the Timelock), refuses a zero or uncreated id, and emits
+  `DomainTreeInitialized`.
+- `COLLECTION_ID()` stays readable; the rules no longer read it.
+
+### Limits
+
+- A path has at most 8 hops; each hop costs four view calls on the MultiVault.
+- A cycle in the graph cannot loop: the path is given, bounded and checked end to end.
+
+## App and scripts
+
+- **`packages/core`**
+  - `domain-tree.ts` (new): reads the links and the admins' positions from the indexer, finds the
+    path from a scheduled domain to a link's domain, builds a snapshot's leaves, root and proofs.
+  - `quest-vote-enforcer.ts`: the new terms and args; the v2 terms still decode.
+  - `manager-link.ts` and `chain-verification.ts`: the manager link names the DAO, depth 5.
+  - `delegation-domain.ts`: what a link covers comes from the tree, not from three levels.
+  - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: any scheduled domain; the batch backs
+    the domain's link when the Safe holds no shares on it.
+  - The resolution script reads any scheduled domain.
+- **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms.
+  The domain picker, the tree explorer and "why this vote passes or fails" are the Mission 11
+  screens, issues for the contributors.
+
+## Tests (first, `tdd`)
+
+- **Unit:** every new revert path; fuzz on the path's length, its content, `maxDepth` and the
+  hop admins; invariants: every vote deposits for the owner, on the default curve, a use flag is
+  never cleared, no path passes beyond `MAX_PATH_HOPS`.
+- **Upgrade:** a v2 proxy holding admins and use flags is upgraded with the reinitializer; the
+  layout is unchanged; a link signed for v2 still votes, with depth 2.
+- **Snapshot:** a link added after the signature is refused under a root and accepted on the live
+  tree.
+- **Fork:** on 1155 after the deployment, the Safe upgrades the real proxy through the Timelock,
+  then a quest vote and a vote in a domain added on the fork pass end to end; the same on 13579.
+- **`packages/core`:** the path search, the terms, the proofs.
+
+## Testnet and mainnet
+
+1. **13579:** deploy v2 with its script, then upgrade it to step 2 through its Timelock, as on
+   1155; the end-to-end flows with the OWS test wallets.
+2. **1155, Safe batch 1:** the vault's minimum on the three links the graph batch created, which
+   the Safe does not hold:
+   - `(Intuition.box Quest, is domain of, DAO)` `0x5cb0b983121d9e5cdbbfd29f3007dd1e28458c18073c9a3f6a10b4fec4e4b5b0`
+   - `(Quest #1, is subdomain of, Intuition.box Quest)` `0xbf29f4545475a9a987eab526bb685e120a2afbd677aa80a7a66cc930259fdfb5`
+   - `(Quest #2, is subdomain of, Intuition.box Quest)` `0xded194a10c93d1966a680744bb11bdd455b0fc05c66a524b014862f09c7aa263`
+3. **1155, Safe batch 2:** `schedule` then `execute` on the Timelock, in one batch while its
+   delay is 0, of `upgradeToAndCall(new implementation, initializeDomainTree(is domain of))`.
+   `is domain of` is `0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83`. The
+   upgrade comes before the Safe raises the delay (ADR 0132), or 7 days after the schedule.
+4. The manifest gains `isDomainOfId` and the new implementation; small votes on 1155.
+
+## Steps
+
+1. This plan, ADRs 0150 and 0151, the glossary.
+2. The contract, tests first; `contract-reviewer` and the three Trail of Bits passes.
+3. `packages/core`, then the app's flows.
+4. The fork suites on 1155 and 13579.
+5. 13579, then 1155, by the runbook above.
+6. The issues for the contributors: the Mission 11 screens, the factory's design, the
+   architecture doc and the user guide.
+
+## Open
+
+- **Values and budget lines as scheduled domains** (Jérémy): each round a node with dates, its
+  items `(item, best of, round)`, in place of `(value, is value of, intuition.box)` and
+  `(line, is budget line of, intuition.box)` (`spec/plan/dao-app.md`, D6, D10, "to confirm").
+- **The contract's name:** the user renames it later.
+- **The delegation factory** of the Mission 11 brief: its design comes after the enforcer.
+- **The quest publisher on 1155:** the manifest has none, so the wallet shares each delegation
+  itself (ADR 0027).
