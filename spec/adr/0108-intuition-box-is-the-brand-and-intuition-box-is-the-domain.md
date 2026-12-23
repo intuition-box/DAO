@@ -40,4 +40,6 @@ is not meant, such as a message, a filter or a legal name. The organization is I
   `Intuition Box missions`, wherever they fall in a sentence.
 - `intuition.box` remains in URLs, in code identifiers and in the on-chain `intuition.box` atom
   and `Intuition.box Quest` collection; `Intuition.box` otherwise no longer appears in copy.
+- The "Members decide" value seeded into `dao-values.ts` keeps its on-chain description with
+  `intuition.box`, since changing it would pin a second atom and claim.
 - A search for `Intuition.box` finds only the on-chain `Intuition.box Quest`.
