@@ -1,6 +1,6 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0165 to 0167). It
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0165 to 0168). It
 lands on a new proxy on 1155, before the quests open (ADRs 0158, proposed, and 0163), with no
 deployment on 13579 (ADR 0161).
 
@@ -132,16 +132,13 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
 - **`packages/core`**
   - `domain-tree.ts` (new): reads, from the enforcer and the MultiVault on chain, the path of a
     vote on a quest, the quests then the DAO (ADR 0134), and for each hop the first listed admin
-    who holds its link on the default curve. On the enforcer on the quests, which reads past the
-    path, the path stops at the deployment's top and its hops go unread (ADR 0157). Reading a
-    deeper tree from the indexer, and a snapshot's leaves, root and proofs, are not built yet.
-  - `quest-vote-enforcer.ts`: the new terms and args, the only args the app sends (ADR 0157).
-    The app signs the new terms where the enforcer answers `IS_DOMAIN_OF_ID()`, and the v2 terms
-    elsewhere (ADR 0159); the v2 terms still decode.
+    who holds its link on the default curve. Reading a deeper tree from the indexer, and a
+    snapshot's leaves, root and proofs, are not built yet.
+  - `quest-vote-enforcer.ts`: the new terms and args, the only ones the app signs and sends: the
+    app speaks to one enforcer, v3 (ADR 0168).
   - `manager-link.ts` and `chain-verification.ts`: the manager link names the DAO, at the most
-    depth, `MAX_PATH_HOPS` (ADR 0153); the chain checks read the 224-byte terms, in a chain that
-    may mix them with the shorter ones, on the live tree only (ADR 0162). The follow keeps a
-    link's layout (ADR 0162).
+    depth, `MAX_PATH_HOPS` (ADR 0153); the chain checks read the 224-byte terms, on the live tree
+    only (ADRs 0162, 0168). The follow signs the 224-byte terms.
   - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: the batch backs a quest's link when the
     Safe holds no shares on it; any scheduled domain after the opening.
   - After the opening: `delegation-domain.ts`, what a link covers, from the tree rather than three
@@ -149,9 +146,9 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
 - **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms, at
   depth 8 on every quest and 0 on one quest (ADR 0159). The depth control, as Mission 10's panel
   has it, comes after the opening in a draft pull request; each link then shows its reach (ADR
-  0153), "5 levels below" for a link signed for v2 (ADR 0156). The app sends the new
-  args, with the path, to both versions: the enforcer on the quests reads their first fields as its
-  own and ignores the path, so the upgrade and the app's release need no common moment (ADR 0157).
+  0153). The app sends the new args, with the path, to v3 only (ADR 0168): on 13579, whose
+  enforcer predates the tree (ADR 0161), the delegation flows wait for a decision (ADR 0168,
+  "Open").
   The domain picker, the tree explorer and "why this vote passes or fails" are the Mission 11
   screens, issues for the contributors. The picker lists the domains hanging from the DAO and their
   subdomains, never the DAO (ADR 0155).
