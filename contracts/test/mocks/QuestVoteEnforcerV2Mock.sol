@@ -11,8 +11,8 @@ contract QuestVoteEnforcerV2Mock is QuestVoteEnforcer {
     /// @notice The setup a version runs once, inside the scheduled `upgradeToAndCall`, where a real
     ///         version sets its new state. `reinitializer` alone would let anyone run it once an
     ///         upgrade lands without it, so it also refuses any caller but the Timelock (spec ADR
-    ///         0110).
-    function initializeV2() external reinitializer(2) {
+    ///         0110). Version 3: the domain tree's `initializeDomainTree` is version 2 (spec ADR 0150).
+    function initializeV2() external reinitializer(3) {
         // The Timelock is the caller of `upgradeToAndCall`, which delegatecalls this setup.
         if (msg.sender != this.timelock()) revert NotTheTimelock(msg.sender);
     }

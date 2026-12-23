@@ -29,11 +29,10 @@ contract DelegationManagerForkTest is DelegationFork {
     bytes32 internal constant TESTNET_COLLECTION = 0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659;
     uint256 internal constant OWNERS = 8;
 
-    // Testnet has no DAO triple, so the fork creates one (fork state only).
-    bytes32 internal dao;
-    // Nor an `is subdomain of` atom until the graph script creates it (spec ADR 0134): a fixture
-    // atom stands in.
+    // Testnet has no `is subdomain of` nor `is domain of` atom until the graph script creates them
+    // (spec ADRs 0134, 0154): fixture atoms stand in.
     bytes32 internal subdomainOf;
+    bytes32 internal isDomainOf;
     bytes32 internal quest;
     bytes32 internal quest2;
     bytes32 internal triple1;
@@ -59,6 +58,7 @@ contract DelegationManagerForkTest is DelegationFork {
 
         address fixtures = makeAddr("fixtureCreator");
         vm.deal(fixtures, 100 ether);
+        // Testnet has no DAO triple, so the fork creates one (fork state only).
         dao = _triple(
             fixtures,
             _atom(fixtures, "delegation-manager-fork-fixture: DAO"),
@@ -66,6 +66,7 @@ contract DelegationManagerForkTest is DelegationFork {
             _atom(fixtures, "delegation-manager-fork-fixture: intuition.box")
         );
         subdomainOf = _atom(fixtures, "delegation-manager-fork-fixture: is subdomain of");
+        isDomainOf = _atom(fixtures, "delegation-manager-fork-fixture: is domain of");
 
         admin = makeAddr("questAdmin1");
         address[] memory admins = new address[](1);
@@ -90,17 +91,21 @@ contract DelegationManagerForkTest is DelegationFork {
             admins
         );
         vm.label(address(enforcer), "QuestVoteEnforcerProxy");
+        // The Timelock sets the tree's top predicate once the proxy is deployed (spec ADR 0154).
+        vm.prank(makeAddr("timelock"));
+        enforcer.initializeDomainTree(isDomainOf);
         vm.deal(admin, 10 ether);
 
         quest = _atom(fixtures, "delegation-manager-fork-fixture: quest");
         quest2 = _atom(fixtures, "delegation-manager-fork-fixture: quest 2");
         entry1 = _atom(fixtures, "delegation-manager-fork-fixture: entry 1");
-        // Each quest was a proposal, then an admin scheduled it and it became one of the quests
-        // (spec ADR 0134).
+        // Each quest was a proposal, then an admin scheduled it and it became one of the quests,
+        // which hang from the DAO, by links the admin holds (spec ADRs 0134, 0150, 0154).
         _triple(fixtures, quest, BEST_OF, collection);
         _triple(fixtures, quest2, BEST_OF, collection);
-        _triple(fixtures, quest, subdomainOf, collection);
-        _triple(fixtures, quest2, subdomainOf, collection);
+        _linkBy(admin, collection, isDomainOf, dao);
+        _linkBy(admin, quest, subdomainOf, collection);
+        _linkBy(admin, quest2, subdomainOf, collection);
         triple1 = _triple(fixtures, entry1, BEST_OF, quest);
         quest2Triple = _triple(fixtures, entry1, BEST_OF, quest2);
 
@@ -370,7 +375,7 @@ contract DelegationManagerForkTest is DelegationFork {
     function test_Fork_RevertWhen_QuestScopedDelegationVotesElsewhere() public {
         Delegation memory d = _delegate(max, saulo.dm, quest, CAP, 1);
         bytes[] memory ctx = _asList(_context(_chain2(d, _link(max)), _args(quest2)));
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _redeemAs(saulo.dm, ctx, _asList(_depositExec(max.wallet, quest2Triple, VOTE)));
     }
 

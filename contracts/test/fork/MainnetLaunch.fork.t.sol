@@ -123,14 +123,23 @@ contract MainnetLaunchForkTest is DelegationFork {
         return script.deploy(deployer, 1155, script.mainnetConfig(), SAFE, _safeAlone());
     }
 
-    /// The deployment, then what the launch's votes need: an entry on each quest, a session open
-    /// for delegates now (started 3 days ago, ends in 2), and an owner and a delegate onboarded as
-    /// the app onboards them.
+    /// The deployment, then what the launch's votes need: the tree's top predicate, the quests'
+    /// links held by the Safe (spec ADR 0154), an entry on each quest, a session open for delegates
+    /// now (started 3 days ago, ends in 2), and an owner and a delegate onboarded as the app
+    /// onboards them.
     function _launch() internal {
+        _launchWithoutTheLinks();
+        _holdTheQuestsLinks();
+    }
+
+    /// `_launch` up to the links, which nobody holds yet.
+    function _launchWithoutTheLinks() internal {
         DeployQuestVoteEnforcer.Deployment memory d = _deploy();
         enforcer = d.enforcer;
         timelock = d.timelock;
         admin = SAFE;
+        dao = script.MAINNET_DAO_ID();
+        _setTheTreeThroughTheTimelock();
         vm.deal(fixtures, 1 ether);
         entry1 = _atom(fixtures, "mainnet-launch-fork-fixture: entry");
         entryOnQuest1 = _triple(fixtures, entry1, BEST_OF, QUEST_1);
@@ -139,6 +148,25 @@ contract MainnetLaunchForkTest is DelegationFork {
         end = block.timestamp + 2 days;
         _onboard(owner, "mainnetOwner");
         _onboard(delegate, "mainnetDelegate");
+    }
+
+    /// A fresh proxy takes the tree's top predicate from the Timelock, which the Safe drives in one
+    /// batch of two calls at delay 0, the schedule then the execution (spec ADRs 0132, 0154).
+    function _setTheTreeThroughTheTimelock() internal {
+        bytes memory setTree =
+            abi.encodeCall(QuestVoteEnforcer.initializeDomainTree, (vault.calculateAtomId(bytes(IS_DOMAIN_OF))));
+        vm.startPrank(SAFE);
+        timelock.schedule(address(enforcer), 0, setTree, bytes32(0), bytes32(0), 0);
+        timelock.execute(address(enforcer), 0, setTree, bytes32(0), bytes32(0));
+        vm.stopPrank();
+    }
+
+    /// The Safe, the only admin, holds the links from both quests up to the DAO (spec ADR 0150).
+    function _holdTheQuestsLinks() internal {
+        bytes32 subdomainOf = script.MAINNET_SUBDOMAIN_OF_ID();
+        _linkBy(SAFE, collection, vault.calculateAtomId(bytes(IS_DOMAIN_OF)), dao);
+        _linkBy(SAFE, QUEST_1, subdomainOf, collection);
+        _linkBy(SAFE, QUEST_2, subdomainOf, collection);
     }
 
     /// The ids the deploy script pins are those the Safe's batch creates.
@@ -373,8 +401,9 @@ contract MainnetLaunchForkTest is DelegationFork {
         _redeemAs(delegate.dm, ctx, exec);
     }
 
-    /// An own vote needs no schedule, only the quest's claim, which the graph batch filed for both
-    /// quests (spec ADRs 0134, 0139): the owner's browser key submits it.
+    /// An own vote needs no schedule, only the quest's links up to the DAO, which the graph batch
+    /// filed for both quests and the Safe holds (spec ADRs 0134, 0139, 0154): the owner's browser
+    /// key submits it.
     function test_Launch_AnOwnVoteOnAQuestTheGraphFiled() public {
         _launch();
         uint256 budget = owner.va.balance;
@@ -398,7 +427,23 @@ contract MainnetLaunchForkTest is DelegationFork {
         bytes32 entryOnUnfiled = _triple(fixtures, entry1, BEST_OF, unfiled);
         bytes[] memory ctx = _asList(_context(_chain1(_link(owner)), _args(unfiled)));
         bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnUnfiled, VOTE));
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, unfiled));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                QuestVoteEnforcer.LinkMissing.selector, unfiled, script.MAINNET_SUBDOMAIN_OF_ID(), collection
+            )
+        );
+        _redeemAs(owner.dm, ctx, exec);
+    }
+
+    /// Until the Safe holds the quests' links, no vote passes, the owner's own included: a link
+    /// counts only while a listed admin holds it (spec ADRs 0150, 0154).
+    function test_Launch_RevertWhen_TheSafeHoldsNoLinkYet() public {
+        _launchWithoutTheLinks();
+        bytes32 questLink = vault.calculateTripleId(QUEST_2, script.MAINNET_SUBDOMAIN_OF_ID(), collection);
+        if (vault.getShares(SAFE, questLink, curveId) > 0) vm.skip(true, "the Safe holds the link at the fork's block");
+        bytes[] memory ctx = _asList(_context(_chain1(_link(owner)), _args(QUEST_2)));
+        bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, questLink, SAFE));
         _redeemAs(owner.dm, ctx, exec);
     }
 
@@ -451,6 +496,7 @@ contract MainnetLaunchForkTest is DelegationFork {
         assertTrue(enforcer.isAdmin(SAFE), "the Safe is no longer an admin");
         assertEq(enforcer.COLLECTION_ID(), MAINNET_COLLECTION);
         assertEq(enforcer.SUBDOMAIN_OF_ID(), script.MAINNET_SUBDOMAIN_OF_ID());
+        assertEq(enforcer.IS_DOMAIN_OF_ID(), vault.calculateAtomId(bytes(IS_DOMAIN_OF)));
         bool ok = _redeemOp(
             delegate,
             _asList(_context(_chain2(voice, _link(owner)), _args(QUEST_1))),

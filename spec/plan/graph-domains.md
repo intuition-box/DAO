@@ -1,6 +1,6 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0153). It lands as the first
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0154). It lands as the first
 upgrade of the enforcer's proxy on 1155, after a deployment and an upgrade on 13579.
 
 ## Goal
@@ -27,10 +27,10 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | --- | --- |
 | Rules | the quests' rules in every domain: a session from an admin's dates, the window, once per delegation and scheduled domain, the cap (ADR 0150) |
 | What a vote is | a deposit on `(entry, best of, scheduled domain)` or its counter-triple (ADR 0134) |
-| How a domain is resolved | a path from the scheduled domain up to the link's domain, given by the redeemer and checked hop by hop (ADR 0150) |
+| How a domain is resolved | a path from the scheduled domain up to the DAO, given by the redeemer and checked hop by hop by every link; the link's domain is on it, at most its depth above the scheduled domain (ADRs 0150, 0154) |
 | Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
 | Depth | `maxDepth` signed in each new link: the member's choice for a delegation or a relay, 0 (the domain only) to 5, 5 by default; the most, `MAX_PATH_HOPS` (8), for a manager link; a link signed before the upgrade reads as 5 (ADR 0153) |
-| Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed (ADR 0151) |
+| Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed: the hops below its domain must be leaves of it (ADRs 0151, 0154) |
 | The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152) |
 | How it lands | an upgrade of the proxy through the Timelock, at the same address (ADRs 0110, 0120) |
 
@@ -53,15 +53,17 @@ struct Args {
     bytes32[] entryIds;
     ScheduleWitness startsOn;
     ScheduleWitness endsOn;
-    bytes32[] path;             // the domains above sessionId, nearest first, up to this link's domainId
+    bytes32[] path;             // the domains above sessionId, nearest first, ending with the DAO
     address[] hopAdmins;        // one listed admin per hop, holding shares on its link
-    bytes32[][] proofs;         // one Merkle proof per hop under a snapshot root; read only then
+    bytes32[][] proofs;         // under a snapshot root, one Merkle proof per hop below domainId
 }
 ```
 
-The path is empty when the link's domain is the scheduled domain itself.
+The path is empty only when the scheduled domain is the DAO itself.
 
-Each link of the chain gets its own args, so each one checks its own path to its own domain.
+Each link of the chain reads its own args and checks the whole path, so each link shows on its own
+that the vote is on a session hanging from the DAO. The app gives every link the same path, and
+each link finds its own domain on it (ADR 0154).
 
 ### `beforeHook`, in order
 
@@ -72,16 +74,18 @@ Each link of the chain gets its own args, so each one checks its own path to its
    stays within the cap; every deposit uses the default curve, read live (as v2).
 4. **The entries:** each term id is `(entry, best of, sessionId)` or its counter-triple (v2,
    with `sessionId` for `questId`).
-5. **The path:** at most `maxDepth` hops, which is at most `MAX_PATH_HOPS`; its last domain, or
-   `sessionId` when it is empty, is the terms' `domainId`; one admin per hop, and one proof per hop
-   under a snapshot root. Each hop goes from the domain below (first `sessionId`) to the next
-   domain of the path:
+5. **The path:** at most `MAX_PATH_HOPS` hops; its last domain, or `sessionId` when it is empty,
+   is `DAO_ID`; one admin per hop. The terms' `domainId` is `sessionId` (depth 0) or a domain of
+   the path (its place on the path, from 1, is its depth), and its depth is at most `maxDepth`.
+   Under a snapshot root, one proof per hop below `domainId`. Each hop goes from the domain below
+   (first `sessionId`) to the next domain of the path:
    - the predicate is `is domain of` when the parent is `DAO_ID`, `is subdomain of` otherwise;
    - `(child, predicate, parent)` is created, then is a positive triple (`getVaultType` 1, read
      after `isTermCreated` since it reverts on an unknown id), as for a schedule triple;
    - the hop's admin is listed and holds shares on it, on the default curve;
-   - under a snapshot root, the hop's triple id, hashed twice, verifies under the root with its
-     proof.
+   - under a snapshot root, a hop below `domainId`: its triple id, hashed twice, verifies under the
+     root with its proof. The hops above count on the live tree: they place the domain in the
+     tree and do not widen what the delegation covers.
 6. An own vote (a manager link its delegation account redeems) stops here.
 7. **The window:** both schedule witnesses name one listed admin holding `sessionId`'s
    `starts_on` and `ends_on` (as v2).
@@ -89,9 +93,10 @@ Each link of the chain gets its own args, so each one checks its own path to its
    `sessionId` (`used`, as v2) and emits `DelegationUsed`.
 
 `QuestNotInCollection` and `QuestNotInDomain` go, and `NotAQuestEntry` becomes `NotAnEntry`. New
-errors: `InvalidMaxDepth`, `PathTooLong`, `PathEndMismatch`, `HopAdminsMismatch`, `ProofsMismatch`,
-`LinkMissing`, `LinkNotATriple`, `LinkNotHeld`, `LinkNotInSnapshot`; a hop's admin who is not
-listed reverts `NotAnAdmin`, as a schedule's does.
+errors: `InvalidMaxDepth`, `PathTooLong`, `PathEndMismatch`, `HopAdminsMismatch`,
+`DomainNotOnPath`, `SessionTooDeep`, `ProofsMismatch`, `LinkMissing`, `LinkNotATriple`,
+`LinkNotHeld`, `LinkNotInSnapshot`; a hop's admin who is not listed reverts `NotAnAdmin`, as a
+schedule's does.
 
 ### Storage and settings
 
@@ -100,21 +105,27 @@ listed reverts `NotAnAdmin`, as a schedule's does.
 - A reinitializer, `initializeDomainTree(isDomainOfId)`, version 2, runs in the upgrade's own
   call (`upgradeToAndCall` from the Timelock). Only the Timelock calls it; it refuses a zero or
   uncreated id and emits `DomainTreeInitialized`. A proxy deployed after this version gets it by
-  a Timelock call after `initialize`; until then no hop reaches the DAO.
+  a Timelock call after `initialize`; until then no path reaches the DAO, so no vote on a session
+  under the DAO passes, own votes included (ADR 0154).
 - `COLLECTION_ID()` stays readable; the rules no longer read it.
 
 ### Limits
 
-- A path has at most 8 hops; each hop costs four view calls on the MultiVault.
+- A path has at most 8 hops; each hop costs four view calls on the MultiVault, and every link of
+  a chain checks the whole path.
 - A cycle in the graph cannot loop: the path is given, bounded and checked end to end.
+- The admins hold every link on the vault's default curve: if the default curve changes, no vote
+  on a session under the DAO passes, own votes included, until they hold the links on the new one
+  (ADR 0154).
 
 ## App and scripts
 
 - **`packages/core`**
   - `domain-tree.ts` (new): reads the links and the admins' positions from the indexer, finds the
-    path from a scheduled domain to a link's domain, builds a snapshot's leaves, root and proofs.
+    path from a scheduled domain up to the DAO, builds a snapshot's leaves, root and proofs.
   - `quest-vote-enforcer.ts`: the new terms and args; the v2 terms still decode.
-  - `manager-link.ts` and `chain-verification.ts`: the manager link names the DAO, depth 5.
+  - `manager-link.ts` and `chain-verification.ts`: the manager link names the DAO, at the most
+    depth, `MAX_PATH_HOPS` (ADR 0153).
   - `delegation-domain.ts`: what a link covers comes from the tree, not from three levels.
   - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: any scheduled domain; the batch backs
     the domain's link when the Safe holds no shares on it.
@@ -157,7 +168,7 @@ listed reverts `NotAnAdmin`, as a schedule's does.
 
 ## Steps
 
-1. This plan, ADRs 0150 to 0153, the glossary.
+1. This plan, ADRs 0150 to 0154, the glossary.
 2. The contract, tests first; `contract-reviewer` and the three Trail of Bits passes.
 3. `packages/core`, then the app's flows.
 4. The fork suites on 1155 and 13579.

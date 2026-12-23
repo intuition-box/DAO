@@ -25,7 +25,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
     bytes32 internal constant PAUSABLE = 0xcd5ed15c6e187e77e9aee88184c21f4f2182ab5827cb3b7e07fbedcd63f03300;
     bytes32 internal constant INITIALIZABLE = 0xf0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a00;
     /// The number of slots `QuestVoteEnforcerStorage` takes from `NAMESPACE`.
-    uint256 internal constant MEMBER_SLOTS = 13;
+    uint256 internal constant MEMBER_SLOTS = 14;
 
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -127,6 +127,18 @@ contract QuestVoteEnforcerLayoutTest is Test {
     /// The `is subdomain of` setting (spec ADR 0134) is appended after `delegationManager`, at offset 12.
     function test_Layout_SubdomainOfIsAppendedAtOffset12() public view {
         assertEq(_at(12), keccak256("is subdomain of"), "subdomainOfId");
+    }
+
+    /// The `is domain of` setting (spec ADR 0150) is appended after `subdomainOfId`, at offset 13, by
+    /// the domain tree's reinitializer, which takes the proxy to version 2.
+    function test_Layout_IsDomainOfIsAppendedAtOffset13() public {
+        bytes32 isDomainOf = keccak256("is domain of");
+        vault.setTermCreated(isDomainOf, true);
+        assertEq(_at(13), bytes32(0), "unset before the reinitializer");
+        vm.prank(timelock);
+        enforcer.initializeDomainTree(isDomainOf);
+        assertEq(_at(13), isDomainOf, "isDomainOfId");
+        assertEq(vm.load(address(enforcer), INITIALIZABLE), bytes32(uint256(2)), "initialized");
     }
 
     /// The OpenZeppelin parents keep their state in their own namespaces.

@@ -11,22 +11,27 @@ import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Ini
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
+import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
 
 import {IMultiVault} from "./interfaces/IMultiVault.sol";
 
 /// @title QuestVoteEnforcer
-/// @notice ERC-7710 caveat enforcer for Intuition.box Quest votes (`spec/plan/quest-delegation.md`,
-///         spec ADRs 0005, 0033). Every Quest link carries it: the manager link (voting account to
-///         the owner's delegation manager) and every delegation and relay. It lets a chain move TRUST
-///         only on entries of one quest, in each link's domain, only to the owner's wallet, and
-///         only as a deposit on the vault's default curve (spec ADRs 0128, 0129). The owner's
-///         delegation manager redeeming the manager link alone casts an own vote: no window, no
-///         cap, no use flag. Every other redemption is delegated, the wallet's own included (spec
-///         ADR 0129): up to each link's cap, inside the quest's delegation window read from
-///         admin-held schedule triples, once per delegation or relay and quest. It runs behind an
-///         ERC-1967 proxy, the address every delegation names: only the Timelock upgrades it, after
-///         its delay, and the pauser (the DAO's Safe) can stop every vote through it at once (spec
-///         ADR 0110). Only the DelegationManager of its settings runs its hook (spec ADR 0122).
+/// @notice ERC-7710 caveat enforcer for the intuition.box DAO's votes (`spec/plan/quest-delegation.md`,
+///         `spec/plan/graph-domains.md`, spec ADRs 0005, 0033, 0150). Every link carries it: the
+///         manager link (voting account to the owner's delegation manager) and every delegation and
+///         relay. It lets a chain move TRUST only on entries of one scheduled domain, a quest or a
+///         node of any other domain of the DAO, that hangs from the DAO by links the admins hold,
+///         along a path the redeemer gives and every link checks hop by hop on the graph; only
+///         inside each link's domain, a domain of that path; only to the owner's wallet; and only
+///         as a deposit on the vault's default curve (spec ADRs 0128, 0129, 0150, 0154). The
+///         owner's delegation manager redeeming the manager link alone casts an own vote: no window,
+///         no cap, no use flag. Every other redemption is delegated, the wallet's own included (spec
+///         ADR 0129): up to each link's cap, inside the session's delegation window read from
+///         admin-held schedule triples, once per delegation or relay and scheduled domain. It runs
+///         behind an ERC-1967 proxy, the address every delegation names: only the Timelock upgrades
+///         it, after its delay, and the pauser (the DAO's Safe) can stop every vote through it at
+///         once (spec ADR 0110). Only the DelegationManager of its settings runs its hook (spec ADR
+///         0122).
 /// @dev Terms are signed; args are redeemer witnesses, each verified against live MultiVault state
 ///      before it is trusted (spec ADR 0008). The use flag is keyed by `msg.sender`, like the
 ///      framework's stateful enforcers, then by the link's delegation hash. Since spec ADR 0122
@@ -49,29 +54,38 @@ contract QuestVoteEnforcer is
 
     ////////////////////////////// Types //////////////////////////////
 
-    /// @notice Signed caveat terms: `abi.encode(wallet, domainId, capPerQuest)` for a delegation or a
-    ///         relay, `abi.encode(wallet, domainId, capPerQuest, manager)` for a manager link (spec ADR 0033),
-    ///         `abi.encode(wallet, domainId, capPerQuest, manager, delegateLink)` for either with the
-    ///         delegate's manager link checked (spec ADR 0039).
+    /// @notice Signed caveat terms, in one of four lengths: `abi.encode(wallet, domainId,
+    ///         capPerSession)` for a delegation or a relay, `abi.encode(wallet, domainId,
+    ///         capPerSession, manager)` for a manager link (spec ADR 0033), `abi.encode(wallet,
+    ///         domainId, capPerSession, manager, delegateLink)` for either with the delegate's manager
+    ///         link checked (spec ADR 0039), each read with `DEFAULT_MAX_DEPTH` and no snapshot root
+    ///         (spec ADR 0153), and `abi.encode(Terms)` with every field (spec ADRs 0151, 0153).
     /// @param wallet The owner's wallet: the only receiver allowed. A redeemer equal to it is delegated
     ///        like any other (spec ADR 0129).
-    /// @param domainId The domain's term id: the DAO (depth 0) or the collection (depth 1), each
-    ///        covering every quest of the collection, or one quest (depth 2, that quest only) (spec
-    ///        ADRs 0004, 0031, 0112).
-    /// @param capPerQuest The most TRUST, in wei, one delegated execution may deposit on a quest.
+    /// @param domainId The domain's term id: a node of the DAO's tree, the DAO itself included. The link
+    ///        covers the scheduled domains at most `maxDepth` levels below it, itself included (spec
+    ///        ADRs 0150, 0153).
+    /// @param capPerSession The most TRUST, in wei, one delegated execution may deposit in a session.
     /// @param manager The owner's delegation manager on a manager link (the voting account to
     ///        delegation manager link); zero on a delegation or a relay.
     /// @param delegateLink The hash of the delegate's manager link: once the DelegationManager reports
     ///        it disabled, this link stops; zero checks nothing.
+    /// @param maxDepth The most levels below `domainId` the scheduled domain voted in may be, at most
+    ///        `MAX_PATH_HOPS` (spec ADR 0153).
+    /// @param snapshotRoot Zero for the live tree; otherwise the Merkle root of the links the
+    ///        delegation counts, each hop of the path below `domainId` then proven a leaf under it
+    ///        (spec ADRs 0151, 0154).
     struct Terms {
         address wallet;
         bytes32 domainId;
-        uint256 capPerQuest;
+        uint256 capPerSession;
         address manager;
         bytes32 delegateLink;
+        uint256 maxDepth;
+        bytes32 snapshotRoot;
     }
 
-    /// @notice A redeemer's witness for one schedule triple `(quest, starts_on | ends_on, atom)`.
+    /// @notice A redeemer's witness for one schedule triple `(session, starts_on | ends_on, atom)`.
     /// @param timestamp The timestamp atom's data: a unix time as decimal text (spec ADR 0002).
     /// @param admin A listed admin holding shares on the schedule triple: the same admin for both
     ///        dates of a vote (spec ADR 0121).
@@ -80,17 +94,27 @@ contract QuestVoteEnforcer is
         address admin;
     }
 
-    /// @notice Redeemer args, `abi.encode(Args)` (spec ADR 0008). Untrusted.
-    /// @param questId The quest atom id.
+    /// @notice Redeemer args, `abi.encode(Args)` (spec ADRs 0008, 0150). Untrusted. Each link of a
+    ///         chain carries its own; the app gives every link the vote's path, and each link finds
+    ///         its own domain on it (spec ADR 0154).
+    /// @param sessionId The scheduled domain voted in: a quest, or a node of any other domain.
     /// @param entryIds The entry atom behind each term id of the execution, in order.
     /// @param startsOn The `starts_on` witness; ignored on an own vote.
     /// @param endsOn The `ends_on` witness, naming the start's admin (spec ADR 0121); ignored on an
     ///        own vote.
+    /// @param path The domains above `sessionId`, nearest first, ending with the DAO; empty only when
+    ///        `sessionId` is the DAO (spec ADR 0154).
+    /// @param hopAdmins For each hop of `path`, a listed admin holding shares on its link.
+    /// @param proofs For each hop below the link's domain, its link's Merkle proof under the terms'
+    ///        snapshot root; read only under one (spec ADRs 0151, 0154).
     struct Args {
-        bytes32 questId;
+        bytes32 sessionId;
         bytes32[] entryIds;
         ScheduleWitness startsOn;
         ScheduleWitness endsOn;
+        bytes32[] path;
+        address[] hopAdmins;
+        bytes32[][] proofs;
     }
 
     /// @notice The settings `initialize` sets once, in the proxy's deployment (spec ADR 0110). Only an
@@ -98,15 +122,18 @@ contract QuestVoteEnforcer is
     /// @param multiVault The Intuition MultiVault every vote targets and every check reads.
     /// @param delegationManager The Delegation Framework's DelegationManager, the only caller of
     ///        `beforeHook` (spec ADR 0122): the canonical v1.3.0 one on 13579 and 1155.
-    /// @param daoId The DAO level: the term id of the triple `(DAO, of, intuition.box)` (spec ADR 0112).
-    /// @param collectionId The quests level: the collection atom every voted quest belongs to.
-    /// @param bestOfId The `best of` predicate atom: `(entry, best of, quest)` is an entry of the quest.
-    /// @param subdomainOfId The `is subdomain of` predicate atom: `(quest, is subdomain of,
-    ///        collection)` makes a quest one of the quests (spec ADR 0134).
+    /// @param daoId The DAO, the root of the tree: the term id of the triple `(DAO, of, intuition.box)`
+    ///        (spec ADRs 0112, 0134).
+    /// @param collectionId The quests' collection atom, `Intuition.box Quest`; since the domain tree
+    ///        no rule reads it (spec ADR 0150).
+    /// @param bestOfId The `best of` predicate atom: `(entry, best of, session)` is an entry of the
+    ///        scheduled domain (spec ADR 0134).
+    /// @param subdomainOfId The `is subdomain of` predicate atom: every link of the tree below a
+    ///        domain of the DAO (spec ADRs 0134, 0150).
     /// @param startsOnId The `starts_on` predicate atom.
     /// @param endsOnId The `ends_on` predicate atom.
-    /// @param delegateOpens Seconds after a quest's start before delegates may vote.
-    /// @param delegateCloses Seconds before a quest's end after which delegates may not vote.
+    /// @param delegateOpens Seconds after a session's start before delegates may vote.
+    /// @param delegateCloses Seconds before a session's end after which delegates may not vote.
     struct Config {
         IMultiVault multiVault;
         IDelegationManager delegationManager;
@@ -126,8 +153,8 @@ contract QuestVoteEnforcer is
     ///         flags survive every upgrade. Slots from `STORAGE_LOCATION`: 0 `multiVault`, 1 `daoId`,
     ///         2 `collectionId`, 3 `bestOfId`, 4 `startsOnId`, 5 `endsOnId`, 6 `delegateOpens`
     ///         (bytes 0-7) and `delegateCloses` (bytes 8-15), 7 `timelock`, 8 `pauser`, 9 `admins`,
-    ///         10 `used`, then the members appended since: 11 `delegationManager` (spec ADR 0122)
-    ///         and 12 `subdomainOfId` (spec ADR 0134) (pinned by
+    ///         10 `used`, then the members appended since: 11 `delegationManager` (spec ADR 0122),
+    ///         12 `subdomainOfId` (spec ADR 0134) and 13 `isDomainOfId` (spec ADR 0150) (pinned by
     ///         `storage-layout/QuestVoteEnforcerStorage.json` and `test/QuestVoteEnforcer.layout.t.sol`,
     ///         spec ADR 0118).
     /// @custom:storage-location erc7201:intuition-box.storage.QuestVoteEnforcer
@@ -143,10 +170,11 @@ contract QuestVoteEnforcer is
         address timelock;
         address pauser;
         mapping(address account => bool listed) admins;
-        mapping(address delegationManager => mapping(bytes32 delegationHash => mapping(bytes32 questId => bool used)))
+        mapping(address delegationManager => mapping(bytes32 delegationHash => mapping(bytes32 sessionId => bool used)))
             used;
         IDelegationManager delegationManager;
         bytes32 subdomainOfId;
+        bytes32 isDomainOfId;
     }
 
     ////////////////////////////// Custom errors //////////////////////////////
@@ -155,9 +183,10 @@ contract QuestVoteEnforcer is
     error ZeroAddress();
     /// @notice The DelegationManager `initialize` was given holds no code (spec ADR 0122).
     error NoCodeAt(address account);
-    /// @notice A term id `initialize` needs is zero.
+    /// @notice A term id `initialize` or `initializeDomainTree` needs is zero.
     error ZeroTermId();
-    /// @notice The DAO or the collection `initialize` was given is not a created term on the MultiVault.
+    /// @notice A term `initialize` or `initializeDomainTree` was given is not created on the MultiVault:
+    ///         the DAO, the collection or the `is domain of` predicate.
     error TermNotCreated(bytes32 termId);
     /// @notice `initialize` got more initial admins than `MAX_INITIAL_ADMINS`.
     error TooManyAdmins(uint256 count, uint256 max);
@@ -167,8 +196,11 @@ contract QuestVoteEnforcer is
     error RenounceDisabled();
     /// @notice The execution is not a single call in default execution mode.
     error InvalidExecutionMode(ModeCode mode);
-    /// @notice The terms are not `TERMS_LENGTH`, `MANAGER_TERMS_LENGTH` or `LINKED_TERMS_LENGTH` bytes.
+    /// @notice The terms are not `TERMS_LENGTH`, `MANAGER_TERMS_LENGTH`, `LINKED_TERMS_LENGTH` or
+    ///         `TREE_TERMS_LENGTH` bytes.
     error InvalidTermsLength(uint256 length);
+    /// @notice The terms sign a depth above `MAX_PATH_HOPS` (spec ADR 0153).
+    error InvalidMaxDepth(uint256 maxDepth, uint256 max);
     /// @notice The execution does not target the MultiVault.
     error InvalidTarget(address target);
     /// @notice The execution is not deposit, depositBatch, redeem or redeemBatch.
@@ -179,14 +211,33 @@ contract QuestVoteEnforcer is
     error TermCountOutOfRange(uint256 count);
     /// @notice The args name a different number of entries than the execution has term ids.
     error ArgsLengthMismatch(uint256 entries, uint256 termIds);
-    /// @notice The term id is neither `(entry, best of, quest)` nor its counter-triple.
-    error NotAQuestEntry(bytes32 termId, bytes32 entryId, bytes32 questId);
-    /// @notice `(quest, is subdomain of, collection)` does not exist: the quest is not one of the
-    ///         quests, as a proposal no admin has scheduled is not (spec ADRs 0008, 0134).
-    error QuestNotInCollection(bytes32 questId);
-    /// @notice The domain is neither the DAO (depth 0), the collection (depth 1) nor the quest voted
-    ///         on (depth 2) (spec ADR 0112).
-    error QuestNotInDomain(bytes32 questId, bytes32 domainId);
+    /// @notice The term id is neither `(entry, best of, session)` nor its counter-triple.
+    error NotAnEntry(bytes32 termId, bytes32 entryId, bytes32 sessionId);
+    /// @notice The path has more hops than `MAX_PATH_HOPS` (spec ADR 0154).
+    error PathTooLong(uint256 hops, uint256 maxHops);
+    /// @notice The path does not end at the DAO: its last domain, or the session when it is empty, is
+    ///         another (spec ADR 0154).
+    error PathEndMismatch(bytes32 end, bytes32 daoId);
+    /// @notice The args name another number of hop admins than the path has hops.
+    error HopAdminsMismatch(uint256 admins, uint256 hops);
+    /// @notice The link's domain is neither the session nor a domain of the path (spec ADR 0154).
+    error DomainNotOnPath(bytes32 domainId);
+    /// @notice The session lies `depth` levels below the link's domain, more than the link's depth
+    ///         (spec ADR 0153).
+    error SessionTooDeep(uint256 depth, uint256 maxDepth);
+    /// @notice Under a snapshot root, the args carry another number of proofs than the path has hops
+    ///         below the link's domain (spec ADRs 0151, 0154).
+    error ProofsMismatch(uint256 proofs, uint256 depth);
+    /// @notice `(child, predicate, parent)` does not exist: the hop is no link of the tree.
+    error LinkMissing(bytes32 childId, bytes32 predicateId, bytes32 parentId);
+    /// @notice The vault does not report the hop's link as a positive triple (SECURITY_REVIEW.md, vault
+    ///         facts).
+    error LinkNotATriple(bytes32 linkId);
+    /// @notice The hop's listed admin holds no shares on its link, on the default curve: only the
+    ///         admins' links shape the tree (spec ADR 0150).
+    error LinkNotHeld(bytes32 linkId, address admin);
+    /// @notice The hop's link is no leaf under the terms' snapshot root (spec ADR 0151).
+    error LinkNotInSnapshot(bytes32 linkId, bytes32 snapshotRoot);
     /// @notice The execution calls `redeem` or `redeemBatch`: every vote only deposits, a delegate's,
     ///         the wallet's and an own vote alike (spec ADRs 0004, 0033, 0129).
     error DelegateCannotRedeem(address redeemer, address wallet);
@@ -195,17 +246,18 @@ contract QuestVoteEnforcer is
     error CurveNotDefault(uint256 curveId, uint256 defaultCurveId);
     /// @notice A deposit batch carries fewer curve ids than term ids, on every vote (spec ADR 0128).
     error CurveCountMismatch(uint256 curves, uint256 termIds);
-    /// @notice A delegated execution sends more TRUST than the delegation's cap per quest.
-    error CapExceeded(uint256 value, uint256 capPerQuest);
+    /// @notice A delegated execution sends more TRUST than the delegation's cap per session.
+    error CapExceeded(uint256 value, uint256 capPerSession);
     /// @notice A timestamp atom's data is not 1 to `MAX_TIMESTAMP_DIGITS` decimal digits.
     error InvalidTimestamp(bytes data);
     /// @notice No atom holds the witnessed timestamp data.
     error ScheduleAtomMissing(bytes32 atomId);
-    /// @notice `(quest, predicate, atom)` does not exist.
-    error ScheduleTripleMissing(bytes32 questId, bytes32 predicateId, bytes32 atomId);
+    /// @notice `(session, predicate, atom)` does not exist.
+    error ScheduleTripleMissing(bytes32 sessionId, bytes32 predicateId, bytes32 atomId);
     /// @notice The vault does not report the schedule triple as a positive triple (SECURITY_REVIEW.md, vault facts).
     error ScheduleTripleNotPositive(bytes32 tripleId);
-    /// @notice The witnessed schedule holder is not a listed admin.
+    /// @notice The witnessed holder, of a schedule triple or of a link of the path, is not a listed
+    ///         admin.
     error NotAnAdmin(address account);
     /// @notice The listed admin holds no shares on the schedule triple, on the default curve.
     error ScheduleNotHeld(bytes32 tripleId, address admin);
@@ -213,9 +265,9 @@ contract QuestVoteEnforcer is
     ///         from one admin (spec ADR 0121).
     error ScheduleAdminsDiffer(address startsOnAdmin, address endsOnAdmin);
     /// @notice A delegated execution runs outside `[start + DELEGATE_OPENS, end - DELEGATE_CLOSES]`.
-    error OutsideDelegationWindow(bytes32 questId, uint256 start, uint256 end, uint256 timestamp);
-    /// @notice The delegation was already used on this quest (spec ADR 0004).
-    error DelegationAlreadyUsed(bytes32 delegationHash, bytes32 questId);
+    error OutsideDelegationWindow(bytes32 sessionId, uint256 start, uint256 end, uint256 timestamp);
+    /// @notice The delegation was already used in this session (spec ADRs 0004, 0150).
+    error DelegationAlreadyUsed(bytes32 delegationHash, bytes32 sessionId);
     /// @notice A manager link's delegator is not the voting account of the wallet its terms name (spec ADR 0033).
     error ManagerLinkNotFromVotingAccount(address delegator, address votingAccount);
     /// @notice The delegate's manager link this link names was disabled (spec ADR 0039).
@@ -229,23 +281,23 @@ contract QuestVoteEnforcer is
 
     ////////////////////////////// Events //////////////////////////////
 
-    /// @notice A delegation was used on a quest by a delegated deposit: it cannot be used there again.
+    /// @notice A delegation was used in a session by a delegated deposit: it cannot be used there again.
     /// @param delegationManager The DelegationManager that called the hook: `DELEGATION_MANAGER()`,
     ///        the only caller (spec ADR 0122).
     /// @param delegationHash The hash of the delegation link carrying this caveat.
-    /// @param questId The quest atom id.
+    /// @param sessionId The scheduled domain voted in.
     /// @param wallet The owner's wallet, credited with the shares.
     /// @param redeemer The account that redeemed the chain: a delegate, or the owner's wallet (spec
     ///        ADR 0129).
     event DelegationUsed(
         address indexed delegationManager,
         bytes32 indexed delegationHash,
-        bytes32 indexed questId,
+        bytes32 indexed sessionId,
         address wallet,
         address redeemer
     );
 
-    /// @notice The owner listed or delisted a quest admin.
+    /// @notice The owner listed or delisted an admin.
     /// @param admin The admin wallet.
     /// @param listed True when listed, false when removed.
     event AdminSet(address indexed admin, bool listed);
@@ -257,15 +309,30 @@ contract QuestVoteEnforcer is
     /// @param pauser The account that may pause and unpause.
     event SettingsInitialized(Config config, address indexed timelock, address indexed pauser);
 
+    /// @notice The upgrade to the domain tree set its `is domain of` predicate (spec ADR 0150).
+    /// @param isDomainOfId The `is domain of` predicate atom: `(domain, is domain of, DAO)` hangs a
+    ///        domain from the DAO.
+    event DomainTreeInitialized(bytes32 isDomainOfId);
+
     ////////////////////////////// State //////////////////////////////
 
-    /// @notice Byte length of a delegation's or a relay's terms, `abi.encode(wallet, domainId, capPerQuest)`.
+    /// @notice Byte length of a delegation's or a relay's terms, `abi.encode(wallet, domainId, capPerSession)`.
     uint256 public constant TERMS_LENGTH = 96;
-    /// @notice Byte length of a manager link's terms, `abi.encode(wallet, domainId, capPerQuest, manager)`.
+    /// @notice Byte length of a manager link's terms, `abi.encode(wallet, domainId, capPerSession, manager)`.
     uint256 public constant MANAGER_TERMS_LENGTH = 128;
     /// @notice Byte length of terms naming the delegate's manager link,
-    ///         `abi.encode(wallet, domainId, capPerQuest, manager, delegateLink)` (spec ADR 0039).
+    ///         `abi.encode(wallet, domainId, capPerSession, manager, delegateLink)` (spec ADR 0039).
     uint256 public constant LINKED_TERMS_LENGTH = 160;
+    /// @notice Byte length of terms with every field, `abi.encode(Terms)`: the depth and the snapshot
+    ///         root too (spec ADRs 0151, 0153).
+    uint256 public constant TREE_TERMS_LENGTH = 224;
+    /// @notice The depth of terms with no depth field, signed before the domain tree (spec ADR 0153).
+    uint256 public constant DEFAULT_MAX_DEPTH = 5;
+    /// @notice The most hops a path may have, from the session up to the DAO; bounds the path loops and
+    ///         every link's depth (spec ADRs 0153, 0154).
+    uint256 public constant MAX_PATH_HOPS = 8;
+    /// @notice The initialized version `initializeDomainTree` sets (spec ADR 0150).
+    uint64 public constant DOMAIN_TREE_VERSION = 2;
     /// @notice The Delegation Framework v1.3.0 SimpleFactory that deploys voting accounts, at its
     ///         canonical CREATE2 address on 13579 and 1155.
     address public constant SIMPLE_FACTORY = 0x69Aa2f9fe1572F1B640E1bbc512f5c3a734fc77c;
@@ -323,7 +390,7 @@ contract QuestVoteEnforcer is
     ///        proposes and executes through, whose delay starts at 0 until the Safe raises it to 7
     ///        days (spec ADR 0132).
     /// @param _pauser The account that may pause and unpause: the DAO's Safe.
-    /// @param _initialAdmins The quest admin wallets listed from the start, at most `MAX_INITIAL_ADMINS`.
+    /// @param _initialAdmins The admin wallets listed from the start, at most `MAX_INITIAL_ADMINS`.
     function initialize(
         Config calldata _config,
         address _owner,
@@ -372,35 +439,50 @@ contract QuestVoteEnforcer is
         }
     }
 
+    /// @notice Sets the `is domain of` predicate the tree's top links use, once, in the upgrade that
+    ///         brings the domain tree: as the call of the Timelock's `upgradeToAndCall`, so nobody can
+    ///         set it first (spec ADR 0150). A proxy deployed with this version gets it by a Timelock
+    ///         call after `initialize`; until then no path reaches the DAO, so no vote on a session
+    ///         under the DAO passes (spec ADR 0154).
+    /// @param _isDomainOfId The `is domain of` predicate atom; must be a created term on the vault.
+    function initializeDomainTree(bytes32 _isDomainOfId) external reinitializer(DOMAIN_TREE_VERSION) {
+        QuestVoteEnforcerStorage storage $ = _getStorage();
+        if (msg.sender != $.timelock) revert NotTheTimelock(msg.sender);
+        if (_isDomainOfId == bytes32(0)) revert ZeroTermId();
+        if (!$.multiVault.isTermCreated(_isDomainOfId)) revert TermNotCreated(_isDomainOfId);
+        $.isDomainOfId = _isDomainOfId;
+        emit DomainTreeInitialized(_isDomainOfId);
+    }
+
     ////////////////////////////// External functions //////////////////////////////
 
-    /// @notice Lists or delists a quest admin. A schedule triple counts only while an admin holding
-    ///         it is listed: delisting withdraws that authority from the next vote on.
+    /// @notice Lists or delists an admin. A schedule triple or a link of the tree counts only while an
+    ///         admin holding it is listed: delisting withdraws that authority from the next vote on.
     /// @param _admin The admin wallet.
     /// @param _listed True to list, false to remove.
     function setAdmin(address _admin, bool _listed) external onlyOwner {
         _setAdmin(_admin, _listed);
     }
 
-    /// @notice Whether an account is a listed quest admin.
+    /// @notice Whether an account is a listed admin.
     /// @param _account The account.
     /// @return listed_ True when listed.
     function isAdmin(address _account) external view returns (bool listed_) {
         listed_ = _getStorage().admins[_account];
     }
 
-    /// @notice Whether a delegation was used on a quest by a delegated deposit. Never cleared.
+    /// @notice Whether a delegation was used in a session by a delegated deposit. Never cleared.
     /// @param _delegationManager The DelegationManager the redemption went through: only
     ///        `DELEGATION_MANAGER()` runs the hook (spec ADR 0122), so any other reads false.
     /// @param _delegationHash The delegation's hash.
-    /// @param _questId The quest atom id.
+    /// @param _sessionId The scheduled domain: a quest's atom id, or any other node's term id.
     /// @return used_ True once used.
-    function isUsed(address _delegationManager, bytes32 _delegationHash, bytes32 _questId)
+    function isUsed(address _delegationManager, bytes32 _delegationHash, bytes32 _sessionId)
         external
         view
         returns (bool used_)
     {
-        used_ = _getStorage().used[_delegationManager][_delegationHash][_questId];
+        used_ = _getStorage().used[_delegationManager][_delegationHash][_sessionId];
     }
 
     /// @notice Stops every vote through the enforcer at once: `beforeHook` reverts `EnforcedPause`
@@ -429,29 +511,41 @@ contract QuestVoteEnforcer is
         delegationManager_ = _getStorage().delegationManager;
     }
 
-    /// @notice The DAO level: the term id of the triple `(DAO, of, intuition.box)` (spec ADR 0112).
+    /// @notice The DAO, the root of the tree: the term id of the triple `(DAO, of, intuition.box)` (spec
+    ///         ADRs 0112, 0134).
     /// @return daoId_ The DAO's term id.
     function DAO_ID() external view returns (bytes32 daoId_) {
         daoId_ = _getStorage().daoId;
     }
 
-    /// @notice The quests level: the collection atom every voted quest belongs to.
+    /// @notice The quests' collection atom, `Intuition.box Quest`, set at `initialize`. Since the
+    ///         domain tree no rule reads it: the quests are a domain of the tree (spec ADR 0150).
     /// @return collectionId_ The collection's atom id.
     function COLLECTION_ID() external view returns (bytes32 collectionId_) {
         collectionId_ = _getStorage().collectionId;
     }
 
-    /// @notice The `best of` predicate atom: `(entry, best of, quest)` is an entry of the quest.
+    /// @notice The `best of` predicate atom: `(entry, best of, session)` is an entry of the scheduled
+    ///         domain (spec ADR 0134).
     /// @return bestOfId_ Its atom id.
     function BEST_OF_ID() external view returns (bytes32 bestOfId_) {
         bestOfId_ = _getStorage().bestOfId;
     }
 
-    /// @notice The `is subdomain of` predicate atom: a quest is one of the quests when `(quest, is
-    ///         subdomain of, collection)` exists (spec ADR 0134).
+    /// @notice The `is subdomain of` predicate atom: every link of the tree below a domain of the DAO,
+    ///         `(child, is subdomain of, parent)` (spec ADRs 0134, 0150).
     /// @return subdomainOfId_ Its atom id.
     function SUBDOMAIN_OF_ID() external view returns (bytes32 subdomainOfId_) {
         subdomainOfId_ = _getStorage().subdomainOfId;
+    }
+
+    /// @notice The `is domain of` predicate atom: every link of the tree to the DAO, `(domain, is domain
+    ///         of, DAO)`; zero until `initializeDomainTree` (spec ADR 0150).
+    /// @dev Named like the other settings (spec ADR 0113). The app reads it to tell this version from
+    ///      the previous one, which has no such function.
+    /// @return isDomainOfId_ Its atom id.
+    function IS_DOMAIN_OF_ID() external view returns (bytes32 isDomainOfId_) {
+        isDomainOfId_ = _getStorage().isDomainOfId;
     }
 
     /// @notice The `starts_on` predicate atom.
@@ -466,13 +560,13 @@ contract QuestVoteEnforcer is
         endsOnId_ = _getStorage().endsOnId;
     }
 
-    /// @notice Seconds after a quest's start before delegates may vote.
+    /// @notice Seconds after a session's start before delegates may vote.
     /// @return delegateOpens_ The offset in seconds.
     function DELEGATE_OPENS() external view returns (uint64 delegateOpens_) {
         delegateOpens_ = _getStorage().delegateOpens;
     }
 
-    /// @notice Seconds before a quest's end after which delegates may not vote.
+    /// @notice Seconds before a session's end after which delegates may not vote.
     /// @return delegateCloses_ The offset in seconds.
     function DELEGATE_CLOSES() external view returns (uint64 delegateCloses_) {
         delegateCloses_ = _getStorage().delegateCloses;
@@ -534,16 +628,18 @@ contract QuestVoteEnforcer is
     ///      1..32 terms; a manager link comes from the wallet's voting account (spec ADR 0033);
     ///      every vote deposits only (spec ADR 0129); 5a. the cap (delegated), then the default
     ///      curve, read live, for every vote (spec ADR 0128); 2. each term id is
-    ///      `(entry, best of, quest)` or its counter-triple; 3. the quest is one of the quests
-    ///      (`is subdomain of`, spec ADR 0134) and in the domain; an own vote stops here; 5b. one
-    ///      admin's schedule (both witnesses name the same admin, spec ADR 0121) and the window;
-    ///      5c. the delegation is unused on the quest, then marked used. Check 4, the owner's
-    ///      path, is gone (spec ADR 0129): a redeemer equal to the wallet is delegated. External
-    ///      calls are view calls to the MultiVault and to the DelegationManager of the settings;
-    ///      the one write follows them. A manager link redeemed by the delegation manager it names
-    ///      is the owner's own vote: no window, cap or flag. Redeemed by anyone else, the wallet
-    ///      included, it checks as a delegated link but sets no flag: the delegations the manager
-    ///      signs carry the once-per-quest rule.
+    ///      `(entry, best of, session)` or its counter-triple; 3. the path from the session up to the
+    ///      DAO, each hop a link of the tree a listed admin holds; the link's domain on it, within the
+    ///      link's depth; each hop below that domain a leaf of the snapshot root when the terms carry
+    ///      one (spec ADRs 0150, 0151, 0153, 0154); an own vote stops here; 5b. one admin's schedule
+    ///      of the session (both witnesses name the same admin, spec ADR 0121) and the window; 5c. the
+    ///      delegation is unused in the session, then marked used. Check 4, the owner's path, is gone
+    ///      (spec ADR 0129): a redeemer equal to the wallet is delegated. External calls are view calls
+    ///      to the MultiVault and to the DelegationManager of the settings; the one write follows
+    ///      them. A manager link redeemed by the delegation manager it names is the owner's own vote:
+    ///      no window, cap or flag. Redeemed by anyone else, the wallet included, it checks as a
+    ///      delegated link but sets no flag: the delegations the manager signs carry the
+    ///      once-per-session rule.
     /// @param _terms abi-encoded `Terms`, signed by the delegator.
     /// @param _args abi-encoded `Args` from the redeemer; untrusted.
     /// @param _mode The execution mode; only single call type, default exec type.
@@ -580,35 +676,43 @@ contract QuestVoteEnforcer is
         if (!isDeposit_) revert DelegateCannotRedeem(_redeemer, terms_.wallet);
 
         bool ownVote_ = managerLink_ && _redeemer == terms_.manager;
-        if (!ownVote_ && value_ > terms_.capPerQuest) revert CapExceeded(value_, terms_.capPerQuest);
+        if (!ownVote_ && value_ > terms_.capPerSession) revert CapExceeded(value_, terms_.capPerSession);
         (, uint256 defaultCurveId_) = _getStorage().multiVault.getBondingCurveConfig();
         _validateCurves(curveIds_, termIds_.length, defaultCurveId_);
 
-        _validateEntries(termIds_, args_.entryIds, args_.questId);
-        _validateDomain(args_.questId, terms_.domainId);
+        _validateEntries(termIds_, args_.entryIds, args_.sessionId);
+        _validatePath(args_, terms_, defaultCurveId_);
         if (ownVote_) return;
 
         _validateWindow(args_, defaultCurveId_);
         if (managerLink_) return;
-        _useDelegation(_delegationHash, args_.questId);
-        emit DelegationUsed(msg.sender, _delegationHash, args_.questId, terms_.wallet, _redeemer);
+        _useDelegation(_delegationHash, args_.sessionId);
+        emit DelegationUsed(msg.sender, _delegationHash, args_.sessionId, terms_.wallet, _redeemer);
     }
 
-    /// @notice Decodes and length-checks caveat terms.
-    /// @param _terms abi-encoded `Terms`.
+    /// @notice Decodes and length-checks caveat terms. The three shorter lengths, signed before the
+    ///         domain tree, read with `DEFAULT_MAX_DEPTH` and no snapshot root (spec ADR 0153).
+    /// @param _terms abi-encoded `Terms`, or one of its three shorter prefixes.
     /// @return terms_ The decoded terms.
     function getTermsInfo(bytes calldata _terms) public pure returns (Terms memory terms_) {
+        if (_terms.length == TREE_TERMS_LENGTH) {
+            terms_ = abi.decode(_terms, (Terms));
+            if (terms_.maxDepth > MAX_PATH_HOPS) revert InvalidMaxDepth(terms_.maxDepth, MAX_PATH_HOPS);
+            return terms_;
+        }
         if (_terms.length == TERMS_LENGTH) {
-            (terms_.wallet, terms_.domainId, terms_.capPerQuest) = abi.decode(_terms, (address, bytes32, uint256));
+            (terms_.wallet, terms_.domainId, terms_.capPerSession) = abi.decode(_terms, (address, bytes32, uint256));
         } else if (_terms.length == MANAGER_TERMS_LENGTH) {
-            (terms_.wallet, terms_.domainId, terms_.capPerQuest, terms_.manager) =
+            (terms_.wallet, terms_.domainId, terms_.capPerSession, terms_.manager) =
                 abi.decode(_terms, (address, bytes32, uint256, address));
             if (terms_.manager == address(0)) revert ZeroAddress();
         } else if (_terms.length == LINKED_TERMS_LENGTH) {
-            terms_ = abi.decode(_terms, (Terms));
+            (terms_.wallet, terms_.domainId, terms_.capPerSession, terms_.manager, terms_.delegateLink) =
+                abi.decode(_terms, (address, bytes32, uint256, address, bytes32));
         } else {
             revert InvalidTermsLength(_terms.length);
         }
+        terms_.maxDepth = DEFAULT_MAX_DEPTH;
     }
 
     /// @notice Decodes redeemer args.
@@ -649,12 +753,12 @@ contract QuestVoteEnforcer is
         }
     }
 
-    /// @dev Check 5c: the delegation is unused on the quest under the DelegationManager, then marked
-    ///      used. A helper so `beforeHook` keeps its stack within reach of `via_ir = false`.
-    function _useDelegation(bytes32 _delegationHash, bytes32 _questId) private {
-        mapping(bytes32 questId => bool used) storage used_ = _getStorage().used[msg.sender][_delegationHash];
-        if (used_[_questId]) revert DelegationAlreadyUsed(_delegationHash, _questId);
-        used_[_questId] = true;
+    /// @dev Check 5c: the delegation is unused in the session under the DelegationManager, then
+    ///      marked used. A helper so `beforeHook` keeps its stack within reach of `via_ir = false`.
+    function _useDelegation(bytes32 _delegationHash, bytes32 _sessionId) private {
+        mapping(bytes32 sessionId => bool used) storage used_ = _getStorage().used[msg.sender][_delegationHash];
+        if (used_[_sessionId]) revert DelegationAlreadyUsed(_delegationHash, _sessionId);
+        used_[_sessionId] = true;
     }
 
     /// @dev Lists or delists one admin; refuses the zero address and no-op changes.
@@ -719,38 +823,89 @@ contract QuestVoteEnforcer is
         }
     }
 
-    /// @dev Check 2, per term id. Bounded by `MAX_TERMS_PER_CALL` in `_decodeVote`.
-    function _validateEntries(bytes32[] memory _termIds, bytes32[] memory _entryIds, bytes32 _questId) private view {
+    /// @dev Check 2, per term id. Bounded by `MAX_TERMS_PER_CALL` in `_decodeVote`. The term ids pin
+    ///      the session: every link of a chain checks the same execution, so no two links can read
+    ///      two sessions.
+    function _validateEntries(bytes32[] memory _termIds, bytes32[] memory _entryIds, bytes32 _sessionId)
+        private
+        view
+    {
         QuestVoteEnforcerStorage storage $ = _getStorage();
         IMultiVault vault_ = $.multiVault;
         bytes32 bestOfId_ = $.bestOfId;
         uint256 length_ = _termIds.length;
         for (uint256 i_; i_ < length_; ++i_) {
-            bytes32 entryTriple_ = vault_.calculateTripleId(_entryIds[i_], bestOfId_, _questId);
+            bytes32 entryTriple_ = vault_.calculateTripleId(_entryIds[i_], bestOfId_, _sessionId);
             if (_termIds[i_] != entryTriple_ && _termIds[i_] != vault_.getCounterIdFromTripleId(entryTriple_)) {
-                revert NotAQuestEntry(_termIds[i_], _entryIds[i_], _questId);
+                revert NotAnEntry(_termIds[i_], _entryIds[i_], _sessionId);
             }
         }
     }
 
-    /// @dev Check 3: `(quest, is subdomain of, collection)` exists (spec ADRs 0008, 0134), so the
-    ///      quest is one of the quests, which a proposal, `(quest, best of, collection)` alone, is
-    ///      not. Then the domain is the quest (depth 2), the collection (depth 1) or the DAO (depth
-    ///      0) (spec ADR 0112). No other domain passes, even when a triple links it to the quest,
-    ///      the collection or the DAO: anyone can create such a triple, so it would let a narrow
-    ///      delegation vote on any quest (spec ADR 0031). The link between the collection and the
-    ///      DAO is not read: the three ids are the settings'. Deeper domains wait for an attested
-    ///      path.
-    function _validateDomain(bytes32 _questId, bytes32 _domainId) private view {
+    /// @dev Check 3, the path (spec ADRs 0150, 0151, 0153, 0154): at most `MAX_PATH_HOPS` hops, so
+    ///      the loops are bounded by a constant; it ends at the DAO, or is empty when the session is the
+    ///      DAO; one admin per hop. The link's domain lies on it (`_depthOf`) within the link's depth,
+    ///      and under a snapshot root the args carry one proof per hop below that domain. Each hop goes
+    ///      from the domain below, first the session, to the next domain of the path
+    ///      (`_validateLink`). Under a snapshot root each hop below the link's domain must also be a
+    ///      leaf, hashed twice as OpenZeppelin's `StandardMerkleTree` hashes one `bytes32`; the hops
+    ///      above it place the domain in the tree and count on the live tree only (spec ADR 0154). A
+    ///      cycle in the graph cannot loop: the path is given, bounded and checked end to end.
+    function _validatePath(Args memory _args, Terms memory _terms, uint256 _curveId) private view {
+        uint256 hops_ = _args.path.length;
+        if (hops_ > MAX_PATH_HOPS) revert PathTooLong(hops_, MAX_PATH_HOPS);
+        bytes32 daoId_ = _getStorage().daoId;
+        bytes32 end_ = hops_ == 0 ? _args.sessionId : _args.path[hops_ - 1];
+        if (end_ != daoId_) revert PathEndMismatch(end_, daoId_);
+        if (_args.hopAdmins.length != hops_) revert HopAdminsMismatch(_args.hopAdmins.length, hops_);
+        uint256 depth_ = _depthOf(_args, _terms.domainId);
+        if (depth_ > _terms.maxDepth) revert SessionTooDeep(depth_, _terms.maxDepth);
+        bool snapshot_ = _terms.snapshotRoot != bytes32(0);
+        if (snapshot_ && _args.proofs.length != depth_) revert ProofsMismatch(_args.proofs.length, depth_);
+        bytes32 child_ = _args.sessionId;
+        for (uint256 i_; i_ < hops_; ++i_) {
+            bytes32 parent_ = _args.path[i_];
+            bytes32 linkId_ = _validateLink(child_, parent_, _args.hopAdmins[i_], _curveId);
+            if (
+                snapshot_ && i_ < depth_
+                    && !MerkleProof.verify(
+                        _args.proofs[i_], _terms.snapshotRoot, keccak256(bytes.concat(keccak256(abi.encode(linkId_))))
+                    )
+            ) revert LinkNotInSnapshot(linkId_, _terms.snapshotRoot);
+            child_ = parent_;
+        }
+    }
+
+    /// @dev How many hops above the session the link's domain lies: 0 when it is the session, else the
+    ///      place of its first occurrence on the path, nearest first. The path is at most
+    ///      `MAX_PATH_HOPS` long when this runs.
+    function _depthOf(Args memory _args, bytes32 _domainId) private pure returns (uint256 depth_) {
+        if (_domainId == _args.sessionId) return 0;
+        uint256 hops_ = _args.path.length;
+        for (uint256 i_; i_ < hops_; ++i_) {
+            if (_args.path[i_] == _domainId) return i_ + 1;
+        }
+        revert DomainNotOnPath(_domainId);
+    }
+
+    /// @dev One hop of the path, in the order of a schedule triple's checks (`_scheduleDate`): the
+    ///      link `(child, predicate, parent)` exists, `is domain of` when the parent is the DAO and
+    ///      `is subdomain of` otherwise (spec ADR 0134); the vault reports it a positive triple; the
+    ///      hop's admin is listed and holds shares on it, on the default curve. Anyone can create a
+    ///      triple, so only an admin's links shape the tree (spec ADR 0150).
+    function _validateLink(bytes32 _childId, bytes32 _parentId, address _admin, uint256 _curveId)
+        private
+        view
+        returns (bytes32 linkId_)
+    {
         QuestVoteEnforcerStorage storage $ = _getStorage();
         IMultiVault vault_ = $.multiVault;
-        bytes32 collectionId_ = $.collectionId;
-        if (!vault_.isTermCreated(vault_.calculateTripleId(_questId, $.subdomainOfId, collectionId_))) {
-            revert QuestNotInCollection(_questId);
-        }
-        if (_domainId != _questId && _domainId != collectionId_ && _domainId != $.daoId) {
-            revert QuestNotInDomain(_questId, _domainId);
-        }
+        bytes32 predicateId_ = _parentId == $.daoId ? $.isDomainOfId : $.subdomainOfId;
+        linkId_ = vault_.calculateTripleId(_childId, predicateId_, _parentId);
+        if (!vault_.isTermCreated(linkId_)) revert LinkMissing(_childId, predicateId_, _parentId);
+        if (vault_.getVaultType(linkId_) != VAULT_TYPE_TRIPLE) revert LinkNotATriple(linkId_);
+        if (!$.admins[_admin]) revert NotAnAdmin(_admin);
+        if (vault_.getShares(_admin, linkId_, _curveId) == 0) revert LinkNotHeld(linkId_, _admin);
     }
 
     /// @dev Check 5b, in this order: both witnesses name one admin (spec ADR 0121), compared before
@@ -763,18 +918,18 @@ contract QuestVoteEnforcer is
             revert ScheduleAdminsDiffer(_args.startsOn.admin, _args.endsOn.admin);
         }
         QuestVoteEnforcerStorage storage $ = _getStorage();
-        uint256 start_ = _scheduleDate(_args.questId, $.startsOnId, _args.startsOn, _defaultCurveId);
-        uint256 end_ = _scheduleDate(_args.questId, $.endsOnId, _args.endsOn, _defaultCurveId);
+        uint256 start_ = _scheduleDate(_args.sessionId, $.startsOnId, _args.startsOn, _defaultCurveId);
+        uint256 end_ = _scheduleDate(_args.sessionId, $.endsOnId, _args.endsOn, _defaultCurveId);
         // forge-lint: disable-next-line(block-timestamp) - day-scale windows; seconds of drift do not matter
         if (block.timestamp < start_ + $.delegateOpens || block.timestamp + $.delegateCloses > end_) {
-            revert OutsideDelegationWindow(_args.questId, start_, end_, block.timestamp);
+            revert OutsideDelegationWindow(_args.sessionId, start_, end_, block.timestamp);
         }
     }
 
     /// @dev One schedule triple (spec ADR 0002; vault facts in SECURITY_REVIEW.md): the text parses; its atom exists;
-    ///      `(quest, predicate, atom)`, recomputed here, exists and is a positive triple; the
+    ///      `(session, predicate, atom)`, recomputed here, exists and is a positive triple; the
     ///      witnessed holder is listed and holds shares on it on the default curve.
-    function _scheduleDate(bytes32 _questId, bytes32 _predicateId, ScheduleWitness memory _witness, uint256 _curveId)
+    function _scheduleDate(bytes32 _sessionId, bytes32 _predicateId, ScheduleWitness memory _witness, uint256 _curveId)
         private
         view
         returns (uint256 timestamp_)
@@ -784,8 +939,8 @@ contract QuestVoteEnforcer is
         timestamp_ = parseTimestamp(_witness.timestamp);
         bytes32 atomId_ = vault_.calculateAtomId(_witness.timestamp);
         if (!vault_.isTermCreated(atomId_)) revert ScheduleAtomMissing(atomId_);
-        bytes32 tripleId_ = vault_.calculateTripleId(_questId, _predicateId, atomId_);
-        if (!vault_.isTermCreated(tripleId_)) revert ScheduleTripleMissing(_questId, _predicateId, atomId_);
+        bytes32 tripleId_ = vault_.calculateTripleId(_sessionId, _predicateId, atomId_);
+        if (!vault_.isTermCreated(tripleId_)) revert ScheduleTripleMissing(_sessionId, _predicateId, atomId_);
         if (vault_.getVaultType(tripleId_) != VAULT_TYPE_TRIPLE) revert ScheduleTripleNotPositive(tripleId_);
         if (!$.admins[_witness.admin]) revert NotAnAdmin(_witness.admin);
         if (vault_.getShares(_witness.admin, tripleId_, _curveId) == 0) {
