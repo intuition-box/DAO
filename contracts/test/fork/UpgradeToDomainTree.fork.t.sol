@@ -268,6 +268,30 @@ contract UpgradeToDomainTreeForkTest is DelegationFork {
 
     ////////////////////////////// Votes across the upgrade //////////////////////////////
 
+    /// Before the upgrade the live enforcer reads the new args as it reads its own: their first
+    /// fields are the v2 args' fields, and it ignores the path. So the app sends one format to both
+    /// versions (spec ADR 0157): a delegate's vote and an own vote pass with it on the v2 proxy.
+    function test_BeforeUpgrade_TheLiveEnforcerVotesWithTheNewArgs() public {
+        assertEq(_implementation(), V2_IMPLEMENTATION, "the proxy does not run v2");
+        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        uint256 before = vault.getShares(owner.wallet, entryOnQuest1, curveId);
+        _redeemAs(
+            delegate.dm,
+            _asList(_context(_chain2(voice, _link(owner)), _args(QUEST_1))),
+            _asList(_depositExec(owner.wallet, entryOnQuest1, VOTE))
+        );
+        assertTrue(PROXY.isUsed(address(MANAGER), _hash(voice), QUEST_1), "the delegate's vote is not recorded");
+        assertGt(vault.getShares(owner.wallet, entryOnQuest1, curveId), before, "no shares from the delegate's vote");
+
+        before = vault.getShares(owner.wallet, entryOnQuest2, curveId);
+        _redeemAs(
+            owner.dm,
+            _asList(_context(_chain1(_link(owner)), _args(QUEST_2))),
+            _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE))
+        );
+        assertGt(vault.getShares(owner.wallet, entryOnQuest2, curveId), before, "no shares from the own vote");
+    }
+
     /// A delegation signed before the upgrade, with the v2 terms, votes on quest 1 with the v2
     /// args; after the upgrade its use on quest 1 stays, and it votes on quest 2 with the path to
     /// the DAO, at depth 5 (spec ADRs 0110, 0153).
@@ -302,8 +326,8 @@ contract UpgradeToDomainTreeForkTest is DelegationFork {
 
     /// After the upgrade the v2 args no longer decode: read as the new ones, an offset of theirs
     /// asks for more memory than exists, and the vote reverts with a panic, moving nothing. The app
-    /// sends the new args from the moment the enforcer answers `IS_DOMAIN_OF_ID()`
-    /// (spec/plan/graph-domains.md, "App and scripts").
+    /// sends the new args to both versions (spec ADR 0157), so only a page loaded before that
+    /// release still sends these.
     function test_Upgrade_RevertWhen_TheAppStillSendsTheV2Args() public {
         _backTheLinks();
         _upgrade();

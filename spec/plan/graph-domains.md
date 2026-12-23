@@ -1,6 +1,6 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0156). It lands as the first
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0157). It lands as the first
 upgrade of the enforcer's proxy on 1155, after a deployment and an upgrade on 13579.
 
 ## Goal
@@ -124,21 +124,22 @@ schedule's does.
 - **`packages/core`**
   - `domain-tree.ts` (new): reads the links and the admins' positions from the indexer, finds the
     path from a scheduled domain up to the DAO, builds a snapshot's leaves, root and proofs.
-  - `quest-vote-enforcer.ts`: the new terms and args; the v2 terms still decode.
+  - `quest-vote-enforcer.ts`: the new terms and args, the only args the app sends (ADR 0157);
+    the v2 terms still decode.
   - `manager-link.ts` and `chain-verification.ts`: the manager link names the DAO, at the most
     depth, `MAX_PATH_HOPS` (ADR 0153).
   - `delegation-domain.ts`: what a link covers comes from the tree, not from three levels.
   - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: any scheduled domain; the batch backs
     the domain's link when the Safe holds no shares on it.
   - The resolution script reads any scheduled domain.
-- **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms.
-  The delegation flow lets the member choose the depth, as Mission 10's panel does, and each link
-  shows its reach (ADR 0153): "5 levels below" for a link signed for v2 (ADR 0156). The app sends the new args where the enforcer answers
-  `IS_DOMAIN_OF_ID()` and the v2 args elsewhere, so the upgrade and the app's release need no
-  common moment; the v2 args go once both chains are upgraded. The domain picker, the tree
-  explorer and "why this vote passes or fails" are the Mission 11 screens, issues for the
-  contributors. The picker lists the domains hanging from the DAO and their subdomains, never the
-  DAO (ADR 0155).
+- **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms. The
+  delegation flow lets the member choose the depth, as Mission 10's panel does, and each link shows
+  its reach (ADR 0153): "5 levels below" for a link signed for v2 (ADR 0156). The app sends the new
+  args, with the path, to both versions: the enforcer on the quests reads their first fields as its
+  own and ignores the path, so the upgrade and the app's release need no common moment (ADR 0157).
+  The domain picker, the tree explorer and "why this vote passes or fails" are the Mission 11
+  screens, issues for the contributors. The picker lists the domains hanging from the DAO and their
+  subdomains, never the DAO (ADR 0155).
 
 ## Tests (first, `tdd`)
 
