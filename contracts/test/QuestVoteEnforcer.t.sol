@@ -1934,6 +1934,30 @@ contract QuestVoteEnforcerTest is Test {
         assertTrue(enforcer.isUsed(manager, HASH, round));
     }
 
+    /// The hop into the delegation's domain is proven too, not only the hops further down: a quest
+    /// filed under the quests after the signature counts for nothing under the snapshot, and is
+    /// covered at once on the live tree (ADR 0151, finding D-2).
+    function test_RevertWhen_AQuestFiledAfterTheSnapshotIsVotedIn() public {
+        _toWindow();
+        bytes32 l1 = _leaf(vault.calculateTripleId(quest, subdomainOf, collection));
+        bytes32 l3 = _leaf(vault.calculateTripleId(otherQuest, subdomainOf, collection));
+        bytes32 root = _pair(l1, l3);
+        bytes32 filed = keccak256("quest filed after the snapshot");
+        bytes32 added = _link(filed, subdomainOf, collection, admin);
+        _schedule(filed, START, END, admin);
+        bytes32[][] memory proofs = new bytes32[][](1);
+        proofs[0] = new bytes32[](1);
+        proofs[0][0] = l3;
+        bytes memory args =
+            _argsRaw(filed, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(2), proofs);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, filed), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotInSnapshot.selector, added, root));
+        _hook(_treeTerms(collection, 5, root), args, exec, delegate);
+
+        _hook(_treeTerms(collection, 5, bytes32(0)), args, exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, filed));
+    }
+
     /// The hops above the link's domain place it in the tree and are read on the live tree only: a
     /// delegation on the quests snapshots the links under the quests, not the link to the DAO
     /// (ADR 0154).
