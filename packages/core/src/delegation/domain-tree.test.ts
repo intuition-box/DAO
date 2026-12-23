@@ -142,6 +142,16 @@ describe("readVotePath: the path a vote walks up to the DAO, each hop held by a 
     });
   });
 
+  it("finds the DAO hop's holder when it is not the first listed admin", async () => {
+    const { client } = chain({
+      held: new Set([`${SAFE}@${QUEST_LINK}`, `${ADMIN}@${TOP_LINK}`]),
+    });
+    expect((await read(client, [SAFE, ADMIN])).hopAdmins).toEqual([
+      SAFE,
+      ADMIN,
+    ]);
+  });
+
   it("skips an admin the enforcer does not list, even one holding the link", async () => {
     const { client } = chain({
       held: new Set([

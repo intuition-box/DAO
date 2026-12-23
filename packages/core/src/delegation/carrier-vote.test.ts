@@ -470,6 +470,16 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
     expect(result.carried.notCast).toEqual([]);
   });
 
+  it("simulates the carried voices with the path up to the DAO, so a refusal is the vault’s, not the enforcer’s (ADR 0154)", async () => {
+    const { ctx, carried, call } = await world();
+    await plan(ctx, carried);
+    expect(call).toHaveBeenCalled();
+    for (const [simulated] of call.mock.calls)
+      expect(executionsOf(simulated.data).map((e) => e.votePath)).toEqual(
+        executionsOf(simulated.data).map(() => VOTE_PATH),
+      );
+  });
+
   it("a blocked own line: the own part is named and left out, the call carries the voices alone, floored as the first deposits", async () => {
     const { ctx, carried } = await world({ held: [`${CARRIER}:${AGAINST_A}`] });
     const result = managerPlan(await plan(ctx, carried));
