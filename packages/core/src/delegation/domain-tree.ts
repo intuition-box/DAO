@@ -43,8 +43,9 @@ async function readIsDomainOf(
 /**
  * Whether the chain's enforcer reads the domain tree, so the app signs its
  * 224-byte terms there and the shorter ones elsewhere (ADR 0159). Read at
- * each signature, so a page open across the Safe's upgrade signs what the
- * proxy reads then (ADR 0162).
+ * each signature (ADR 0162): 1155's enforcer reads the tree and 13579's does
+ * not, so the read can go once every enforcer the app names reads it
+ * (ADR 0163).
  */
 export async function readsDomainTree(
   client: Reads,

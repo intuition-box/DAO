@@ -1061,7 +1061,7 @@ describe("chains of the terms the app signs where the enforcer reads the domain 
     });
   });
 
-  it("accepts a chain that mixes the layouts, as the enforcer on the domain tree reads every one: a member’s manager link signed before the upgrade stays", () => {
+  it("accepts a chain that mixes the layouts, as the enforcer on the domain tree reads every one: a manager link signed before an upgrade to v3 stays", () => {
     const treeOnShortLink: Delegation = {
       ...treeAToB,
       authority: linkA.hash,
