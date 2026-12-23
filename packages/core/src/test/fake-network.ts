@@ -111,6 +111,8 @@ export const net = {
     description: string;
   }>,
   predicateExists: true,
+  /** Whether the enforcer reads the domain tree, so it answers `IS_DOMAIN_OF_ID()` (ADR 0159). */
+  domainTree: false,
   /** Extra contract reads a test answers, by function name. */
   reads: {} as Record<string, (r: ReadArgs) => unknown>,
   approvalLogs: [] as unknown[],
@@ -170,6 +172,7 @@ export function resetNet(wallet: Address | undefined) {
     disabled: new Set<string>(),
     rows: [],
     predicateExists: true,
+    domainTree: false,
     reads: {},
     approvalLogs: [],
     redeemedLogs: [],
@@ -385,8 +388,9 @@ export const fakeClient = {
       case "isTermCreated":
         return true;
       case "IS_DOMAIN_OF_ID":
-        // the enforcer the testnet manifest names runs on the quests, with no domain tree (ADR 0157)
-        throw revertedRead("IS_DOMAIN_OF_ID");
+        // the enforcer the testnet manifest names runs on the quests, with no domain tree (ADR 0157), unless a test upgrades it
+        if (!net.domainTree) throw revertedRead("IS_DOMAIN_OF_ID");
+        return `0x${"d0".repeat(32)}`;
       case "getAtomCost":
       case "getTripleCost":
         return 10n ** 15n;

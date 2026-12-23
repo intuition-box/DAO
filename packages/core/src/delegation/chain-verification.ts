@@ -26,6 +26,7 @@ import {
   decodeQuestVoteTerms,
   LINKED_TERMS_LENGTH,
   MANAGER_TERMS_LENGTH,
+  TREE_TERMS_LENGTH,
   type EnforcerTerms,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -89,7 +90,7 @@ export type ChainCheck =
 const ANY_DELEGATE = ANY_BENEFICIARY;
 const ERC1271_MAGIC = "0x1626ba7e";
 const WORD = 32;
-/** The address words of manager-link and linked terms: `wallet` (word 0) and `manager` (word 3). */
+/** The address words of manager-link, linked and tree terms: `wallet` (word 0) and `manager` (word 3). */
 const ADDRESS_WORDS = [0, 3];
 
 const readAbi = parseAbi([
@@ -277,7 +278,12 @@ function hasCanonicalAddresses(terms: Hex): boolean {
  * terms (ADR 0033), the framework's three after it left to
  * `checkManagerChainShape`, which reads them with the owner (ADR 0130); below
  * it, 160-byte terms with no manager (ADR 0039), optionally followed by
- * `TimestampEnforcer` (ADR 0012).
+ * `TimestampEnforcer` (ADR 0012). At either place, the 224-byte terms of the
+ * enforcer on the domain tree stand for the shorter ones, on the live tree
+ * only: the app gives no snapshot proofs (ADR 0159). A chain may mix the
+ * layouts, as that enforcer reads them all; the one on the quests refuses
+ * the 224-byte terms by length, and the app signs them only where the
+ * enforcer reads the domain tree.
  */
 function linkTerms(
   link: Delegation,
@@ -300,15 +306,19 @@ function linkTerms(
       return caveats;
   }
   const length = size(enforcer.terms);
-  if (length !== (isRoot ? MANAGER_TERMS_LENGTH : LINKED_TERMS_LENGTH))
+  if (
+    length !== TREE_TERMS_LENGTH &&
+    length !== (isRoot ? MANAGER_TERMS_LENGTH : LINKED_TERMS_LENGTH)
+  )
     return caveats;
   if (!hasCanonicalAddresses(enforcer.terms))
     return { ok: false, fault: { kind: "non-canonical-terms", index } };
   const terms = decodeEnforcerTerms(enforcer.terms);
-  if (isRoot && terms?.kind === "manager-link") return { ok: true, terms };
+  if (terms?.snapshotRoot !== zeroHash) return caveats;
+  if (isRoot && terms.kind === "manager-link") return { ok: true, terms };
   if (
     !isRoot &&
-    terms?.kind === "linked" &&
+    terms.kind === "linked" &&
     isAddressEqual(terms.manager, zeroAddress)
   )
     return { ok: true, terms };

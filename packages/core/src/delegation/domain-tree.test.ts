@@ -11,7 +11,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { revertedRead } from "../test/fake-network";
-import { readVotePath } from "./domain-tree";
+import { readsDomainTree, readVotePath } from "./domain-tree";
 import {
   questVoteEnforcerAbi,
   type QuestVoteEnforcerConfig,
@@ -201,6 +201,35 @@ describe("readVotePath: the path a vote walks up to the DAO, each hop held by a 
         },
       });
       await expect(read(client)).rejects.toBe(failure);
+    }
+  });
+});
+
+describe("readsDomainTree: whether the chain's enforcer reads the domain tree, so the app signs its terms (ADRs 0157, 0159)", () => {
+  it("is true where the enforcer answers IS_DOMAIN_OF_ID, with that read alone", async () => {
+    const { client, reads } = chain({});
+    expect(await readsDomainTree(client, CONFIG)).toBe(true);
+    expect(reads).toEqual(["IS_DOMAIN_OF_ID"]);
+  });
+
+  it("is false where it reverts with no data: the enforcer on the quests, which reads the v2 terms only", async () => {
+    expect(await readsDomainTree(chain({ tree: false }).client, CONFIG)).toBe(
+      false,
+    );
+  });
+
+  it("rethrows any other failure: terms signed for the wrong enforcer would stop every vote through them", async () => {
+    const failures = [
+      new BaseError("HTTP request failed."),
+      revertedRead("IS_DOMAIN_OF_ID", "0x12345678"),
+    ];
+    for (const failure of failures) {
+      const { client } = chain({
+        domainTreeRead: () => {
+          throw failure;
+        },
+      });
+      await expect(readsDomainTree(client, CONFIG)).rejects.toBe(failure);
     }
   });
 });

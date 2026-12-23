@@ -2,6 +2,7 @@ import type { Delegation } from "@metamask/smart-accounts-kit";
 import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
 import {
   isAddressEqual,
+  size,
   zeroHash,
   type Address,
   type Hex,
@@ -18,6 +19,7 @@ import {
   deriveDelegationAccount,
   type DelegationAccount,
 } from "./delegation-account";
+import { maxDepthFor } from "./delegation-domain";
 import {
   buildDelegation,
   buildRelay,
@@ -32,6 +34,7 @@ import {
   type ManagerKey,
 } from "./manager-key";
 import { managerLinkHash, type DelegateLink } from "./manager-link";
+import { decodeEnforcerTerms, TREE_TERMS_LENGTH } from "./quest-vote-enforcer";
 import { DISABLE_CALL_GAS, isDisabled, revokeDelegation } from "./revocation";
 import type { SignedDelegation } from "./signing";
 import {
@@ -258,16 +261,28 @@ function rebuilderOf(
       "The delegation carries no QuestVoteEnforcer delegation terms of this deployment",
     );
   const known = [config.enforcer, FRAMEWORK.enforcers.timestamp];
+  const { domainId, capPerQuest } = terms;
+  // the layout is kept, and 224-byte terms only at the depth and on the live tree the app signs (ADR 0159)
+  const questVote = delegation.caveats.find((c) =>
+    isAddressEqual(c.enforcer, config.enforcer),
+  );
+  const tree =
+    questVote && size(questVote.terms) === TREE_TERMS_LENGTH
+      ? decodeEnforcerTerms(questVote.terms)
+      : null;
+  const isOnDomainTree = tree !== null;
   if (
     delegation.caveats.some(
       (c) => !known.some((e) => isAddressEqual(c.enforcer, e)),
     ) ||
-    validAfterOf(delegation) !== null
+    validAfterOf(delegation) !== null ||
+    (tree !== null &&
+      (tree.maxDepth !== maxDepthFor(config, domainId) ||
+        tree.snapshotRoot !== zeroHash))
   ) {
     throw new Error("The delegation carries caveats the follow cannot rebuild");
   }
   const expiresAt = expiryOf(delegation) ?? undefined;
-  const { domainId, capPerQuest } = terms;
   const authority = delegation.authority.toLowerCase();
 
   let build: (manager: Address, delegateLink: DelegateLink) => Delegation;
@@ -281,6 +296,7 @@ function rebuilderOf(
         domainId,
         capPerQuest,
         expiresAt,
+        isOnDomainTree,
       });
   } else if (
     parent &&
@@ -296,6 +312,7 @@ function rebuilderOf(
         domainId,
         capPerQuest,
         expiresAt,
+        isOnDomainTree,
       });
   } else {
     throw new Error(

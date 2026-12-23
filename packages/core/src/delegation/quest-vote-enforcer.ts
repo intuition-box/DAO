@@ -202,11 +202,27 @@ export type LinkedTerms = QuestVoteTerms & {
   delegateLink: Hex;
 };
 
-/** The terms of any Quest link, by the layout `QuestVoteEnforcer.getTermsInfo` reads. */
+/**
+ * What the enforcer on the domain tree reads besides: how many levels below
+ * its domain a link reaches, and the snapshot root, zero for the live tree
+ * (ADRs 0151, 0153).
+ */
+export type DepthAndRoot = { maxDepth: bigint; snapshotRoot: Hex };
+
+/** The terms of a link on the domain tree: every field of `QuestVoteEnforcer.Terms`. */
+export type TreeTerms = LinkedTerms & DepthAndRoot;
+
+/**
+ * The terms of any Quest link, as `QuestVoteEnforcer.getTermsInfo` reads them:
+ * the shorter layouts at `DEFAULT_MAX_DEPTH` with no snapshot root. 224-byte
+ * terms take the kind of the shorter layout that holds their other fields: a
+ * manager link when they name a manager and no delegate link, linked terms
+ * otherwise.
+ */
 export type EnforcerTerms =
-  | ({ kind: "delegation" } & QuestVoteTerms)
-  | ({ kind: "manager-link" } & ManagerLinkTerms)
-  | ({ kind: "linked" } & LinkedTerms);
+  | ({ kind: "delegation" } & QuestVoteTerms & DepthAndRoot)
+  | ({ kind: "manager-link" } & ManagerLinkTerms & DepthAndRoot)
+  | ({ kind: "linked" } & TreeTerms);
 
 const TERMS_ABI = [
   { type: "address" },
@@ -215,13 +231,31 @@ const TERMS_ABI = [
 ] as const;
 const MANAGER_TERMS_ABI = [...TERMS_ABI, { type: "address" }] as const;
 const LINKED_TERMS_ABI = [...MANAGER_TERMS_ABI, { type: "bytes32" }] as const;
+const TREE_TERMS_ABI = [
+  ...LINKED_TERMS_ABI,
+  { type: "uint256" },
+  { type: "bytes32" },
+] as const;
 
 /** `QuestVoteEnforcer.TERMS_LENGTH`: a delegation's or a relay's terms. */
 export const TERMS_LENGTH = 96;
 /** `QuestVoteEnforcer.MANAGER_TERMS_LENGTH`: a manager link's terms (ADR 0033). */
 export const MANAGER_TERMS_LENGTH = 128;
-/** `QuestVoteEnforcer.LINKED_TERMS_LENGTH`: terms naming the delegate's manager link (ADR 0039). Any other length reverts `InvalidTermsLength`. */
+/** `QuestVoteEnforcer.LINKED_TERMS_LENGTH`: terms naming the delegate's manager link (ADR 0039). */
 export const LINKED_TERMS_LENGTH = 160;
+/**
+ * `QuestVoteEnforcer.TREE_TERMS_LENGTH`: every field, which only the enforcer
+ * on the domain tree reads (ADRs 0151, 0153). Any other length reverts
+ * `InvalidTermsLength`.
+ */
+export const TREE_TERMS_LENGTH = 224;
+/** `QuestVoteEnforcer.DEFAULT_MAX_DEPTH`: the depth it reads on the three shorter layouts (ADR 0153). */
+export const DEFAULT_MAX_DEPTH = 5n;
+/** What the three shorter layouts read besides their own fields. */
+const SHORT_LAYOUT: DepthAndRoot = {
+  maxDepth: DEFAULT_MAX_DEPTH,
+  snapshotRoot: zeroHash,
+};
 
 export function encodeQuestVoteTerms({
   wallet,
@@ -265,6 +299,33 @@ export function encodeLinkedTerms({
   ]);
 }
 
+/**
+ * The 224-byte terms of a link on the domain tree (ADRs 0151, 0153). A depth
+ * past `MAX_PATH_HOPS` would revert `InvalidMaxDepth` on every vote, so it is
+ * a programming error here.
+ */
+export function encodeTreeTerms({
+  wallet,
+  domainId,
+  capPerQuest,
+  manager,
+  delegateLink,
+  maxDepth,
+  snapshotRoot,
+}: TreeTerms): Hex {
+  if (maxDepth < 0n || maxDepth > BigInt(MAX_PATH_HOPS))
+    throw new Error(`A link’s depth is 0 to ${MAX_PATH_HOPS}, not ${maxDepth}`);
+  return encodeAbiParameters(TREE_TERMS_ABI, [
+    wallet,
+    domainId,
+    capPerQuest,
+    manager,
+    delegateLink,
+    maxDepth,
+    snapshotRoot,
+  ]);
+}
+
 /** A delegation's 96-byte terms, or null for any other layout or length. */
 export function decodeQuestVoteTerms(terms: Hex): QuestVoteTerms | null {
   if (!isHex(terms) || size(terms) !== TERMS_LENGTH) return null;
@@ -274,8 +335,9 @@ export function decodeQuestVoteTerms(terms: Hex): QuestVoteTerms | null {
 
 /**
  * The terms of any Quest link, as `QuestVoteEnforcer.getTermsInfo` reads them,
- * or null where it reverts: a length other than 96, 128 or 160 bytes, or a
- * 128-byte manager link naming a zero manager.
+ * or null where it reverts: a length other than 96, 128, 160 or 224 bytes, a
+ * 128-byte manager link naming a zero manager, or a depth past
+ * `MAX_PATH_HOPS`.
  */
 export function decodeEnforcerTerms(terms: Hex): EnforcerTerms | null {
   if (!isHex(terms)) return null;
@@ -285,7 +347,13 @@ export function decodeEnforcerTerms(terms: Hex): EnforcerTerms | null {
         TERMS_ABI,
         terms,
       );
-      return { kind: "delegation", wallet, domainId, capPerQuest };
+      return {
+        kind: "delegation",
+        wallet,
+        domainId,
+        capPerQuest,
+        ...SHORT_LAYOUT,
+      };
     }
     case MANAGER_TERMS_LENGTH: {
       const [wallet, domainId, capPerQuest, manager] = decodeAbiParameters(
@@ -293,7 +361,14 @@ export function decodeEnforcerTerms(terms: Hex): EnforcerTerms | null {
         terms,
       );
       if (isAddressEqual(manager, zeroAddress)) return null;
-      return { kind: "manager-link", wallet, domainId, capPerQuest, manager };
+      return {
+        kind: "manager-link",
+        wallet,
+        domainId,
+        capPerQuest,
+        manager,
+        ...SHORT_LAYOUT,
+      };
     }
     case LINKED_TERMS_LENGTH: {
       const [wallet, domainId, capPerQuest, manager, delegateLink] =
@@ -305,7 +380,24 @@ export function decodeEnforcerTerms(terms: Hex): EnforcerTerms | null {
         capPerQuest,
         manager,
         delegateLink,
+        ...SHORT_LAYOUT,
       };
+    }
+    case TREE_TERMS_LENGTH: {
+      const [
+        wallet,
+        domainId,
+        capPerQuest,
+        manager,
+        delegateLink,
+        maxDepth,
+        snapshotRoot,
+      ] = decodeAbiParameters(TREE_TERMS_ABI, terms);
+      if (maxDepth > BigInt(MAX_PATH_HOPS)) return null;
+      const fields = { wallet, domainId, capPerQuest, manager };
+      return !isAddressEqual(manager, zeroAddress) && delegateLink === zeroHash
+        ? { kind: "manager-link", ...fields, maxDepth, snapshotRoot }
+        : { kind: "linked", ...fields, delegateLink, maxDepth, snapshotRoot };
     }
     default:
       return null;

@@ -32,6 +32,7 @@ import {
   encodeLinkedTerms,
   encodeManagerLinkTerms,
   encodeQuestVoteArgs,
+  encodeTreeTerms,
   questVoteEnforcerErrorsAbi,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -39,6 +40,7 @@ import type { SignedDelegation } from "./signing";
 import {
   buildVotesCall,
   chainCap,
+  isManagerLink,
   isOwnVote,
   percentOf,
   preflightCall,
@@ -607,6 +609,37 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
         ]),
       ),
     ).not.toThrow();
+  });
+
+  it("reads a manager link and a delegation of 224-byte terms as it reads the shorter ones (ADR 0159)", () => {
+    const tree = (manager: Address, delegateLink: Hex, maxDepth: bigint) =>
+      encodeTreeTerms({
+        wallet: A,
+        domainId: CONFIG.collectionId,
+        capPerQuest: parseEther("2"),
+        manager,
+        delegateLink,
+        maxDepth,
+        snapshotRoot: zeroHash,
+      });
+    const treeLink = {
+      ...mlA,
+      caveats: [
+        { ...mlA.caveats[0], terms: tree(DM_A, zeroHash, 8n) },
+        ...mlA.caveats.slice(1),
+      ],
+    };
+    const treeDelegation = link(
+      DM_A,
+      DM_C,
+      getDelegationHashOffchain(treeLink),
+      tree(zeroAddress, getDelegationHashOffchain(mlC), 8n),
+      "17",
+    );
+    expect(isManagerLink(treeLink, CONFIG)).toBe(true);
+    expect(isOwnVote([treeLink], DM_A, CONFIG)).toBe(true);
+    expect(isManagerLink(treeDelegation, CONFIG)).toBe(false);
+    expect(isOwnVote([treeDelegation, treeLink], DM_C, CONFIG)).toBe(false);
   });
 
   it("a chain through a delegation is delegated, even when it ends on the owner’s manager link", () => {

@@ -17,12 +17,13 @@ import {
   type Hex,
 } from "viem";
 
-import { keepsOrNarrows } from "./delegation-domain";
+import { keepsOrNarrows, maxDepthFor } from "./delegation-domain";
 import { FRAMEWORK } from "./framework";
 import { managerLinkHash, type DelegateLink } from "./manager-link";
 import {
   decodeEnforcerTerms,
   encodeLinkedTerms,
+  encodeTreeTerms,
   questVoteCaveat,
   type QuestVoteEnforcerConfig,
   type QuestVoteTerms,
@@ -39,7 +40,9 @@ import { freshSalt } from "./signing";
  * carries `QuestVoteEnforcer` with 160-byte terms naming the owner's wallet,
  * the domain, the cap per quest, no manager, and the hash of the delegate's
  * manager link (zero while the delegate has not onboarded), so the voice dies
- * with that link (ADR 0039). Only when the delegator sets one, the standard
+ * with that link (ADR 0039); where the enforcer reads the domain tree, the
+ * 224-byte terms add the depth `maxDepthFor` gives and a zero snapshot root
+ * (ADR 0159). Only when the delegator sets one, the standard
  * `TimestampEnforcer` is its expiry (ADR 0012). A redemption runs every caveat
  * of every link, so a relay can narrow what its parent allows, never widen it.
  * Each link is signed by its delegator's browser key (`signDelegationWithKey`).
@@ -126,24 +129,37 @@ export function delegationTerms(
   return null;
 }
 
-/** 160-byte terms with no manager and the delegate's link (ADR 0039); the wallet model's 96-byte terms when `delegateLink` is undefined. */
+/**
+ * Terms with no manager and the delegate's link (ADR 0039): 224 bytes at the
+ * domain's depth on the live tree where the enforcer reads the domain tree
+ * (ADR 0159), 160 elsewhere; the wallet model's 96-byte terms when
+ * `delegateLink` is undefined.
+ */
 function caveatsOf(
   config: QuestVoteEnforcerConfig,
   terms: QuestVoteTerms,
   delegateLink: DelegateLink | null | undefined,
   expiresAt: bigint | undefined,
+  isOnDomainTree: boolean,
 ): Caveat[] {
   const base = questVoteCaveat(config, terms); // validates the wallet and the domain
+  const linked = {
+    ...terms,
+    manager: zeroAddress,
+    delegateLink: delegateLink ?? zeroHash,
+  };
   const questVote =
     delegateLink === undefined
       ? base
       : {
           ...base,
-          terms: encodeLinkedTerms({
-            ...terms,
-            manager: zeroAddress,
-            delegateLink: delegateLink ?? zeroHash,
-          }),
+          terms: isOnDomainTree
+            ? encodeTreeTerms({
+                ...linked,
+                maxDepth: maxDepthFor(config, terms.domainId),
+                snapshotRoot: zeroHash,
+              })
+            : encodeLinkedTerms(linked),
         };
   return [
     questVote,
@@ -158,18 +174,24 @@ type ExpiryAndCap = {
   expiresAt?: bigint;
 };
 
-/** A delegation from the owner's DA (spec/plan/delegation-account.md "Chains"). */
-export type ManagerDelegationParams = ExpiryAndCap & {
-  config: QuestVoteEnforcerConfig;
-  /** The owner's live manager link: its DA is the delegator, its hash the authority. */
-  managerLink: Delegation;
-  /** The delegate's active delegation account (ADR 0036). */
-  delegateManager: Address;
-  /** The hash of the delegate's live manager link, from `delegateLinkOf`; null while the delegate has not onboarded (ADR 0039). */
-  delegateLink: DelegateLink | null;
-  /** The DAO, the quests collection (every quest) or one quest's atom (ADRs 0031, 0112). */
-  domainId: Hex;
+type DomainTree = {
+  /** Whether the chain's enforcer reads the domain tree (`readsDomainTree`); the 160-byte terms when false (ADR 0159). */
+  isOnDomainTree?: boolean;
 };
+
+/** A delegation from the owner's DA (spec/plan/delegation-account.md "Chains"). */
+export type ManagerDelegationParams = ExpiryAndCap &
+  DomainTree & {
+    config: QuestVoteEnforcerConfig;
+    /** The owner's live manager link: its DA is the delegator, its hash the authority. */
+    managerLink: Delegation;
+    /** The delegate's active delegation account (ADR 0036). */
+    delegateManager: Address;
+    /** The hash of the delegate's live manager link, from `delegateLinkOf`; null while the delegate has not onboarded (ADR 0039). */
+    delegateLink: DelegateLink | null;
+    /** The DAO, the quests collection (every quest) or one quest's atom (ADRs 0031, 0112). */
+    domainId: Hex;
+  };
 
 /** A delegation from the owner's voting account to a wallet (wallet model, spec/plan/quest-delegation.md). */
 export type WalletDelegationParams = ExpiryAndCap & {
@@ -206,12 +228,18 @@ export function buildDelegation(
         { wallet: ownerWallet, domainId, capPerQuest },
         undefined,
         expiresAt,
+        false,
       ),
       salt: freshSalt(),
       signature: "0x",
     };
   }
-  const { managerLink, delegateManager, delegateLink } = params;
+  const {
+    managerLink,
+    delegateManager,
+    delegateLink,
+    isOnDomainTree = false,
+  } = params;
   const caveat = managerLink.caveats.find((c) =>
     isAddressEqual(c.enforcer, config.enforcer),
   );
@@ -236,6 +264,7 @@ export function buildDelegation(
       { wallet: link.wallet, domainId, capPerQuest },
       delegateLink,
       expiresAt,
+      isOnDomainTree,
     ),
     salt: freshSalt(),
     signature: "0x",
@@ -255,14 +284,15 @@ type RelayNarrowing = {
 };
 
 /** A relay from a carrier's DA (spec/plan/delegation-account.md "Chains"). */
-export type ManagerRelayParams = RelayNarrowing & {
-  /** The carrier's DA, the parent's delegate. */
-  carrierManager: Address;
-  /** The next delegate's active DA (ADR 0036). */
-  nextManager: Address;
-  /** The hash of the next delegate's live manager link, from `delegateLinkOf`; null while it has not onboarded (ADR 0039). */
-  delegateLink: DelegateLink | null;
-};
+export type ManagerRelayParams = RelayNarrowing &
+  DomainTree & {
+    /** The carrier's DA, the parent's delegate. */
+    carrierManager: Address;
+    /** The next delegate's active DA (ADR 0036). */
+    nextManager: Address;
+    /** The hash of the next delegate's live manager link, from `delegateLinkOf`; null while it has not onboarded (ADR 0039). */
+    delegateLink: DelegateLink | null;
+  };
 
 /** A relay from a carrier's wallet (wallet model, spec/plan/quest-delegation.md). */
 export type WalletRelayParams = RelayNarrowing & {
@@ -288,10 +318,15 @@ export function buildRelay(
   params: ManagerRelayParams | WalletRelayParams,
 ): Delegation {
   const { config, parent, domainId, capPerQuest, expiresAt } = params;
-  const [carrier, next, delegateLink] =
+  const [carrier, next, delegateLink, isOnDomainTree] =
     "carrierManager" in params
-      ? [params.carrierManager, params.nextManager, params.delegateLink]
-      : [params.carrierWallet, params.nextWallet, undefined];
+      ? [
+          params.carrierManager,
+          params.nextManager,
+          params.delegateLink,
+          params.isOnDomainTree ?? false,
+        ]
+      : [params.carrierWallet, params.nextWallet, undefined, false];
   if (!isAddressEqual(parent.delegate, carrier))
     throw new Error("The carrier is not the parent delegation’s delegate");
   const terms = delegationTerms(parent, config);
@@ -327,6 +362,7 @@ export function buildRelay(
       { wallet: terms.wallet, domainId: domain, capPerQuest: cap },
       delegateLink,
       expiresAt,
+      isOnDomainTree,
     ),
     salt: freshSalt(),
     signature: "0x",

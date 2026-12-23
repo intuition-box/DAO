@@ -12,6 +12,7 @@ import {
   isAddressEqual,
   parseAbi,
   toFunctionSelector,
+  zeroHash,
   type Account,
   type Address,
   type Chain,
@@ -23,10 +24,12 @@ import {
 
 import { multivaultV2Abi } from "../intuition/abi";
 import type { DelegationAccount } from "./delegation-account";
+import { maxDepthFor } from "./delegation-domain";
 import { FRAMEWORK } from "./framework";
 import {
   decodeEnforcerTerms,
   encodeManagerLinkTerms,
+  encodeTreeTerms,
   type ManagerLinkTerms,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -158,7 +161,8 @@ function readManagerTerms(
 /**
  * The unsigned manager link of `wallet` to its DA `manager` (any version, ADR 0036). Its domain is
  * the DAO where the deployment has a DAO level, so the member’s own votes reach every domain, and
- * the collection where it has none (ADR 0152).
+ * the collection where it has none (ADR 0152). Where the enforcer reads the domain tree, its terms
+ * are the 224-byte ones at the depth `maxDepthFor` gives, on the live tree (ADR 0159).
  */
 export async function buildManagerLink({
   config,
@@ -166,6 +170,7 @@ export async function buildManagerLink({
   capPerQuest,
   manager,
   salt = freshSalt(),
+  isOnDomainTree = false,
 }: {
   config: QuestVoteEnforcerConfig;
   wallet: Address;
@@ -175,6 +180,8 @@ export async function buildManagerLink({
   manager: DelegationAccount;
   /** Fresh by default: `disableDelegation` blacklists a hash forever. */
   salt?: Hex;
+  /** Whether the chain's enforcer reads the domain tree (`readsDomainTree`); the 128-byte terms when false. */
+  isOnDomainTree?: boolean;
 }): Promise<Delegation> {
   if (!isAddressEqual(manager.wallet, wallet))
     throw new Error(
@@ -183,6 +190,12 @@ export async function buildManagerLink({
   if (capPerQuest <= 0n)
     throw new Error("A manager link’s cap per quest is above zero");
   const votingAccount = await deriveVotingAccount(config.chainId, wallet);
+  const terms = {
+    wallet,
+    domainId: config.daoId ?? config.collectionId,
+    capPerQuest,
+    manager: manager.address,
+  };
   return {
     delegate: manager.address,
     delegator: votingAccount.address,
@@ -190,12 +203,14 @@ export async function buildManagerLink({
     caveats: [
       {
         enforcer: config.enforcer,
-        terms: encodeManagerLinkTerms({
-          wallet,
-          domainId: config.daoId ?? config.collectionId,
-          capPerQuest,
-          manager: manager.address,
-        }),
+        terms: isOnDomainTree
+          ? encodeTreeTerms({
+              ...terms,
+              delegateLink: zeroHash,
+              maxDepth: maxDepthFor(config, terms.domainId),
+              snapshotRoot: zeroHash,
+            })
+          : encodeManagerLinkTerms(terms),
         args: "0x",
       },
       ...frameworkCaveats(config, wallet),

@@ -102,8 +102,14 @@ const walletOf = (account: PrivateKeyAccount) =>
     }),
   });
 
-/** Member `index` (0..3): wallet key `index`, browser key `index + 4`. */
-export async function member(index: number): Promise<Member> {
+/**
+ * Member `index` (0..3): wallet key `index`, browser key `index + 4`; its
+ * manager link in the 224-byte terms with `isOnDomainTree` (ADR 0159).
+ */
+export async function member(
+  index: number,
+  { isOnDomainTree }: { isOnDomainTree?: boolean } = {},
+): Promise<Member> {
   const owner = privateKeyToAccount(KEYS[index]);
   const key = {
     address: privateKeyToAccount(KEYS[index + 4]).address,
@@ -117,6 +123,7 @@ export async function member(index: number): Promise<Member> {
     wallet: owner.address,
     capPerQuest: parseEther("5"),
     manager,
+    isOnDomainTree,
   });
   const link = await signManagerLink(walletOf(owner), unsigned, CONFIG);
   const shape = await delegateLinkOf(CONFIG, owner.address, link);
@@ -140,7 +147,13 @@ export function delegate(
     capPerQuest = parseEther("1"),
     domainId = CONFIG.collectionId,
     expiresAt,
-  }: { capPerQuest?: bigint; domainId?: Hex; expiresAt?: bigint } = {},
+    isOnDomainTree,
+  }: {
+    capPerQuest?: bigint;
+    domainId?: Hex;
+    expiresAt?: bigint;
+    isOnDomainTree?: boolean;
+  } = {},
 ): Promise<SignedDelegation> {
   const unsigned = buildDelegation({
     config: CONFIG,
@@ -150,6 +163,7 @@ export function delegate(
     domainId,
     capPerQuest,
     expiresAt,
+    isOnDomainTree,
   });
   return signDelegationWithKey(from.key, unsigned, CHAIN);
 }
@@ -159,7 +173,11 @@ export function relay(
   carrier: Member,
   parent: SignedDelegation,
   next: Member,
-  { capPerQuest, domainId }: { capPerQuest?: bigint; domainId?: Hex } = {},
+  {
+    capPerQuest,
+    domainId,
+    isOnDomainTree,
+  }: { capPerQuest?: bigint; domainId?: Hex; isOnDomainTree?: boolean } = {},
 ): Promise<SignedDelegation> {
   const unsigned = buildRelay({
     config: CONFIG,
@@ -169,6 +187,7 @@ export function relay(
     delegateLink: next.delegateLink,
     capPerQuest,
     domainId,
+    isOnDomainTree,
   });
   return signDelegationWithKey(carrier.key, unsigned, CHAIN);
 }

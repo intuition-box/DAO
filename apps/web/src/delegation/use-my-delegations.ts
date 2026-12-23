@@ -17,6 +17,7 @@ import {
   buildRelay,
   delegationTerms,
 } from "@intuition-box/core/delegation/delegations";
+import { readsDomainTree } from "@intuition-box/core/delegation/domain-tree";
 import {
   keyAccount,
   signDelegationWithKey,
@@ -534,6 +535,9 @@ export function useMyDelegations() {
         saveRun.done += 1;
         report?.({ phase: "done" });
       }
+      // the proxy's enforcer decides the terms' layout, read once for the relays (ADR 0159)
+      const isOnDomainTree =
+        sign.length > 0 && (await readsDomainTree(ctx.client, ctx.config));
       for (const [i, { parent, delegate, domainId, cap }] of sign.entries()) {
         const report = reporter(onProgress, `relay:${i}`);
         const voice = voices.find(
@@ -552,6 +556,7 @@ export function useMyDelegations() {
           delegateLink: next.delegateLink,
           domainId,
           capPerQuest: cap,
+          isOnDomainTree,
         });
         hashes.push(
           ...(await signAndPublish(
@@ -695,6 +700,10 @@ export function useMyDelegations() {
           saveRun.done += 1;
           report?.({ phase: "done" });
         }
+        // the proxy's enforcer decides the terms' layout, read once for the delegations (ADR 0159)
+        const isOnDomainTree =
+          plan.sign.length > 0 &&
+          (await readsDomainTree(ctx.client, ctx.config));
         for (const [i, { delegate, domainId, cap }] of plan.sign.entries()) {
           const report = reporter(onProgress, `sign:${i}`);
           const to = await delegateSide(side, delegate);
@@ -705,6 +714,7 @@ export function useMyDelegations() {
             delegateLink: to.delegateLink,
             domainId,
             capPerQuest: cap,
+            isOnDomainTree,
           });
           saveRun.hashes.push(
             ...(await signAndPublish(

@@ -17,6 +17,7 @@ import { INTUITION_NETWORKS } from "../intuition/network";
 import { ENFORCER_MANIFESTS } from "./deployments";
 import {
   ARGS_ABI,
+  DEFAULT_MAX_DEPTH,
   DELEGATE_CLOSES,
   MAX_PATH_HOPS,
   DELEGATE_OPENS,
@@ -24,12 +25,14 @@ import {
   MANAGER_TERMS_LENGTH,
   MAX_TERMS_PER_CALL,
   TERMS_LENGTH,
+  TREE_TERMS_LENGTH,
   decodeEnforcerTerms,
   decodeQuestVoteTerms,
   encodeLinkedTerms,
   encodeManagerLinkTerms,
   encodeQuestVoteArgs,
   encodeQuestVoteTerms,
+  encodeTreeTerms,
   questVoteEnforcerAbi,
   questVoteEnforcerErrorsAbi,
   questVoteCaveat,
@@ -341,11 +344,16 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
     domainId: COLLECTION,
     capPerQuest: 5n * 10n ** 18n,
   };
+  /** What `getTermsInfo` reads on the three shorter layouts (ADR 0153). */
+  const SHORT_LAYOUT = { maxDepth: DEFAULT_MAX_DEPTH, snapshotRoot: zeroHash };
 
-  it("the lengths are the contract’s TERMS_LENGTH, MANAGER_TERMS_LENGTH, LINKED_TERMS_LENGTH", () => {
-    expect([TERMS_LENGTH, MANAGER_TERMS_LENGTH, LINKED_TERMS_LENGTH]).toEqual([
-      96, 128, 160,
-    ]);
+  it("the lengths are the contract’s TERMS_LENGTH, MANAGER_TERMS_LENGTH, LINKED_TERMS_LENGTH, TREE_TERMS_LENGTH", () => {
+    expect([
+      TERMS_LENGTH,
+      MANAGER_TERMS_LENGTH,
+      LINKED_TERMS_LENGTH,
+      TREE_TERMS_LENGTH,
+    ]).toEqual([96, 128, 160, 224]);
   });
 
   it("a manager link is abi.encode(wallet, domainId, capPerQuest, manager), 128 bytes, and decodes back", () => {
@@ -366,6 +374,7 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
       kind: "manager-link",
       ...base,
       manager: MANAGER,
+      ...SHORT_LAYOUT,
     });
   });
 
@@ -399,6 +408,7 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
       ...base,
       manager: zeroAddress,
       delegateLink: LINK,
+      ...SHORT_LAYOUT,
     });
   });
 
@@ -413,6 +423,7 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
       ...base,
       manager: MANAGER,
       delegateLink: zeroHash,
+      ...SHORT_LAYOUT,
     });
   });
 
@@ -420,6 +431,7 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
     expect(decodeEnforcerTerms(encodeQuestVoteTerms(base))).toEqual({
       kind: "delegation",
       ...base,
+      ...SHORT_LAYOUT,
     });
   });
 
@@ -436,7 +448,7 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
     expect(decodeEnforcerTerms(zeroManager)).toBeNull();
   });
 
-  it.each([0, 32, 64, 95, 97, 127, 129, 159, 161, 192])(
+  it.each([0, 32, 64, 95, 97, 127, 129, 159, 161, 192, 223, 225, 256])(
     "%i bytes decode to null: the enforcer reverts InvalidTermsLength",
     (n) => {
       expect(decodeEnforcerTerms(`0x${"11".repeat(n)}`)).toBeNull();
@@ -462,6 +474,133 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
         }),
       ),
     ).toBeNull();
+  });
+});
+
+describe("QuestVoteEnforcer terms on the domain tree (ADRs 0151, 0153, 0159)", () => {
+  const MANAGER: Address = "0x3333333333333333333333333333333333333333";
+  const LINK: Hex = `0x${"1e".repeat(32)}`;
+  const ROOT: Hex = `0x${"5a".repeat(32)}`;
+  const tree = {
+    wallet: WALLET,
+    domainId: COLLECTION,
+    capPerQuest: 5n * 10n ** 18n,
+    manager: MANAGER,
+    delegateLink: LINK,
+    maxDepth: 8n,
+    snapshotRoot: ROOT,
+  };
+  const TREE_TYPES = [
+    { type: "address" },
+    { type: "bytes32" },
+    { type: "uint256" },
+    { type: "address" },
+    { type: "bytes32" },
+    { type: "uint256" },
+    { type: "bytes32" },
+  ] as const;
+  /**
+   * `cast abi-encode "f(address,bytes32,uint256,address,bytes32,uint256,bytes32)"`
+   * of `tree`: the words of `abi.encode(Terms)`, whose fields are all static.
+   */
+  const CAST_TREE: Hex = `0x${[
+    "0000000000000000000000001111111111111111111111111111111111111111",
+    "c0".repeat(32),
+    "0000000000000000000000000000000000000000000000004563918244f40000",
+    "0000000000000000000000003333333333333333333333333333333333333333",
+    "1e".repeat(32),
+    "0000000000000000000000000000000000000000000000000000000000000008",
+    "5a".repeat(32),
+  ].join("")}`;
+
+  it("are abi.encode(Terms) with every field, TREE_TERMS_LENGTH bytes", () => {
+    const encoded = encodeTreeTerms(tree);
+    expect(encoded).toBe(CAST_TREE);
+    expect(size(encoded)).toBe(TREE_TERMS_LENGTH);
+  });
+
+  it("decode to a manager link when they name a manager and no delegate link", () => {
+    const managerLink = {
+      ...tree,
+      delegateLink: zeroHash,
+      snapshotRoot: zeroHash,
+    };
+    expect(decodeEnforcerTerms(encodeTreeTerms(managerLink))).toEqual({
+      kind: "manager-link",
+      wallet: WALLET,
+      domainId: COLLECTION,
+      capPerQuest: tree.capPerQuest,
+      manager: MANAGER,
+      maxDepth: 8n,
+      snapshotRoot: zeroHash,
+    });
+  });
+
+  it("decode to linked terms when they name no manager: a delegation or a relay, its delegate link zero or not", () => {
+    for (const delegateLink of [LINK, zeroHash]) {
+      const linked = { ...tree, manager: zeroAddress, delegateLink };
+      expect(decodeEnforcerTerms(encodeTreeTerms(linked))).toEqual({
+        kind: "linked",
+        ...linked,
+      });
+    }
+  });
+
+  it("decode to linked terms when they name a manager and a delegate link, as the 160-byte layout does", () => {
+    expect(decodeEnforcerTerms(CAST_TREE)).toEqual({ kind: "linked", ...tree });
+  });
+
+  it("read every depth from 0 to MAX_PATH_HOPS", () => {
+    for (const maxDepth of [0n, 1n, BigInt(MAX_PATH_HOPS)]) {
+      expect(
+        decodeEnforcerTerms(encodeTreeTerms({ ...tree, maxDepth }))?.maxDepth,
+      ).toBe(maxDepth);
+    }
+  });
+
+  it("decode to null deeper than MAX_PATH_HOPS: the enforcer reverts InvalidMaxDepth", () => {
+    const tooDeep = encodeAbiParameters(TREE_TYPES, [
+      WALLET,
+      COLLECTION,
+      tree.capPerQuest,
+      zeroAddress,
+      LINK,
+      BigInt(MAX_PATH_HOPS) + 1n,
+      zeroHash,
+    ]);
+    expect(decodeEnforcerTerms(tooDeep)).toBeNull();
+  });
+
+  it("are never encoded at a depth the enforcer refuses", () => {
+    expect(() =>
+      encodeTreeTerms({ ...tree, maxDepth: BigInt(MAX_PATH_HOPS) + 1n }),
+    ).toThrow("A link’s depth is 0 to 8, not 9");
+    expect(() => encodeTreeTerms({ ...tree, maxDepth: -1n })).toThrow(
+      "A link’s depth is 0 to 8, not -1",
+    );
+  });
+
+  it("the three shorter layouts read DEFAULT_MAX_DEPTH and no snapshot root, as getTermsInfo reads them", () => {
+    expect(DEFAULT_MAX_DEPTH).toBe(5n);
+    const base = {
+      wallet: WALLET,
+      domainId: COLLECTION,
+      capPerQuest: tree.capPerQuest,
+    };
+    for (const terms of [
+      encodeQuestVoteTerms(base),
+      encodeManagerLinkTerms({ ...base, manager: MANAGER }),
+      encodeLinkedTerms({ ...base, manager: zeroAddress, delegateLink: LINK }),
+    ]) {
+      expect(decodeEnforcerTerms(terms)).toMatchObject({
+        maxDepth: DEFAULT_MAX_DEPTH,
+        snapshotRoot: zeroHash,
+      });
+    }
+  });
+
+  it("the 96-byte decoder reads none of them", () => {
+    expect(decodeQuestVoteTerms(CAST_TREE)).toBeNull();
   });
 });
 

@@ -15,7 +15,9 @@ import {
   parseAbiParameters,
   parseEther,
   recoverTypedDataAddress,
+  size,
   toHex,
+  zeroHash,
   type Address,
   type Hex,
   type PublicClient,
@@ -35,9 +37,12 @@ import {
   signManagerLink,
 } from "./manager-link";
 import {
+  DEFAULT_MAX_DEPTH,
+  TREE_TERMS_LENGTH,
   decodeEnforcerTerms,
   encodeManagerLinkTerms,
   encodeQuestVoteTerms,
+  encodeTreeTerms,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
 import { delegationTypedData } from "./signing";
@@ -310,6 +315,8 @@ describe("buildManagerLink", () => {
       domainId: CONFIG.collectionId,
       capPerQuest: parseEther("1"),
       manager: dm.address,
+      maxDepth: DEFAULT_MAX_DEPTH,
+      snapshotRoot: zeroHash,
     });
     // Carried review item: delegate == terms.manager.
     expect(terms?.kind === "manager-link" && terms.manager).toBe(link.delegate);
@@ -385,6 +392,63 @@ describe("buildManagerLink", () => {
     expect(terms?.kind === "manager-link" && terms.domainId).toBe(
       CONFIG.collectionId,
     );
+  });
+
+  it("signs the 224-byte terms where the enforcer reads the domain tree: the DAO at depth 8, no delegate link, the live tree (ADR 0159)", async () => {
+    const dm = await deriveDelegationAccount(CHAIN, OWNER.address);
+    const link = await buildManagerLink({
+      config: { ...CONFIG, daoId: DAO },
+      wallet: OWNER.address,
+      capPerQuest: parseEther("1"),
+      manager: dm,
+      isOnDomainTree: true,
+    });
+    const [caveat] = link.caveats;
+    expect(caveat.terms).toBe(
+      encodeTreeTerms({
+        wallet: OWNER.address,
+        domainId: DAO,
+        capPerQuest: parseEther("1"),
+        manager: dm.address,
+        delegateLink: zeroHash,
+        maxDepth: 8n,
+        snapshotRoot: zeroHash,
+      }),
+    );
+    expect(decodeEnforcerTerms(caveat.terms)?.kind).toBe("manager-link");
+    expect(link.caveats.slice(1)).toEqual(
+      frameworkCaveats(CONFIG, OWNER.address),
+    );
+  });
+
+  it("signs the 128-byte terms where the enforcer does not read the domain tree, or nobody says", async () => {
+    for (const isOnDomainTree of [false, undefined]) {
+      const link = await buildManagerLink({
+        config: CONFIG,
+        wallet: OWNER.address,
+        capPerQuest: 1n,
+        manager: await deriveDelegationAccount(CHAIN, OWNER.address),
+        isOnDomainTree,
+      });
+      expect(size(link.caveats[0].terms)).toBe(128);
+    }
+  });
+
+  it("is a link the app accepts and signs on the domain tree too: delegateLinkOf and signManagerLink take it", async () => {
+    const link = await buildManagerLink({
+      config: CONFIG,
+      wallet: OWNER.address,
+      capPerQuest: 1n,
+      manager: await deriveDelegationAccount(CHAIN, OWNER.address),
+      isOnDomainTree: true,
+    });
+    expect(size(link.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
+    expect(await delegateLinkOf(CONFIG, OWNER.address, link)).toEqual({
+      ok: true,
+      delegateLink: managerLinkHash(link),
+    });
+    const signed = await signManagerLink(walletOf(OWNER), link, CONFIG);
+    expect(signed.hash).toBe(managerLinkHash(link));
   });
 
   it("draws a fresh salt for each link when none is given", async () => {

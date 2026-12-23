@@ -10,6 +10,7 @@ import {
   getAddress,
   hexToBigInt,
   parseEther,
+  size,
   zeroAddress,
   zeroHash,
   type Address,
@@ -38,7 +39,9 @@ import {
   decodeEnforcerTerms,
   encodeLinkedTerms,
   encodeQuestVoteTerms,
+  encodeTreeTerms,
   LINKED_TERMS_LENGTH,
+  TREE_TERMS_LENGTH,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
 import { deriveVotingAccount } from "./voting-account";
@@ -271,6 +274,122 @@ describe('buildDelegation: the owner’s delegation account to the delegate’s 
     expect(() =>
       delegation({ managerLink: { ...linkA, delegate: dmB.address } }),
     ).toThrow(/manager link/);
+  });
+});
+
+/** A's manager link in the 224-byte terms, on the DAO at depth 8 (ADR 0159). */
+const treeLinkA = await buildManagerLink({
+  config: WITH_DAO,
+  wallet: A,
+  capPerQuest: TWO,
+  manager: dmA,
+  isOnDomainTree: true,
+});
+
+describe("delegations and relays where the enforcer reads the domain tree (ADR 0159)", () => {
+  const onTree = (domainId: Hex, managerLink: Delegation = treeLinkA) =>
+    delegation({
+      config: WITH_DAO,
+      managerLink,
+      domainId,
+      isOnDomainTree: true,
+    });
+  const terms = (domainId: Hex, maxDepth: bigint, delegateLink: Hex) =>
+    encodeTreeTerms({
+      wallet: A,
+      domainId,
+      capPerQuest: TWO,
+      manager: zeroAddress,
+      delegateLink,
+      maxDepth,
+      snapshotRoot: zeroHash,
+    });
+
+  it("a delegation on every quest signs the 224-byte terms at depth 8: no manager, the delegate’s link, the live tree", () => {
+    const d = onTree(CONFIG.collectionId);
+    expect(d.caveats.map((c) => c.enforcer)).toEqual([CONFIG.enforcer]);
+    expect(d.caveats[0].terms).toBe(terms(CONFIG.collectionId, 8n, linkHashB));
+    expect(d.authority).toBe(managerLinkHash(treeLinkA));
+  });
+
+  it("a delegation on one quest signs depth 0: that quest alone", () => {
+    expect(onTree(QUEST).caveats[0].terms).toBe(terms(QUEST, 0n, linkHashB));
+  });
+
+  it("hangs below a manager link signed before the domain tree just as well", () => {
+    const d = onTree(CONFIG.collectionId, linkA);
+    expect(d.authority).toBe(managerLinkHash(linkA));
+    expect(size(d.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
+  });
+
+  it("names a zero delegate link when the delegate has not onboarded, and keeps an expiry", () => {
+    const d = delegation({
+      config: WITH_DAO,
+      managerLink: treeLinkA,
+      domainId: CONFIG.collectionId,
+      delegateLink: null,
+      expiresAt: SIGNED + 60n,
+      isOnDomainTree: true,
+    });
+    expect(d.caveats[0].terms).toBe(terms(CONFIG.collectionId, 8n, zeroHash));
+    expect(expiryOf(d)).toBe(SIGNED + 60n);
+  });
+
+  it("a relay signs the depth of its own domain: kept at 8, narrowed to one quest at 0", () => {
+    const parent = onTree(CONFIG.collectionId);
+    const kept = relay(parent, { config: WITH_DAO, isOnDomainTree: true });
+    const narrowed = relay(parent, {
+      config: WITH_DAO,
+      domainId: QUEST,
+      isOnDomainTree: true,
+    });
+    const relayed = (domainId: Hex, maxDepth: bigint) =>
+      encodeTreeTerms({
+        wallet: A,
+        domainId,
+        capPerQuest: TWO,
+        manager: zeroAddress,
+        delegateLink: linkHashC,
+        maxDepth,
+        snapshotRoot: zeroHash,
+      });
+    expect(kept.caveats[0].terms).toBe(relayed(CONFIG.collectionId, 8n));
+    expect(narrowed.caveats[0].terms).toBe(relayed(QUEST, 0n));
+  });
+
+  it("a relay of a voice signed before the domain tree signs the 224-byte terms too: every link checks its own", () => {
+    const r = relay(delegation({ config: WITH_DAO }), {
+      config: WITH_DAO,
+      isOnDomainTree: true,
+    });
+    expect(size(r.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
+  });
+
+  it("delegationTerms reads them as it reads the 160-byte terms", () => {
+    expect(delegationTerms(onTree(QUEST), WITH_DAO)).toEqual({
+      wallet: A,
+      domainId: QUEST,
+      capPerQuest: TWO,
+      delegateLink: linkHashB,
+    });
+    expect(
+      delegationTerms(
+        relay(onTree(CONFIG.collectionId), {
+          config: WITH_DAO,
+          isOnDomainTree: true,
+        }),
+        WITH_DAO,
+      ),
+    ).toEqual({
+      wallet: A,
+      domainId: CONFIG.collectionId,
+      capPerQuest: TWO,
+      delegateLink: linkHashC,
+    });
+  });
+
+  it("delegationTerms reads no manager link’s 224-byte terms", () => {
+    expect(delegationTerms(treeLinkA, WITH_DAO)).toBeNull();
   });
 });
 

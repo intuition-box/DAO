@@ -41,6 +41,19 @@ async function readIsDomainOf(
 }
 
 /**
+ * Whether the chain's enforcer reads the domain tree, so the app signs its
+ * 224-byte terms there and the shorter ones elsewhere (ADR 0159). Read at
+ * each signature: a page open across the Safe's upgrade signs what the
+ * proxy reads then.
+ */
+export async function readsDomainTree(
+  client: Reads,
+  config: QuestVoteEnforcerConfig,
+): Promise<boolean> {
+  return (await readIsDomainOf(client, config)) !== null;
+}
+
+/**
  * The path of a vote on `questId` and the admin of each hop. A quest hangs
  * from the quests, which hang from the DAO (ADR 0134). On the enforcer on the
  * domain tree, each hop takes the first admin of `admins` the enforcer lists

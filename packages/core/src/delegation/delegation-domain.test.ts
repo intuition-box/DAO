@@ -1,7 +1,8 @@
 import type { Hex } from "viem";
 import { describe, expect, it } from "vitest";
 
-import { coversQuest, keepsOrNarrows } from "./delegation-domain";
+import { coversQuest, keepsOrNarrows, maxDepthFor } from "./delegation-domain";
+import { MAX_PATH_HOPS } from "./quest-vote-enforcer";
 
 // Placeholders: never the deployed ids.
 const DAO: Hex = `0x${"da".repeat(32)}`;
@@ -110,5 +111,27 @@ describe("keepsOrNarrows: a relay keeps or narrows its parent’s domain, never 
     expect(keepsOrNarrows(WITH_DAO, COLLECTION, `0x${"DA".repeat(32)}`)).toBe(
       false,
     );
+  });
+});
+
+describe("maxDepthFor: the depth the app signs until members choose one (ADR 0159)", () => {
+  it("is MAX_PATH_HOPS on the quests collection: every quest, and whatever is filed under the quests", () => {
+    expect(MAX_PATH_HOPS).toBe(8);
+    expect(maxDepthFor(WITH_DAO, COLLECTION)).toBe(8n);
+    expect(maxDepthFor(NO_DAO, COLLECTION)).toBe(8n);
+  });
+
+  it("is 0 on one quest: that quest alone", () => {
+    expect(maxDepthFor(WITH_DAO, QUEST)).toBe(0n);
+    expect(maxDepthFor(NO_DAO, QUEST)).toBe(0n);
+  });
+
+  it("is MAX_PATH_HOPS on the DAO, which the manager link names (ADRs 0152, 0153)", () => {
+    expect(maxDepthFor(WITH_DAO, DAO)).toBe(8n);
+  });
+
+  it("compares term ids whatever their case", () => {
+    expect(maxDepthFor(WITH_DAO, `0x${"C0".repeat(32)}`)).toBe(8n);
+    expect(maxDepthFor(WITH_DAO, `0x${"DA".repeat(32)}`)).toBe(8n);
   });
 });

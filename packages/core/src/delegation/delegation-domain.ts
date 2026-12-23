@@ -1,6 +1,9 @@
 import type { Hex } from "viem";
 
-import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import {
+  MAX_PATH_HOPS,
+  type QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 
 /**
  * A delegation's domain (spec/CONTEXT.md "Domain", ADRs 0031, 0112), as
@@ -64,4 +67,14 @@ export function keepsOrNarrows(
     same(parentId, domainId) ||
     depthOf(levels, domainId) > depthOf(levels, parentId)
   );
+}
+
+/**
+ * The depth the app signs on a link on `domainId`, until members choose one
+ * (ADR 0159): `MAX_PATH_HOPS` on the DAO and on the collection, so a link on
+ * every quest also reaches what is filed under the quests, and 0 on one
+ * quest, that quest alone.
+ */
+export function maxDepthFor(levels: DomainLevels, domainId: Hex): bigint {
+  return depthOf(levels, domainId) === QUEST_DEPTH ? 0n : BigInt(MAX_PATH_HOPS);
 }

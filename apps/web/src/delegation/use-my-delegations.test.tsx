@@ -5,7 +5,12 @@ import {
   decodeManagerPublication,
   type ManagerPublication,
 } from "@intuition-box/core/delegation/publication";
-import type { QuestVoteEnforcerConfig } from "@intuition-box/core/delegation/quest-vote-enforcer";
+import {
+  decodeEnforcerTerms,
+  LINKED_TERMS_LENGTH,
+  TREE_TERMS_LENGTH,
+  type QuestVoteEnforcerConfig,
+} from "@intuition-box/core/delegation/quest-vote-enforcer";
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   CHAIN,
@@ -19,7 +24,7 @@ import {
   resetNet,
 } from "@intuition-box/core/test/fake-network";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { getAddress, parseEther } from "viem";
+import { getAddress, parseEther, size, zeroHash } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { wrapper } from "@/test/delegation-harness";
@@ -505,6 +510,67 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
         parseEther("3"),
       ],
     ]);
+  });
+
+  it("signs the delegations and relays in the 224-byte terms where the enforcer reads the domain tree: every quest at depth 8, one quest at 0 (ADR 0159)", async () => {
+    await funded();
+    net.domainTree = true;
+    await publishDelegation(config, OTHER, OWNER.address, {
+      cap: parseEther("10"),
+      domainId: QUEST,
+    });
+    const { result } = await loaded();
+    await act(() =>
+      result.current.save({
+        total: parseEther("2"),
+        rows: [
+          {
+            delegate: DELEGATE.address,
+            percent: 100,
+            domainId: config.collectionId,
+          },
+        ],
+      }),
+    );
+    const layout = ({ delegation }: ManagerPublication) => {
+      const { terms } = delegation.caveats[0];
+      const read = decodeEnforcerTerms(terms);
+      return [size(terms), read?.domainId, read?.maxDepth, read?.snapshotRoot];
+    };
+    expect(
+      pinnedPublications()
+        .filter((p) => p.kind === "delegation")
+        .map(layout),
+    ).toEqual([[TREE_TERMS_LENGTH, config.collectionId, 8n, zeroHash]]);
+    expect(pinnedRelays().map(layout)).toEqual([
+      [TREE_TERMS_LENGTH, QUEST, 0n, zeroHash],
+    ]);
+  });
+
+  it("signs the 160-byte terms where the enforcer is the one on the quests", async () => {
+    await funded();
+    await publishDelegation(config, OTHER, OWNER.address, {
+      cap: parseEther("10"),
+      domainId: QUEST,
+    });
+    const { result } = await loaded();
+    await act(() =>
+      result.current.save({
+        total: parseEther("2"),
+        rows: [
+          {
+            delegate: DELEGATE.address,
+            percent: 100,
+            domainId: config.collectionId,
+          },
+        ],
+      }),
+    );
+    expect(
+      pinnedPublications().map(({ delegation }) =>
+        size(delegation.caveats[0].terms),
+      ),
+    ).toEqual([LINKED_TERMS_LENGTH, LINKED_TERMS_LENGTH]);
   });
 
   it("a changed split revokes the changed relay by a DA operation the key sends, then signs the new one", async () => {
