@@ -37,7 +37,6 @@ import {
   signManagerLink,
 } from "./manager-link";
 import {
-  DEFAULT_MAX_DEPTH,
   TREE_TERMS_LENGTH,
   decodeEnforcerTerms,
   encodeManagerLinkTerms,
@@ -295,6 +294,32 @@ function withoutTheBounds(link: Delegation): [string, Delegation][] {
   ]);
 }
 
+/**
+ * The link's terms in the 128-byte layout, and in 224 bytes with a snapshot
+ * root: v3 reads both, the app signs and accepts neither (ADRs 0162, 0168).
+ */
+function notTheAppsTerms(link: Delegation): Delegation[] {
+  const [questVote, ...bounds] = link.caveats;
+  const read = decodeEnforcerTerms(questVote.terms);
+  if (read?.kind !== "manager-link") throw new Error("Not a manager link");
+  const { wallet, domainId, capPerQuest, manager } = read;
+  return [
+    encodeManagerLinkTerms({ wallet, domainId, capPerQuest, manager }),
+    encodeTreeTerms({
+      wallet,
+      domainId,
+      capPerQuest,
+      manager,
+      delegateLink: zeroHash,
+      maxDepth: 8n,
+      snapshotRoot: `0x${"5a".repeat(32)}`,
+    }),
+  ].map((terms) => ({
+    ...link,
+    caveats: [{ ...questVote, terms }, ...bounds],
+  }));
+}
+
 describe("buildManagerLink", () => {
   it("goes from the wallet’s voting account to its DA, the DA named by the terms (ADR 0033)", async () => {
     const dm = await deriveDelegationAccount(CHAIN, OWNER.address);
@@ -315,9 +340,10 @@ describe("buildManagerLink", () => {
       domainId: CONFIG.collectionId,
       capPerQuest: parseEther("1"),
       manager: dm.address,
-      maxDepth: DEFAULT_MAX_DEPTH,
+      maxDepth: 8n,
       snapshotRoot: zeroHash,
     });
+    expect(size(caveat.terms)).toBe(TREE_TERMS_LENGTH);
     // Carried review item: delegate == terms.manager.
     expect(terms?.kind === "manager-link" && terms.manager).toBe(link.delegate);
   });
@@ -394,14 +420,13 @@ describe("buildManagerLink", () => {
     );
   });
 
-  it("signs the 224-byte terms where the enforcer reads the domain tree: the DAO at depth 8, no delegate link, the live tree (ADR 0159)", async () => {
+  it("signs the 224-byte terms, the only ones the app signs: the DAO at depth 8, no delegate link, the live tree (ADRs 0159, 0168)", async () => {
     const dm = await deriveDelegationAccount(CHAIN, OWNER.address);
     const link = await buildManagerLink({
       config: { ...CONFIG, daoId: DAO },
       wallet: OWNER.address,
       capPerQuest: parseEther("1"),
       manager: dm,
-      isOnDomainTree: true,
     });
     const [caveat] = link.caveats;
     expect(caveat.terms).toBe(
@@ -421,28 +446,8 @@ describe("buildManagerLink", () => {
     );
   });
 
-  it("signs the 128-byte terms where the enforcer does not read the domain tree, or nobody says", async () => {
-    for (const isOnDomainTree of [false, undefined]) {
-      const link = await buildManagerLink({
-        config: CONFIG,
-        wallet: OWNER.address,
-        capPerQuest: 1n,
-        manager: await deriveDelegationAccount(CHAIN, OWNER.address),
-        isOnDomainTree,
-      });
-      expect(size(link.caveats[0].terms)).toBe(128);
-    }
-  });
-
-  it("is a link the app accepts and signs on the domain tree too: delegateLinkOf and signManagerLink take it", async () => {
-    const link = await buildManagerLink({
-      config: CONFIG,
-      wallet: OWNER.address,
-      capPerQuest: 1n,
-      manager: await deriveDelegationAccount(CHAIN, OWNER.address),
-      isOnDomainTree: true,
-    });
-    expect(size(link.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
+  it("is a link the app accepts and signs: delegateLinkOf and signManagerLink take it", async () => {
+    const link = await ownerLink();
     expect(await delegateLinkOf(CONFIG, OWNER.address, link)).toEqual({
       ok: true,
       delegateLink: managerLinkHash(link),
@@ -539,7 +544,7 @@ describe("signManagerLink", () => {
     ).rejects.toThrow(/wallet/);
   });
 
-  it("refuses a link whose first caveat is not this deployment’s QuestVoteEnforcer with manager-link terms", async () => {
+  it("refuses a link whose first caveat is not this deployment’s QuestVoteEnforcer with the 224-byte manager-link terms on the live tree (ADR 0168)", async () => {
     const link = await ownerLink();
     const [questVote, ...bounds] = link.caveats;
     const forged: Delegation[] = [
@@ -569,6 +574,7 @@ describe("signManagerLink", () => {
         ],
       },
       { ...link, caveats: [...bounds, questVote] },
+      ...notTheAppsTerms(link),
     ];
     for (const candidate of forged) {
       await expect(
@@ -636,7 +642,7 @@ describe("delegateLinkOf", () => {
     expect(result).toEqual({ ok: false, reason: "wrong-wallet" });
   });
 
-  it("rejects what is not a manager link", async () => {
+  it("rejects what is not a manager link of the 224-byte terms on the live tree (ADR 0168)", async () => {
     const [questVote, ...bounds] = link.caveats;
     const delegationTerms = encodeQuestVoteTerms({
       wallet: OWNER.address,
@@ -658,6 +664,7 @@ describe("delegateLinkOf", () => {
         caveats: [{ ...questVote, terms: delegationTerms }, ...bounds],
       },
       { ...link, caveats: [...bounds, questVote] },
+      ...notTheAppsTerms(link),
     ];
     for (const candidate of forged) {
       expect(await delegateLinkOf(CONFIG, OWNER.address, candidate)).toEqual({
@@ -676,13 +683,13 @@ describe("delegateLinkOf", () => {
     }
   });
 
-  it("rejects the reference link of 13579, signed with QuestVoteEnforcer alone before ADR 0130", async () => {
+  it("rejects the reference link of 13579: 128-byte terms (ADR 0168), and QuestVoteEnforcer alone, signed before ADR 0130", async () => {
     expect(
       await delegateLinkOf(CONFIG, REFERENCE.wallet, {
         ...referenceLink,
         signature: REFERENCE.signature,
       }),
-    ).toEqual({ ok: false, reason: "framework-caveats" });
+    ).toEqual({ ok: false, reason: "not-a-manager-link" });
   });
 
   it("rejects a manager link the chain’s MultiVault is not named in", async () => {

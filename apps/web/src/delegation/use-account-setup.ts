@@ -19,7 +19,6 @@ import {
   type SetupState,
   type SetupStepId,
 } from "@intuition-box/core/delegation/account-setup";
-import { readsDomainTree } from "@intuition-box/core/delegation/domain-tree";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import {
   buildManagerLink,
@@ -384,8 +383,6 @@ export function useAccountSetup() {
               wallet: owner,
               capPerQuest: MANAGER_LINK_CAP,
               manager: state.manager,
-              // the chain's enforcer decides the terms' layout (ADR 0159)
-              isOnDomainTree: await readsDomainTree(ctx.client, ctx.config),
             });
             await keepManagerLink(
               DELEGATION_CHAIN_ID,

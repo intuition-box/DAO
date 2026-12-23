@@ -7,7 +7,6 @@ import {
 } from "@intuition-box/core/delegation/publication";
 import {
   decodeEnforcerTerms,
-  LINKED_TERMS_LENGTH,
   TREE_TERMS_LENGTH,
   type QuestVoteEnforcerConfig,
 } from "@intuition-box/core/delegation/quest-vote-enforcer";
@@ -334,16 +333,16 @@ describe("useMyDelegations: the delegations a wallet gives (spec/plan/profile.md
     ).toEqual([parseEther("3")]);
   });
 
-  it("reads the enforcer’s version before its first revocation: a failed read revokes nothing (ADR 0162)", async () => {
+  it("saves without reading the enforcer’s version: it is v3, whose terms the app signs (ADR 0168)", async () => {
     await funded();
     const old = await publishDelegation(config, OWNER, DELEGATE.address, {
       cap: parseEther("1"),
     });
     net.reads.IS_DOMAIN_OF_ID = () => {
-      throw new Error("network down");
+      throw new Error("IS_DOMAIN_OF_ID read");
     };
     const { result } = await loaded();
-    await expect(
+    await act(() =>
       result.current.save({
         total: parseEther("3"),
         rows: [
@@ -355,8 +354,13 @@ describe("useMyDelegations: the delegations a wallet gives (spec/plan/profile.md
           },
         ],
       }),
-    ).rejects.toThrow("network down");
-    expect(net.sent).toEqual([]);
+    );
+    expect(net.senders[0]).toBe("key");
+    expect(
+      pinnedPublications().map(({ delegation }) =>
+        size(delegation.caveats[0].terms),
+      ),
+    ).toEqual([TREE_TERMS_LENGTH]);
   });
 
   it("refuses a delegation that would close a loop", async () => {
@@ -537,9 +541,8 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
     ]);
   });
 
-  it("signs the delegations and relays in the 224-byte terms where the enforcer reads the domain tree: every quest at depth 8, one quest at 0 (ADR 0159)", async () => {
+  it("signs the delegations and relays in the 224-byte terms: every quest at depth 8, one quest at 0 (ADRs 0159, 0168)", async () => {
     await funded();
-    net.domainTree = true;
     await publishDelegation(config, OTHER, OWNER.address, {
       cap: parseEther("10"),
       domainId: QUEST,
@@ -570,32 +573,6 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
     expect(pinnedRelays().map(layout)).toEqual([
       [TREE_TERMS_LENGTH, QUEST, 0n, zeroHash],
     ]);
-  });
-
-  it("signs the 160-byte terms where the enforcer is the one on the quests", async () => {
-    await funded();
-    await publishDelegation(config, OTHER, OWNER.address, {
-      cap: parseEther("10"),
-      domainId: QUEST,
-    });
-    const { result } = await loaded();
-    await act(() =>
-      result.current.save({
-        total: parseEther("2"),
-        rows: [
-          {
-            delegate: DELEGATE.address,
-            percent: 100,
-            domainId: config.collectionId,
-          },
-        ],
-      }),
-    );
-    expect(
-      pinnedPublications().map(({ delegation }) =>
-        size(delegation.caveats[0].terms),
-      ),
-    ).toEqual([LINKED_TERMS_LENGTH, LINKED_TERMS_LENGTH]);
   });
 
   it("a changed split revokes the changed relay by a DA operation the key sends, then signs the new one", async () => {
@@ -642,7 +619,7 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
     ]);
   });
 
-  it("passing on reads the enforcer’s version before revoking a relay: a failed read revokes nothing (ADR 0162)", async () => {
+  it("passing on revokes and signs without reading the enforcer’s version (ADR 0168)", async () => {
     await funded();
     const carried = await publishDelegation(config, OTHER, OWNER.address, {
       cap: parseEther("10"),
@@ -657,14 +634,15 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
       cap: parseEther("10"),
     });
     net.reads.IS_DOMAIN_OF_ID = () => {
-      throw new Error("network down");
+      throw new Error("IS_DOMAIN_OF_ID read");
     };
     const { result } = await loaded();
     expect(result.current.passOnPlan(carried.hash)?.revoke).toHaveLength(1);
-    await expect(
-      act(() => result.current.passOn(carried.hash)),
-    ).rejects.toThrow("network down");
-    expect(net.sent).toEqual([]);
+    await act(() => result.current.passOn(carried.hash));
+    expect(net.senders[0]).toBe("key");
+    expect(
+      pinnedRelays().map(({ delegation }) => size(delegation.caveats[0].terms)),
+    ).toEqual([TREE_TERMS_LENGTH, TREE_TERMS_LENGTH]);
   });
 
   it("skips a voice whose chain holds a delegate and saves the rest (ADR 0018)", async () => {

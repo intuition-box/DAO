@@ -22,7 +22,6 @@ import { FRAMEWORK } from "./framework";
 import { managerLinkHash, type DelegateLink } from "./manager-link";
 import {
   decodeEnforcerTerms,
-  encodeLinkedTerms,
   encodeTreeTerms,
   questVoteCaveat,
   type QuestVoteEnforcerConfig,
@@ -37,12 +36,12 @@ import { freshSalt } from "./signing";
  * A delegation goes from the owner's delegation account to the delegate's
  * active one, below the owner's manager link (its `authority`); a relay from
  * a carrier's DA to the next DA, its parent's hash as authority. Every link
- * carries `QuestVoteEnforcer` with 160-byte terms naming the owner's wallet,
- * the domain, the cap per quest, no manager, and the hash of the delegate's
- * manager link (zero while the delegate has not onboarded), so the voice dies
- * with that link (ADR 0039); where the enforcer reads the domain tree, the
- * 224-byte terms add the depth `maxDepthFor` gives and a zero snapshot root
- * (ADR 0159). Only when the delegator sets one, the standard
+ * carries `QuestVoteEnforcer` with the 224-byte terms, the only ones the app
+ * signs (ADR 0168): the owner's wallet, the domain, the cap per quest, no
+ * manager, the hash of the delegate's manager link (zero while the delegate
+ * has not onboarded), so the voice dies with that link (ADR 0039), the depth
+ * `maxDepthFor` gives and a zero snapshot root (ADR 0159). Only when the
+ * delegator sets one, the standard
  * `TimestampEnforcer` is its expiry (ADR 0012). A redemption runs every caveat
  * of every link, so a relay can narrow what its parent allows, never widen it.
  * Each link is signed by its delegator's browser key (`signDelegationWithKey`).
@@ -130,36 +129,30 @@ export function delegationTerms(
 }
 
 /**
- * Terms with no manager and the delegate's link (ADR 0039): 224 bytes at the
- * domain's depth on the live tree where the enforcer reads the domain tree
- * (ADR 0159), 160 elsewhere; the wallet model's 96-byte terms when
- * `delegateLink` is undefined.
+ * The 224-byte terms with no manager and the delegate's link (ADR 0039), at
+ * `maxDepth`, or the domain's depth by default (ADR 0159), on the live tree;
+ * the wallet model's 96-byte terms when `delegateLink` is undefined.
  */
 function caveatsOf(
   config: QuestVoteEnforcerConfig,
   terms: QuestVoteTerms,
   delegateLink: DelegateLink | null | undefined,
   expiresAt: bigint | undefined,
-  isOnDomainTree: boolean,
+  maxDepth: bigint | undefined,
 ): Caveat[] {
   const base = questVoteCaveat(config, terms); // validates the wallet and the domain
-  const linked = {
-    ...terms,
-    manager: zeroAddress,
-    delegateLink: delegateLink ?? zeroHash,
-  };
   const questVote =
     delegateLink === undefined
       ? base
       : {
           ...base,
-          terms: isOnDomainTree
-            ? encodeTreeTerms({
-                ...linked,
-                maxDepth: maxDepthFor(config, terms.domainId),
-                snapshotRoot: zeroHash,
-              })
-            : encodeLinkedTerms(linked),
+          terms: encodeTreeTerms({
+            ...terms,
+            manager: zeroAddress,
+            delegateLink: delegateLink ?? zeroHash,
+            maxDepth: maxDepth ?? maxDepthFor(config, terms.domainId),
+            snapshotRoot: zeroHash,
+          }),
         };
   return [
     questVote,
@@ -174,14 +167,14 @@ type ExpiryAndCap = {
   expiresAt?: bigint;
 };
 
-type DomainTree = {
-  /** Whether the chain's enforcer reads the domain tree (`readsDomainTree`); the 160-byte terms when false (ADR 0159). */
-  isOnDomainTree?: boolean;
+type Depth = {
+  /** How many levels below its domain the link reaches: the domain's by default (`maxDepthFor`, ADR 0159), the old link's for the follow (ADR 0168). */
+  maxDepth?: bigint;
 };
 
 /** A delegation from the owner's DA (spec/plan/delegation-account.md "Chains"). */
 export type ManagerDelegationParams = ExpiryAndCap &
-  DomainTree & {
+  Depth & {
     config: QuestVoteEnforcerConfig;
     /** The owner's live manager link: its DA is the delegator, its hash the authority. */
     managerLink: Delegation;
@@ -228,18 +221,13 @@ export function buildDelegation(
         { wallet: ownerWallet, domainId, capPerQuest },
         undefined,
         expiresAt,
-        false,
+        undefined,
       ),
       salt: freshSalt(),
       signature: "0x",
     };
   }
-  const {
-    managerLink,
-    delegateManager,
-    delegateLink,
-    isOnDomainTree = false,
-  } = params;
+  const { managerLink, delegateManager, delegateLink, maxDepth } = params;
   const caveat = managerLink.caveats.find((c) =>
     isAddressEqual(c.enforcer, config.enforcer),
   );
@@ -264,7 +252,7 @@ export function buildDelegation(
       { wallet: link.wallet, domainId, capPerQuest },
       delegateLink,
       expiresAt,
-      isOnDomainTree,
+      maxDepth,
     ),
     salt: freshSalt(),
     signature: "0x",
@@ -285,7 +273,7 @@ type RelayNarrowing = {
 
 /** A relay from a carrier's DA (spec/plan/delegation-account.md "Chains"). */
 export type ManagerRelayParams = RelayNarrowing &
-  DomainTree & {
+  Depth & {
     /** The carrier's DA, the parent's delegate. */
     carrierManager: Address;
     /** The next delegate's active DA (ADR 0036). */
@@ -318,15 +306,15 @@ export function buildRelay(
   params: ManagerRelayParams | WalletRelayParams,
 ): Delegation {
   const { config, parent, domainId, capPerQuest, expiresAt } = params;
-  const [carrier, next, delegateLink, isOnDomainTree] =
+  const [carrier, next, delegateLink, maxDepth] =
     "carrierManager" in params
       ? [
           params.carrierManager,
           params.nextManager,
           params.delegateLink,
-          params.isOnDomainTree ?? false,
+          params.maxDepth,
         ]
-      : [params.carrierWallet, params.nextWallet, undefined, false];
+      : [params.carrierWallet, params.nextWallet, undefined, undefined];
   if (!isAddressEqual(parent.delegate, carrier))
     throw new Error("The carrier is not the parent delegation’s delegate");
   const terms = delegationTerms(parent, config);
@@ -362,7 +350,7 @@ export function buildRelay(
       { wallet: terms.wallet, domainId: domain, capPerQuest: cap },
       delegateLink,
       expiresAt,
-      isOnDomainTree,
+      maxDepth,
     ),
     salt: freshSalt(),
     signature: "0x",

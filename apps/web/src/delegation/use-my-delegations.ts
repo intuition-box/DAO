@@ -17,7 +17,6 @@ import {
   buildRelay,
   delegationTerms,
 } from "@intuition-box/core/delegation/delegations";
-import { readsDomainTree } from "@intuition-box/core/delegation/domain-tree";
 import {
   keyAccount,
   signDelegationWithKey,
@@ -515,8 +514,7 @@ export function useMyDelegations() {
   /**
    * Revokes the wallet's changed relays, then signs and publishes the new
    * ones, each standing on the voice it passes on; the key does every
-   * revocation and signature (step 5). `isOnDomainTree` is the layout the
-   * caller read before its first revocation.
+   * revocation and signature (step 5).
    */
   const applyRelays = useCallback(
     async (
@@ -525,7 +523,6 @@ export function useMyDelegations() {
       voices: CarriedVoice[],
       revoke: SignedRelay[],
       sign: RelayToSign[],
-      isOnDomainTree: boolean,
       onProgress?: SaveProgress,
       saveRun: SaveRun = { hashes: [], done: 0 },
     ): Promise<Hex[]> => {
@@ -555,7 +552,6 @@ export function useMyDelegations() {
           delegateLink: next.delegateLink,
           domainId,
           capPerQuest: cap,
-          isOnDomainTree,
         });
         hashes.push(
           ...(await signAndPublish(
@@ -688,11 +684,6 @@ export function useMyDelegations() {
       )
         throw new Error("Nothing changed.");
       await requireFloat(side, plan.revoke.length + plan.revokeRelays.length);
-      // the chain's enforcer decides the terms' layout: read before the first
-      // revocation, so a failed read leaves every link in place (ADR 0162)
-      const isOnDomainTree =
-        plan.sign.length + plan.signRelays.length > 0 &&
-        (await readsDomainTree(ctx.client, ctx.config));
 
       const saveRun: SaveRun = { hashes: [], done: 0 };
       try {
@@ -714,7 +705,6 @@ export function useMyDelegations() {
             delegateLink: to.delegateLink,
             domainId,
             capPerQuest: cap,
-            isOnDomainTree,
           });
           saveRun.hashes.push(
             ...(await signAndPublish(
@@ -733,7 +723,6 @@ export function useMyDelegations() {
           voices,
           plan.revokeRelays,
           plan.signRelays,
-          isOnDomainTree,
           onProgress,
           saveRun,
         );
@@ -800,9 +789,6 @@ export function useMyDelegations() {
       const ctx = await publishable();
       const side = await managerSide();
       await requireFloat(side, plan.revoke.length);
-      // read before the first revocation, as a save does (ADR 0162)
-      const isOnDomainTree =
-        plan.sign.length > 0 && (await readsDomainTree(ctx.client, ctx.config));
       const voices = query.data?.kind === "found" ? query.data.voices : [];
       const hashes = await applyRelays(
         ctx,
@@ -810,7 +796,6 @@ export function useMyDelegations() {
         voices,
         plan.revoke,
         plan.sign,
-        isOnDomainTree,
       );
       await refreshAfterTx(queryClient, hashes);
       await refresh();

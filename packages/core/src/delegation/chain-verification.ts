@@ -24,8 +24,6 @@ import { hasFrameworkCaveats, isManagerLinkLive } from "./manager-link";
 import {
   decodeEnforcerTerms,
   decodeQuestVoteTerms,
-  LINKED_TERMS_LENGTH,
-  MANAGER_TERMS_LENGTH,
   TREE_TERMS_LENGTH,
   type EnforcerTerms,
   type QuestVoteEnforcerConfig,
@@ -90,7 +88,7 @@ export type ChainCheck =
 const ANY_DELEGATE = ANY_BENEFICIARY;
 const ERC1271_MAGIC = "0x1626ba7e";
 const WORD = 32;
-/** The address words of manager-link, linked and tree terms: `wallet` (word 0) and `manager` (word 3). */
+/** The address words of the 224-byte terms: `wallet` (word 0) and `manager` (word 3). */
 const ADDRESS_WORDS = [0, 3];
 
 const readAbi = parseAbi([
@@ -274,16 +272,13 @@ function hasCanonicalAddresses(terms: Hex): boolean {
 
 /**
  * The `QuestVoteEnforcer` terms of link `index`, when its caveats are the set
- * the app signs: at the root, a manager link's first caveat with 128-byte
- * terms (ADR 0033), the framework's three after it left to
- * `checkManagerChainShape`, which reads them with the owner (ADR 0130); below
- * it, 160-byte terms with no manager (ADR 0039), optionally followed by
- * `TimestampEnforcer` (ADR 0012). At either place, the 224-byte terms of the
- * enforcer on the domain tree stand for the shorter ones, on the live tree
- * only, since the app gives no snapshot proofs (ADR 0162). A chain may mix
- * the layouts, as that enforcer reads them all (ADR 0162); the one on the
- * quests refuses the 224-byte terms by length, and the app signs them only
- * where the enforcer reads the domain tree.
+ * the app signs, with the 224-byte terms, the only ones it signs (ADR 0168),
+ * on the live tree, since it gives no snapshot proofs (ADR 0162): at the root,
+ * a manager link's first caveat (ADR 0033), the framework's three after it
+ * left to `checkManagerChainShape`, which reads them with the owner (ADR
+ * 0130); below it, terms with no manager (ADR 0039), optionally followed by
+ * `TimestampEnforcer` (ADR 0012). v3 still reads the shorter layouts (ADR
+ * 0163); a chain of them is refused here.
  */
 function linkTerms(
   link: Delegation,
@@ -305,12 +300,7 @@ function linkTerms(
     )
       return caveats;
   }
-  const length = size(enforcer.terms);
-  if (
-    length !== TREE_TERMS_LENGTH &&
-    length !== (isRoot ? MANAGER_TERMS_LENGTH : LINKED_TERMS_LENGTH)
-  )
-    return caveats;
+  if (size(enforcer.terms) !== TREE_TERMS_LENGTH) return caveats;
   if (!hasCanonicalAddresses(enforcer.terms))
     return { ok: false, fault: { kind: "non-canonical-terms", index } };
   const terms = decodeEnforcerTerms(enforcer.terms);
@@ -329,9 +319,9 @@ function linkTerms(
  * The chain's shape, from the delegations alone: the leaf names the redeeming
  * DA, each link stands on its parent (authority, delegator = parent's
  * delegate), the root is a manager link on `ROOT_AUTHORITY` whose delegate is
- * the DA it names, whose domain is the collection and whose framework caveats
- * bound every vote to deposits for the owner (ADR 0130), and every link
- * carries the Quest caveat set naming one owner.
+ * the DA it names, whose domain is the DAO or the collection (ADR 0152) and
+ * whose framework caveats bound every vote to deposits for the owner (ADR
+ * 0130), and every link carries the Quest caveat set naming one owner.
  */
 export function checkManagerChainShape(
   chain: Delegation[],

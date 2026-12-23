@@ -501,7 +501,9 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
   });
 
   describe("checkManagerPublication", () => {
-    it("accepts a delegation, a relay and a manager link that name the delegate’s wallet", async () => {
+    it("accepts a delegation, a relay and a manager link of 224-byte terms that name the delegate’s wallet (ADR 0168)", async () => {
+      for (const link of [a.link, aToB, bToC])
+        expect(size(link.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
       expect(await check(world.publication("delegation", a, b, aToB))).toEqual({
         ok: true,
       });
@@ -510,35 +512,6 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
       });
       expect(
         await check(world.publication("manager-link", a, a, a.link)),
-      ).toEqual({ ok: true });
-    });
-
-    it("accepts a delegation, a relay and a manager link of 224-byte terms, signed where the enforcer reads the domain tree (ADR 0159)", async () => {
-      const onTree = { isOnDomainTree: true };
-      const [ta, tb, tc] = await Promise.all([
-        world.member(0, onTree),
-        world.member(1, onTree),
-        world.member(2, onTree),
-      ]);
-      const tAToB = await world.delegate(ta, tb, onTree);
-      const tBToC = await world.relay(tb, tAToB, tc, {
-        ...onTree,
-        domainId: `0x${"0a".repeat(32)}`,
-      });
-      for (const link of [ta.link, tAToB, tBToC])
-        expect(size(link.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
-      const members = [ta, tb, tc];
-      expect(
-        await check(world.publication("delegation", ta, tb, tAToB), members),
-      ).toEqual({ ok: true });
-      expect(
-        await check(world.publication("relay", tb, tc, tBToC), members),
-      ).toEqual({ ok: true });
-      expect(
-        await check(
-          world.publication("manager-link", ta, ta, ta.link),
-          members,
-        ),
       ).toEqual({ ok: true });
     });
 

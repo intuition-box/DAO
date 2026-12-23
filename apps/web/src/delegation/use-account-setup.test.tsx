@@ -4,7 +4,6 @@ import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store
 import { loadKeptManagerLink } from "@intuition-box/core/delegation/manager-link-store";
 import {
   decodeEnforcerTerms,
-  MANAGER_TERMS_LENGTH,
   TREE_TERMS_LENGTH,
 } from "@intuition-box/core/delegation/quest-vote-enforcer";
 import { deriveVotingAccount } from "@intuition-box/core/delegation/voting-account";
@@ -251,8 +250,7 @@ describe("useAccountSetup: the one-time setup in one guided sequence (ADRs 0042,
     });
   });
 
-  it("signs the manager link in the 224-byte terms where the enforcer reads the domain tree, at depth 8 (ADR 0159)", async () => {
-    net.domainTree = true;
+  it("signs the manager link in the 224-byte terms, at depth 8 on the live tree (ADRs 0159, 0168)", async () => {
     const { result } = await loaded();
     await result.current.run({ amounts: AMOUNTS });
     const kept = await loadKeptManagerLink(
@@ -269,17 +267,6 @@ describe("useAccountSetup: the one-time setup in one guided sequence (ADRs 0042,
       maxDepth: 8n,
       snapshotRoot: zeroHash,
     });
-  });
-
-  it("signs the 128-byte terms where the enforcer is the one on the quests", async () => {
-    const { result } = await loaded();
-    await result.current.run({ amounts: AMOUNTS });
-    const kept = await loadKeptManagerLink(
-      CHAIN,
-      OWNER.address,
-      memoryKeyStorage(),
-    );
-    expect(kept && size(kept.link.caveats[0].terms)).toBe(MANAGER_TERMS_LENGTH);
   });
 
   it("tops up the key from the wallet: one transfer", async () => {

@@ -203,19 +203,19 @@ export type LinkedTerms = QuestVoteTerms & {
 };
 
 /**
- * What the enforcer on the domain tree reads besides: how many levels below
- * its domain a link reaches, and the snapshot root, zero for the live tree
- * (ADRs 0151, 0153).
+ * What the 224-byte terms add: how many levels below its domain a link
+ * reaches, and the snapshot root, zero for the live tree (ADRs 0151, 0153).
  */
 type DepthAndRoot = { maxDepth: bigint; snapshotRoot: Hex };
 
-/** The terms of a link on the domain tree: every field of `QuestVoteEnforcer.Terms`. */
+/** The 224-byte terms, the only ones the app signs (ADR 0168): every field of `QuestVoteEnforcer.Terms`. */
 export type TreeTerms = LinkedTerms & DepthAndRoot;
 
 /**
- * The terms of any Quest link, as `QuestVoteEnforcer.getTermsInfo` reads them:
- * the shorter layouts at `DEFAULT_MAX_DEPTH` with no snapshot root. 224-byte
- * terms take the kind of the shorter layout that holds their other fields: a
+ * The terms of any Quest link, as `QuestVoteEnforcer.getTermsInfo` reads them.
+ * v3 still reads the shorter layouts, at `DEFAULT_MAX_DEPTH` with no snapshot
+ * root (ADR 0163), which the app no longer signs (ADR 0168). 224-byte terms
+ * take the kind of the shorter layout that holds their other fields: a
  * manager link when they name a manager and no delegate link, linked terms
  * otherwise (ADR 0162).
  */
@@ -244,8 +244,8 @@ export const MANAGER_TERMS_LENGTH = 128;
 /** `QuestVoteEnforcer.LINKED_TERMS_LENGTH`: terms naming the delegate's manager link (ADR 0039). */
 export const LINKED_TERMS_LENGTH = 160;
 /**
- * `QuestVoteEnforcer.TREE_TERMS_LENGTH`: every field, which only the enforcer
- * on the domain tree reads (ADRs 0151, 0153). Any other length reverts
+ * `QuestVoteEnforcer.TREE_TERMS_LENGTH`: every field, the only terms the app
+ * signs (ADRs 0151, 0153, 0168). A length other than these four reverts
  * `InvalidTermsLength`.
  */
 export const TREE_TERMS_LENGTH = 224;
@@ -300,9 +300,9 @@ export function encodeLinkedTerms({
 }
 
 /**
- * The 224-byte terms of a link on the domain tree (ADRs 0151, 0153). A depth
- * past `MAX_PATH_HOPS` would revert `InvalidMaxDepth` on every vote, so it is
- * a programming error here.
+ * The 224-byte terms of a link (ADRs 0151, 0153), the only ones the app signs
+ * (ADR 0168). A depth past `MAX_PATH_HOPS` would revert `InvalidMaxDepth` on
+ * every vote, so it is a programming error here.
  */
 export function encodeTreeTerms({
   wallet,
