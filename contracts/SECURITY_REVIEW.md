@@ -3077,3 +3077,367 @@ Checks on the merged branch, 2026-12-23 (Node 26.7.0, Foundry 1.7.1): `bun run l
 `forge build --deny warnings` passes, and `forge test` passes 297 with 6 skipped. No
 `contract-reviewer` pass covers this section's commits; they change no source, script or test of
 `contracts/`.
+
+## Reviewer pass of the domain tree, the enforcer v3 (2026-12-23, commit `e1d16fa4`, spec ADRs 0150-0154)
+
+**Reviewed:** 2026-12-23
+**Commit:** `e1d16fa4` on `feat/graph-domains`. The commits made during the pass, up to
+`48d1c686`, change no line of `src/` or of the suites reviewed here: `71d12264` adds
+`test/fork/UpgradeToDomainTree.fork.t.sol` and makes one helper of `test/fork/DelegationFork.sol`
+virtual, `cded374d` builds the app's args for either version, `3b968a93` accepts ADR 0155. Every
+line number below holds at `48d1c686`
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `git diff 80641d26..e1d16fa4 -- contracts` (`80641d26` built the implementation live on
+1155, `0x0771…6b98`): `src/QuestVoteEnforcer.sol` read whole; the changes to the unit, layout,
+upgrade, invariant and fault suites, to the fork suites and to the layout baseline;
+`spec/plan/graph-domains.md` and ADRs 0150 to 0155. `test/fork/UpgradeToDomainTree.fork.t.sol` was
+neither read nor run, at the caller's request. Every run used a copy of the tree outside the
+repository: `71d12264`'s for the suites, `e1d16fa4`'s for the reviewer's proofs, `80641d26`'s for v2
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, forge-std 1.11.0, OpenZeppelin 5.0.2,
+Slither 0.11.5
+
+The enforcer v3 replaces the three fixed levels (quest, collection, DAO) with a tree read from the
+graph. A vote names its session and the path from it up to the DAO; each link of a chain finds its
+own domain on that path, within the depth its terms sign (5 for terms signed for v2), and under a
+snapshot root each hop below its domain must be a leaf of the root. Every hop is a link the
+contract recomputes and a listed admin holds on the default curve. The upgrade appends one member,
+`isDomainOfId`, which `initializeDomainTree` sets in the upgrade's own call.
+
+The pass found no critical, high or medium issue, and nothing to change in `src/` before the
+upgrade. A redeemer cannot make a link vote outside its domain or beyond its depth on the graph the
+admins hold: the reviewer's property test, on random graphs with cycles, links from the DAO and
+repeated domains, finds no counterexample in 54,000 cases and fails on each of three mutants. The
+hops above the domain, read live under a root, place the domain and widen nothing. The live proxy
+is at version 1, so `reinitializer(2)` runs, inside the Timelock's `upgradeToAndCall`, where nobody
+can run it first. Two low findings: a link signed for v2 on one quest reaches 5 levels below it
+once the upgrade lands, which ADR 0153 does not say (D-1); and no committed test refuses the hop
+into a link's domain under a root, so a mutant that skips that proof passes all 348 tests (D-2,
+with the test that kills it). Five informational ones: the app can send v3 args to both versions
+(D-3), the campaigns test one tree shape (D-4), a change of the default curve has no recovery
+runbook (D-5), `initializeDomainTree` takes any created term (D-6), and a fresh deployment leaves
+the tree unset (D-7).
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 124 files, solc 0.8.23, no compiler or forge-lint warning |
+| `forge test`, no RPC | 14 suites: 348 pass, 0 fail, 7 skipped (the fork suites, `UpgradeToDomainTree.fork.t.sol` among them). The unit suite 251, the upgrade suite 25, the layout suite 10, the invariant campaign 12, the fault campaign 19, the deploy script's suite 17, the raise's 14 |
+| The 13579 fork suites, one file at a time, on the local anvil fork of 13579 (block 10,293,365) | `QuestVoteEnforcer.fork` 51 pass; `DeployQuestVoteEnforcer.fork` 19; `DelegationManager.fork` 33, the L-3 and I-1 proofs skipped; `MultiVault.fork` 8 |
+| The 1155 fork suites, one file at a time, on the local anvil fork of 1155 (block 12,884,881) | `MainnetLaunch.fork` 23 pass, `test_RevertWhen_TheGraphIsNotCreatedYet` skipped since the graph exists at that block; `RaiseUpgradeDelay.fork` 4 pass |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | `src/QuestVoteEnforcer.sol` 100% lines (240/240), statements (319/319), branches (64/64), functions (43/43) |
+| The custom errors against the tests | 44 errors, each asserted by its selector in at least one test; 52 revert sites, no `require` |
+| `storage-layout/check.sh` | Both baselines match, exit 0. `forge inspect … storageLayout` of `80641d26` and `e1d16fa4`: the namespace gains `isDomainOfId` at member 13, from 416 to 448 bytes, and nothing else moves; neither has sequential state |
+| `forge build --force --build-info`, then `slither . --ignore-compile --filter-paths "dependencies\|test\|script"` | 46 results from 101 detectors on 126 contracts, under "Slither" |
+| `slither-check-upgradeability` from v2 (`80641d26`'s source, renamed `QuestVoteEnforcerDeployed` to compile beside v3) to v3, then v3 alone | 26 detectors, 4 results; 12 detectors, 1 result; under "Slither" |
+| `slither --print vars-and-auth` | `initializeDomainTree` writes the `Initializable` and enforcer namespaces under `msg.sender != $.timelock`; the other rows as at `ec440a1b` |
+| `forge build --sizes` | Runtime 18,302 bytes, 6,274 under the EIP-170 limit |
+| `forge test --gas-report`, no RPC, and `-vvvv` traces, unit and fork | Under "Gas" |
+| The live proxy on 1155, public RPC, read only (block 12,886,634) | Under "The upgrade of the live proxy" |
+| Reviewer proofs, on copies, not in the repository | `ReviewerArgsCompat.t.sol` on `80641d26`: v3 args vote on v2 (2 tests, the fuzz at 512 runs). `ReviewerProofs.t.sol` on `e1d16fa4`: v2 args refused on v3 (5,000 runs, and every entry count once), the path's property on random graphs (50,000 fuzz runs and 4,000 fixed seeds), the 8-hop gas. All pass |
+| Three mutants of `src/`, on a copy, against the property and against `forge test` | Each fails the property test. The committed tests kill two: the depth one lower (14 failures) and the hops into the DAO left unheld (4). The third, the hop into the domain left unproven under a root, passes all 348 (D-2); the reviewer's `test_RevertWhen_AQuestFiledAfterTheSnapshotIsVotedIn` passes at `e1d16fa4` and fails on it |
+
+### Read against the ADRs
+
+- **ADR 0150.** Each hop's predicate is the contract's choice, `is domain of` toward the DAO and
+  `is subdomain of` otherwise (`src/QuestVoteEnforcer.sol:903`), and each link must be held by a
+  listed admin on the default curve (`:907-908`), as a schedule is. `COLLECTION_ID()` stays and no
+  rule reads it. The new member comes after `subdomainOfId` (`:177`), set once by
+  `initializeDomainTree` (`:448-455`).
+- **ADR 0151.** Under a root each hop below the domain is verified as a leaf hashed twice, as
+  OpenZeppelin's `StandardMerkleTree` hashes one `bytes32` (`:869-874`), with one proof per hop
+  (`ProofsMismatch`, `:864`). The test the Mission 11 brief asks for is
+  `test_RevertWhen_ADomainAddedAfterTheSnapshotIsVotedIn`; it refuses the lowest hop, and no test
+  refuses the hop into the domain itself (D-2).
+- **ADR 0153.** Terms of 224 bytes carry `maxDepth`, refused above `MAX_PATH_HOPS` (`:700`); the
+  three v2 lengths read `DEFAULT_MAX_DEPTH = 5` and no root (`:715`). What that does to a v2 link
+  on one quest: D-1.
+- **ADR 0154.** The path ends at the DAO, and is empty only when the session is the DAO
+  (`:858-859`); every link checks every hop; the hops above the domain are not proven under a root
+  (`:870`). Before `initializeDomainTree` the predicate toward the DAO is zero, no such link
+  exists, and no vote under the DAO passes (`test_RevertWhen_TheDomainTreeIsNotInitialized`).
+- **ADR 0155**, accepted during the pass. The app signs no delegation or relay on the DAO, and the
+  enforcer keeps accepting one signed elsewhere, as the ADR decides: no line of `src/` changes. Its
+  reason, a voice reaching domains added later without its owner's say, is what D-1 describes for a
+  link signed for v2 on one quest or on the quests.
+- **The plan's tests.** Every revert path has its test, the fuzz covers the path's length, its
+  end, a domain off the path and the depth, and the invariants hold. The plan's "Upgrade" test,
+  from a v2 proxy, has no committed counterpart at `e1d16fa4` (D-4); `71d12264` adds one.
+
+### The path: forged, cyclic, repeated, through the DAO, empty
+
+`_validatePath` (`:854-877`) refuses, in this order, more than 8 hops (`PathTooLong`), a path that
+does not end at the DAO or is empty while the session is not the DAO (`PathEndMismatch`), another
+count of hop admins (`HopAdminsMismatch`), a domain that is neither the session nor on the path
+(`DomainNotOnPath`), a session deeper than the link's depth (`SessionTooDeep`), and under a root
+another count of proofs than that depth (`ProofsMismatch`). Then it walks the path from the session
+up, and `_validateLink` (`:896-909`) recomputes each hop: the redeemer names domains and admins,
+never a link id or a predicate.
+
+- **A forged path.** Each hop must be created, reported by the vault as a positive triple, and held
+  by its listed admin on the default curve. A link an outsider created or holds, or one held on
+  another curve only, is refused.
+- **Cycles and self-loops.** They are links like any other, valid only while an admin holds them.
+  The path is a list of at most 8 hops that the redeemer gives, so nothing loops: a cycle only
+  lengthens a walk.
+- **A domain repeated on the path.** The depth is its first place (`_depthOf`, `:882-889`), and
+  every hop up to it is checked, and proven under a root. A later occurrence adds hops above the
+  domain only.
+- **The DAO in the middle.** A hop out of the DAO needs `(DAO, is subdomain of, X)` held by a
+  listed admin: only the admins can make one.
+- **An empty path.** Accepted only when the session is the DAO: no link is read, the depth is 0 for
+  a link on the DAO, and any other domain is refused. An own vote on `(entry, best of, DAO)` passes
+  so (`test_Path_IsEmptyWhenTheSessionIsTheDao`); a delegated one also needs an admin's schedule of
+  the DAO.
+- **Two links, two paths.** Each link of a chain reads its own args, so a redeemer may give each
+  link another path, but each must hold for its link, and the execution's term ids pin one session
+  for all of them (`_validateEntries`, `:829-843`). A voice reaches no further than its narrowest
+  link.
+
+An accepted vote so proves that the hops up to the domain are a walk of `depth` admin-held links,
+leaves of the root under one, from the session to the domain: the session lies at most `maxDepth`
+links below the domain on the graph the admins hold, and the domain reaches the DAO on it. The
+reviewer's property test checks exactly this. It builds a random graph of six nodes, the DAO among
+them, in which each ordered pair, self-loops included, is absent, created by anyone, held by an
+unlisted account, held on another curve, a decoy on the other predicate, typed a counter-triple, or
+held by the admin, each link in the snapshot or not. It draws the session, the domain (on the path
+or anywhere, an id off the graph included), the depth (0 to 8), a root or none, an own or a
+delegated vote, a random walk with forged hops then most often the climb to the DAO, hop admins
+with a stranger now and then, and proofs. When the vote passes, the session must lie within the
+depth below the domain by breadth-first search over the admin-held links (the snapshot's, under a
+root), and the domain must reach the DAO; and whenever that holds within 8 hops, the shortest
+witness must pass. Over 4,000 fixed seeds, 594 random paths passed: 301 with a repeated node, 185
+with the DAO before the end, 55 empty, 228 under a root, 147 own votes and 463 with hops above the
+domain; 1,717 witnesses passed. 50,000 fuzz runs pass as well. The test fails on each of three
+mutants: the depth one lower (`return i_;` at `:886`), the last hop below the domain left unproven
+(`i_ + 1 < depth_` at `:870`), and the hops into the DAO left unheld (`:908`). The committed tests
+kill the first and the third, not the second (D-2).
+
+So no: a redeemer cannot make a link vote outside its domain or beyond its depth. Both are measured
+on the graph the admins hold, which is the design (ADR 0150), and what the admins can do with that
+graph is the subject of the section after next.
+
+### The hops above the domain, read live under a root
+
+Under a root the hops below the domain must be leaves, and the hops above it are read on the live
+tree. The hops above decide where the domain hangs, not what lies below it: every session a vote
+can name is reached from the domain through proven leaves, whatever the path does above. A link
+added after the signature, above the domain or beside it, adds no session below it, and a domain
+the admins move votes where it now hangs, as long as its new links are held (ADR 0154). The root
+fixes links, not holders: a leaf an admin stops holding stops the votes through it
+(`test_RevertWhen_ALinkOfTheSnapshotIsNoLongerHeld`). A link of depth 0 under a root proves
+nothing, since nothing lies below its domain. An inner node cannot pass for a leaf: a leaf hashes
+32 bytes and a node 64, and the contract hashes the link id it computed, not a value the redeemer
+gives. Nothing opens, and the property test's 228 passing votes under a root, with their hops above
+the domain, agree.
+
+### What a compromised admin can do with the tree, and what the Safe does then
+
+This extends "An admin key compromised" in the first section's "Oracles / external data". Today the
+Safe is the only listed admin (one `AdminSet`, at block 12,880,864), and it is also the owner, the
+pauser and the Timelock's proposer: a stolen admin key is a stolen signer key of the Safe, one of
+three, with every power "What a compromised Safe can do" lists, the instant upgrade included. The
+tree's powers matter on their own once another admin is listed. A listed admin's key can:
+
+- **Attach a session anywhere.** Hold `(X, is subdomain of, D)` for any domain D, or
+  `(X, is domain of, DAO)`, and schedule X. From the next vote on, every live-tree delegation whose
+  domain lies within its depth above X covers X: a new session, so one more use and one more cap
+  for each of them, once per session the admin files. A delegate or a relay must still redeem.
+  Every deposit goes to the owner's wallet, on the default curve, on `(entry, best of, X)`, where an
+  accomplice who holds the vault first takes part of the entry fees; the owner can withdraw the
+  rest. In v2 anyone could file a quest under the collection, and an admin's schedule opened it to
+  the collection's and the DAO's links; v3 lets only admins file, and extends the reach to every
+  domain, one-quest links included (D-1). A session hung right under the DAO is reached only by
+  the manager links, which are their owners' own votes, and by delegations on the DAO, which the
+  app no longer signs (ADR 0155).
+- **Shorten a distance.** The depth is counted on the admin-held graph of the vote's block: a
+  shortcut link brings any session within any live-tree delegation's depth. Only a snapshot root
+  fixes what a delegation reaches.
+- **Detach.** Stop holding links it alone holds: every vote under them stops, own votes included,
+  which is new in v3, until a listed admin holds them again. No TRUST moves.
+- **Add cycles.** `(DAO, is subdomain of, X)` and self-loops are accepted links, and only lengthen
+  walks (the property test above).
+
+It cannot move TRUST other than by a deposit for the owner on the default curve (the receiver
+check, and the manager link's three framework caveats, ADR 0130); pass a cap or use a delegation
+twice in a session; revive a revoked delegation; reach past a root; make an unlisted account's
+links count (`NotAnAdmin`); or upgrade, pause or change the admin list.
+
+The Safe pauses at once if budgets are being drawn, then delists the admin with
+`setAdmin(admin, false)`, which withdraws every link and schedule it holds from the next vote on
+(`test_RevertWhen_TheLinksAdminWasRemoved`). In the same batch the Safe holds the legitimate links
+that admin alone held, or the votes under them stay stopped; then it unpauses. Members revoke the
+delegations they no longer trust, or the manager link (ADR 0039), and vote from the wallet directly
+meanwhile. They see an attachment only if the app shows the tree's links and their holders, the
+tree explorer of the Mission 11 screens, not built yet.
+
+### The upgrade of the live proxy
+
+Read on 1155 at block 12,886,634, from the public RPC, read only, and the same on the local fork at
+block 12,884,881:
+
+| Read | Value |
+| --- | --- |
+| `Initializable` slot `0xf0c5…6a00` | 1: version 1, not initializing, so `reinitializer(2)` runs |
+| ERC-1967 implementation slot | `0x0771…6b98`. Its runtime is the v2 build of `80641d26` (15,467 bytes) once the UUPS `__self` immutable (three copies of its own address) is zeroed, the metadata hash included |
+| Namespace members 0 to 12 | The manifest's settings, roles and admin list; member 13 zero |
+| `getMinDelay()` of the Timelock, `paused()`, `owner()`, `isAdmin(Safe)` | 0, false, the Safe, true; one `AdminSet` since the deployment, and no `DelegationUsed` |
+| `is domain of`, `0x53ad…1f83` | A created atom, `ipfs://bafkreidg…2ujda`, the data `test/fork/MainnetLaunch.fork.t.sol:52` names; `calculateTripleId(collection, is domain of, DAO)` is the runbook's `0x5cb0…b5b0` |
+| The runbook's three links | Created, vault type 1; the Safe holds 0 shares on each, on curve 1, the vault's default |
+
+- **The reinitializer runs in the upgrade's call, and only there.** The Timelock calls
+  `upgradeToAndCall(new implementation, initializeDomainTree(is domain of))`: `_authorizeUpgrade`
+  passes for the Timelock only (`:743-745`), the implementation is set, and the setup runs by
+  `delegatecall` in the same call with `msg.sender` still the Timelock, which its own check asks
+  (`:450`). Nobody can run it first: v2 has no such function and no fallback, and on v3 it is the
+  Timelock's alone (`testFuzz_RevertWhen_InitializeDomainTreeByAnyoneButTheTimelock`). It runs once
+  (`test_RevertWhen_InitializeDomainTreeRunsTwice`), never on the implementation
+  (`test_RevertWhen_InitializeDomainTreeRunsOnTheImplementation`), and lands with the upgrade
+  (`test_InitializeDomainTree_RunsInTheUpgradesOwnCall`). At version 2, `initialize` stays refused.
+- **The layout.** Member 13 is appended and nothing moves. The flags v2 wrote keep their slots and
+  their keys, since v2's quest id is v3's session id.
+- **Links signed for v2.** The three v2 lengths still decode, with depth 5 and no root, so every
+  link signed before the upgrade votes after it (`test_Depth_ShorterTermsReachFiveLevels`,
+  `test_Depth_ShorterManagerTermsReachFiveLevelsForTheOwnVote`). What they reach: D-1.
+- **Args encoded for v2, after the upgrade.** v3 reads seven head words where v2 wrote four, so the
+  fifth word, v2's entry count, becomes the path's offset: the decoder reverts with `Panic(0x41)`
+  for 1 to 31 entries and with no data for 32 (the reviewer's proof, every count, own and
+  delegated). The revert comes from `getArgsInfo` (`:668`), which is pure, after view calls only:
+  no deposit, no flag. The user operation fails (`UserOperationEvent.success` false), its key pays
+  the gas, and the member votes again with v3 args. The failure mode is safe. It is also avoidable:
+  v2 decodes v3 args, whose first four head words are v2's, and votes on them, own and delegated
+  (the reviewer's proof on `80641d26`). The app can send v3 args to both versions at once, and keep
+  its version switch for the 224-byte terms only, which v2 refuses with `InvalidTermsLength(224)`
+  (D-3). `cded374d` builds the switch the plan describes, v3 args where the enforcer answers
+  `IS_DOMAIN_OF_ID()`, and its message says the own, carrier and delegate votes do not pass the
+  path yet. Until the release that passes it is live, every vote through a delegation account
+  fails from the upgrade on, closed as above, and members vote from the wallet directly.
+- **The Safe's two batches.** Batch 1 holds the three links on curve 1 and changes nothing for v2,
+  which reads no link. Were batch 2, the upgrade, to land first, every vote under the DAO, own votes
+  included, would revert `LinkNotHeld` until batch 1 lands: closed, no TRUST at risk, and no vote.
+  Batch 1 goes first, as the runbook orders.
+
+### The default curve
+
+ADR 0154 ("Consequences") and the plan ("Limits") say it plainly: if the vault's default curve
+changes, no vote on a session under the DAO passes, own votes included, until the admins hold the
+links on the new curve. That is clear enough on the effect. Two points are left out. The change is
+not new in kind: in v2 it already stopped every vote until the app deposited on the new curve, and
+every delegated vote until the admins held the schedules on it (first section); v3 adds the own
+vote to what the admins' positions gate, and the positions to hold again grow with the tree. And
+nothing says who notices the change, which Intuition's governance can make at any block with no
+event from the enforcer, nor what the Safe sends then: the vault's minimum on every link of the
+tree, from the DAO down, and on every live schedule, on the new curve. Until then members vote
+from the wallet directly (D-5).
+
+### Threat model (security.md), for this diff
+
+- **Reentrancy: clean.** The new external calls are four view calls per hop to the vault of the
+  settings, `calculateTripleId`, `isTermCreated`, `getVaultType` and `getShares` (`:904-908`), made
+  as `STATICCALL`; none goes to an address the redeemer names. The one write, the flag, still
+  follows every call (`:689`). `initializeDomainTree` reads `isTermCreated` before it writes.
+- **Access control: clean.** `initializeDomainTree` is `reinitializer(2)` and the Timelock's
+  (`:448-450`); nothing else is new, and the printer's table agrees.
+- **Integer arithmetic: clean.** No `unchecked`. `hops_ - 1` runs only when `hops_` is not 0
+  (`:858`), `i_ + 1` is at most 8 (`:886`), and the depth comparison has no arithmetic.
+- **Input validation: clean.** The path, its admins and its proofs as above; a signed depth above
+  8 is refused (`InvalidMaxDepth`, `:700`); `initializeDomainTree` refuses a zero or uncreated id,
+  and takes any created term (D-6).
+- **Front-running / MEV: clean.** A vote reads the tree of its block, so order decides only whether
+  it lands before or after an admin attaches, detaches or moves a domain. Nothing else depends on
+  order. The Safe's batches: above.
+- **Signature replay: clean.** The depth and the root are in the signed terms; the path, the hop
+  admins and the proofs are args, outside the signature and verified on chain. Terms of 224 bytes
+  and terms of 160 are two different signed delegations.
+- **Oracles / external data.** The admins' positions on links join their positions on schedules as
+  the trusted input: the section on a compromised admin above.
+- **DoS via unbounded loops: clean.** The path loop and `_depthOf` are bounded by
+  `MAX_PATH_HOPS = 8`, checked first (`:856`). Each proof's length is the redeemer's, and only its
+  own call pays for it; the outer array is checked against the depth before any proof is read
+  (`:864`).
+- **Upgradeability: clean.** Above, and `slither-check-upgradeability` under "Slither".
+- **Events: clean.** `initializeDomainTree` emits `DomainTreeInitialized` and OpenZeppelin's
+  `Initialized(2)`; `beforeHook` still writes only the flag, with `DelegationUsed`. No silent write.
+
+### Slither
+
+| Detector | Count (at `ec440a1b`) | Triage |
+| --- | --- | --- |
+| `naming-convention` (info) | 35 (33) | Accepted: the two new results are `initializeDomainTree`'s `_isDomainOfId` and `IS_DOMAIN_OF_ID()`, named like the other settings (ADR 0113) |
+| `calls-loop` (low) | 6 (2) | Accepted: the four new results are `_validateLink`'s view calls (`:904-908`), in the path loop bounded by `MAX_PATH_HOPS`, to the vault of the settings; a revert there refuses the vote, which is the intent |
+| `unused-return`, `uninitialized-local`, `timestamp`, `assembly` | 2, 1, 1, 1 | As triaged before: the curve registry and the mode's selector; `receiver_` (`:798`), assigned on both accepted branches; the window; the namespace's slot |
+| `slither-check-upgradeability`, v2 to v3 | 4 | Twice "needs to be initialized" (info). `multiple-new-reinitializers` names `initialize` and `initializeDomainTree`: `initialize` counts as new only because the rename changed the name of its `Config` type; it ran at version 1 on the proxy and stays refused. The variable checks find no ordinary state variable to compare: the namespace is `check.sh`'s and the layout test's |
+| `slither-check-upgradeability`, v3 alone | 1 | "Needs to be initialized" (info) |
+
+### Gas
+
+`beforeHook` in the proxy's frame, from `-vvvv` traces. The unit rows run on the mock vault, against
+the rows recorded at `ec440a1b` for v2, whose `src/` is `80641d26`'s. In the uncooled 8-hop row the
+links are written in the test itself, so their slots read warm; the cooled rows make every account
+cold first (`vm.cool`), as a new transaction finds them.
+
+| Path | v2 | v3 |
+| --- | --- | --- |
+| Unit, a delegate's first use, a quest (2 hops) | 109,556 | 132,541 |
+| Unit, the wallet's delegated vote, a quest | 109,556 | 132,541 |
+| Unit, delegated on a counter-triple | 110,451 | 133,435 |
+| Unit, own vote, DAO domain, a quest (2 hops) | 44,281 | 67,281 |
+| Unit, own vote on the quest's domain | 42,147 | 66,953 |
+| Unit, delegated, 224-byte terms on the DAO, depth 5 | - | 132,959 |
+| Unit, own vote, 224-byte manager terms, depth 8 | - | 67,382 |
+| Unit, delegated under a root, 2 hops, two proofs of 2 | - | 133,824 |
+| Unit, own vote, 8 hops, links warm | - | 87,849 |
+| Unit, 8 hops cooled: own vote / delegated / delegated under a root, eight proofs of 3 | - | 134,349 / 199,914 / 215,928 |
+| Unit, refused: the tree not set / an empty path off the DAO / an unlisted hop admin | - | 33,392 / 31,474 / 41,903 |
+| Fork of 13579, a one-quest delegation's vote | 134,168 | 164,001 |
+| Fork, the wallet's delegated vote: delegation link + manager link | 134,182 + 52,043 | 164,205 + 68,066 |
+| Fork, a DAO delegation on two quests | 136,302 / 96,802 | 164,329 / 116,829 |
+| Fork, own vote through the manager link, twice | 51,987 / 22,487 | 84,021 / 38,521 |
+
+The fork rows ran both versions on the same local fork, `80641d26`'s suites for v2. A hop read cold
+costs about 11,200 gas on the mock and about 15,000 on the fork, where its four calls alone take
+1,103, 6,055, 3,718 and 3,275. A quest vote pays about 23,000 more than in v2 on the mock and
+30,000 on the fork. An 8-hop vote pays about 67,000 more than a quest vote on the mock, and by the
+same count about 90,000 on the fork, which has no 8-hop test: near 255,000 for a delegation link's
+frame and 175,000 for an own vote. Every link of a chain pays its path, as the plan says: a
+delegated vote checks it on the delegation and again on the manager link.
+
+`forge test --gas-report`, unit suites: the implementation's deployment costs 4,037,243 gas for
+18,558 bytes of init code (3,424,069 and 15,723 at v2), and its runtime is 18,302 bytes (15,467),
+6,274 under EIP-170. In the implementation's frame `beforeHook` runs from 1,524 to 197,048 gas,
+median 43,006, over 172,192 calls; `initializeDomainTree` costs at most 39,951, `upgradeToAndCall`
+49,965, `initialize` 364,746 and `setAdmin` 26,705.
+
+### Code maturity
+
+Unchanged from the scorecard at `ec440a1b`, with two remarks. Testing stays Moderate (2): every new
+check has its revert test, and its fuzz where it takes a number, and coverage is 100%, but one
+mutant of the proof loop passes every committed test (D-2) and both campaigns run on one tree shape
+(D-4). Decentralization stays Weak (1) at the launch, and the tree
+gives a listed admin one more power, what a live-tree delegation reaches; today that admin is the
+Safe.
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| D-1 | Low | `src/QuestVoteEnforcer.sol:703-715` (the three v2 lengths read `DEFAULT_MAX_DEPTH`) and `:330`; ADR 0153, "Decision" (third bullet) and "Consequences"; v2's rule at `80641d26:contracts/src/QuestVoteEnforcer.sol:751-753` | v2 let a link on one quest vote in that quest only, and a link on the collection in the quests filed under it. After the upgrade both read depth 5: a member who delegated Quest #1 alone now delegates every session a listed admin files up to 5 levels below Quest #1, each with one more use and one more cap, as many as the admin files, whether the admin files rounds under a quest in good faith or holds a stolen key. The deposits still go to the owner's wallet, on the default curve. ADR 0153 says a v2 link reads depth 5 "as if signed with it", and its consequences name the manager link only: nothing tells a member whose v2 link names one quest. ADR 0155, accepted during this pass, keeps the app from signing on the DAO for the same reason, a voice reaching domains added later without its owner's say. On 1155 no `DelegationUsed` exists yet, and members sign v2 links from 2026-12-23 until the upgrade | Before the upgrade, choose in a new ADR that supersedes ADR 0153 in part: accept it in writing, the app showing each v2 link's reach as "5 levels below" its domain; or read a v2 delegation's or relay's depth from its domain, 0 on a quest, 1 on the collection, 2 on the DAO, which keeps a quest link on its quest and a collection link on the sessions filed under the collection, as in v2, and keep 5 for manager links (a change to `getTermsInfo`, with a test per domain) |
+| D-2 | Low | `src/QuestVoteEnforcer.sol:869-874` (the proof of each hop with `i_ < depth_`); `test/QuestVoteEnforcer.t.sol:1909-2025` (the snapshot tests) | No committed test refuses the hop into a link's domain under a root, the last hop below it: in every test that expects `LinkNotInSnapshot`, the link outside the root sits further down. The mutant `snapshot_ && i_ + 1 < depth_` at `:870`, which skips that hop's proof, passes all 348 tests of `forge test`, and no fork suite uses a root. Under it, a delegation on the quests signed with a root votes in a quest filed under the quests after the signature, the case ADR 0151 exists to refuse, and a delegation on the DAO in a domain hung from the DAO after it. A refactor of the proof loop that made this mistake would pass CI | Add the reviewer's `test_RevertWhen_AQuestFiledAfterTheSnapshotIsVotedIn` to `test/QuestVoteEnforcer.t.sol`: under the root of the two quests' links, on terms on the quests with depth 5, a quest an admin files and schedules under the quests afterwards is refused `LinkNotInSnapshot(its link, root)`, and the same vote on the live tree passes. It passes at `e1d16fa4` and fails on the mutant |
+| D-3 | Info | `src/QuestVoteEnforcer.sol:668` and `:721-723`; `spec/plan/graph-domains.md:136-138` (the app sends v2 args until the enforcer answers `IS_DOMAIN_OF_ID()`, built in `cded374d`); `packages/core/src/delegation/revert-messages.ts` | Args encoded for v2 revert on v3: `Panic(0x41)` for 1 to 31 entries, no data for 32. A user operation built before the upgrade that lands after it fails, with no deposit and no flag, and its key pays the gas; `revertMessage` has a sentence for neither revert at `48d1c686`, so nothing tells the member to vote again | Send v3 args to both versions now: v2 decodes them and votes (the reviewer's proof on `80641d26`). Keep the switch for the 224-byte terms only. Give `Panic(0x41)` and an empty revert from the enforcer a "try again" sentence in `revertMessage` |
+| D-4 | Info | `test/QuestVoteEnforcer.faults.t.sol:627-629` and `test/QuestVoteEnforcer.invariant.t.sol:272-274` (the path is `[collection, DAO]`, or `[collection]` as a fault); `spec/plan/graph-domains.md:148-149` | Both campaigns vote on the fixture tree only: no cycle, self-loop, link from the DAO, repeated domain, root, or path of more than two hops, and no committed test ties a passing vote to the graph the admins hold: of the reviewer's three mutants, the committed tests kill two (D-2 is the third). The plan's "Upgrade" test, from a v2 proxy, has no committed counterpart at `e1d16fa4`; `71d12264` adds `test/fork/UpgradeToDomainTree.fork.t.sol`, not reviewed here | Add the property to the suite: random graphs with cycles, links from the DAO, decoys and roots, random walks, and the checks by breadth-first search, soundness and completeness (the reviewer's `ReviewerProofs.t.sol` is one way to write it). Review `UpgradeToDomainTree.fork.t.sol` before the upgrade |
+| D-5 | Info | ADR 0154, "Consequences" (`spec/adr/0154-every-links-path-reaches-the-dao.md:45-47`); `spec/plan/graph-domains.md:118-120` | What a change of the default curve does is written; how it is noticed and undone is not. Intuition's governance can change it at any block, and from then every vote through the enforcer stops, own votes included, until the Safe holds every link of the tree and every live schedule on the new curve | Write the recovery into the plan's runbook: who watches `getBondingCurveConfig`, and the Safe's batch, the vault's minimum on each link from the DAO down and on each live schedule, on the new curve. Give `LinkNotHeld` on an own vote its sentence in the app |
+| D-6 | Info | `src/QuestVoteEnforcer.sol:448-455` | `initializeDomainTree` takes any created term: a triple id, or the `is subdomain of` id, passes. The tree then fails closed, no vote under the DAO passes, and since version 2 runs once, only an upgrade with a setup at version 3 can set the right id. The runbook pins `0x53ad…1f83`, checked above, and Den's hash check covers the batch | No change needed with the runbook's checks. A later version could also refuse a term whose vault type is not an atom's (`getVaultType` is 0 for an atom), which still cannot tell a wrong atom |
+| D-7 | Info | `script/DeployQuestVoteEnforcer.s.sol:177-246` (unchanged: `initialize` only); `src/QuestVoteEnforcer.sol:444-446` | A proxy deployed from this branch's script has no `is domain of` until the Safe calls `initializeDomainTree` through the Timelock, and the script neither does it nor prints it: votes under the DAO fail closed until then. A later version's setup at version 3, run first on a fresh proxy, would lock `initializeDomainTree` out for good | Print the next step in the script's log, or schedule it there; record in the next version's ADR that a fresh proxy runs each setup in its version's order |
+
+The findings left open by earlier passes, L-3, I-1, F-4, F-5, U-5, R-8, A-5, C-2 and C-3, are
+untouched by this change.
+
+### Verdict
+
+**PASS** for the upgrade of the 1155 proxy to the implementation built from `e1d16fa4`, whose
+`src/` is `48d1c686`'s: no critical, high or medium issue, and `src/` needs no change for it.
+Before the Safe's batches: settle D-1 in writing, since members sign v2 links until the upgrade;
+add D-2's test, which pins a property the snapshot root exists for; review
+`UpgradeToDomainTree.fork.t.sol`; have the app's release that sends v3 args live before batch 2;
+send batch 1 before batch 2, each after Den's hash check; and the user's confirmation in the
+session, as every mainnet write needs. D-3 to D-7 change no behavior of the contract.
