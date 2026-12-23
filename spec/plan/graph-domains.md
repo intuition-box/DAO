@@ -122,8 +122,11 @@ schedule's does.
 ## App and scripts
 
 - **`packages/core`**
-  - `domain-tree.ts` (new): reads the links and the admins' positions from the indexer, finds the
-    path from a scheduled domain up to the DAO, builds a snapshot's leaves, root and proofs.
+  - `domain-tree.ts` (new): reads, from the enforcer and the MultiVault on chain, the path of a
+    vote on a quest, the quests then the DAO (ADR 0134), and for each hop the first listed admin
+    who holds its link on the default curve. On the enforcer on the quests, which reads past the
+    path, the path stops at the deployment's top and its hops go unread (ADR 0157). Reading a
+    deeper tree from the indexer, and a snapshot's leaves, root and proofs, are not built yet.
   - `quest-vote-enforcer.ts`: the new terms and args, the only args the app sends (ADR 0157);
     the v2 terms still decode.
   - `manager-link.ts` and `chain-verification.ts`: the manager link names the DAO, at the most
