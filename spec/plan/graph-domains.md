@@ -1,6 +1,6 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, not built (user, 2026-12-23; ADRs 0150, 0151). It lands as the first
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0153). It lands as the first
 upgrade of the enforcer's proxy on 1155, after a deployment and an upgrade on 13579.
 
 ## Goal
@@ -29,9 +29,9 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | What a vote is | a deposit on `(entry, best of, scheduled domain)` or its counter-triple (ADR 0134) |
 | How a domain is resolved | a path from the scheduled domain up to the link's domain, given by the redeemer and checked hop by hop (ADR 0150) |
 | Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
-| Depth | `maxDepth` signed in each new link, 5 in the app, at most `MAX_PATH_HOPS`; a v2 link reads as 2 |
+| Depth | `maxDepth` signed in each new link: the member's choice for a delegation or a relay, 0 (the domain only) to 5, 5 by default; the most, `MAX_PATH_HOPS` (8), for a manager link; a link signed before the upgrade reads as 5 (ADR 0153) |
 | Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed (ADR 0151) |
-| The manager link | names the DAO, so own votes reach every domain |
+| The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152) |
 | How it lands | an upgrade of the proxy through the Timelock, at the same address (ADRs 0110, 0120) |
 
 ## Contract change (`QuestVoteEnforcer`)
@@ -41,8 +41,8 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 - A new link is `abi.encode(wallet, domainId, capPerSession, manager, delegateLink, maxDepth,
   snapshotRoot)`, 224 bytes, for a delegation, a relay or a manager link alike (`manager` and
   `delegateLink` zero where they do not apply, as today).
-- The three v2 lengths (96, 128 and 160 bytes) still decode, with `maxDepth` 2 and `snapshotRoot`
-  zero.
+- The three v2 lengths (96, 128 and 160 bytes) still decode, with `maxDepth` 5 (ADR 0153) and
+  `snapshotRoot` zero.
 - `maxDepth` above `MAX_PATH_HOPS` (8) reverts.
 
 ### Args (from the redeemer, untrusted)
@@ -53,11 +53,13 @@ struct Args {
     bytes32[] entryIds;
     ScheduleWitness startsOn;
     ScheduleWitness endsOn;
-    bytes32[] path;             // path[0] = sessionId, path[last] = this link's domainId
-    address[] hopAdmins;        // one listed admin per hop, holding shares on it
-    bytes32[][] proofs;         // one Merkle proof per hop under a snapshot root, else empty
+    bytes32[] path;             // the domains above sessionId, nearest first, up to this link's domainId
+    address[] hopAdmins;        // one listed admin per hop, holding shares on its link
+    bytes32[][] proofs;         // one Merkle proof per hop under a snapshot root; read only then
 }
 ```
+
+The path is empty when the link's domain is the scheduled domain itself.
 
 Each link of the chain gets its own args, so each one checks its own path to its own domain.
 
@@ -70,11 +72,13 @@ Each link of the chain gets its own args, so each one checks its own path to its
    stays within the cap; every deposit uses the default curve, read live (as v2).
 4. **The entries:** each term id is `(entry, best of, sessionId)` or its counter-triple (v2,
    with `sessionId` for `questId`).
-5. **The path:** `path[0]` is `sessionId`, the last is the terms' `domainId`, the hops are at most
-   `maxDepth` and `MAX_PATH_HOPS`, and there is one admin per hop. For each hop:
+5. **The path:** at most `maxDepth` hops, which is at most `MAX_PATH_HOPS`; its last domain, or
+   `sessionId` when it is empty, is the terms' `domainId`; one admin per hop, and one proof per hop
+   under a snapshot root. Each hop goes from the domain below (first `sessionId`) to the next
+   domain of the path:
    - the predicate is `is domain of` when the parent is `DAO_ID`, `is subdomain of` otherwise;
-   - `getVaultType` of `(child, predicate, parent)` is 1, a positive triple, a revert of the vault
-     read as missing (`GraphDomainScope`, its ADR 0005);
+   - `(child, predicate, parent)` is created, then is a positive triple (`getVaultType` 1, read
+     after `isTermCreated` since it reverts on an unknown id), as for a schedule triple;
    - the hop's admin is listed and holds shares on it, on the default curve;
    - under a snapshot root, the hop's triple id, hashed twice, verifies under the root with its
      proof.
@@ -84,17 +88,19 @@ Each link of the chain gets its own args, so each one checks its own path to its
 8. A manager link redeemed by anyone else stops here; a delegation or a relay is used once per
    `sessionId` (`used`, as v2) and emits `DelegationUsed`.
 
-`QuestNotInCollection` and `QuestNotInDomain` go. New errors name the hop: `InvalidMaxDepth`,
-`PathTooLong`, `PathStartMismatch`, `PathEndMismatch`, `HopAdminsMismatch`, `LinkNotATriple`,
-`LinkAdminNotListed`, `LinkNotHeld`, `ProofsMismatch`, `LinkNotInSnapshot`.
+`QuestNotInCollection` and `QuestNotInDomain` go, and `NotAQuestEntry` becomes `NotAnEntry`. New
+errors: `InvalidMaxDepth`, `PathTooLong`, `PathEndMismatch`, `HopAdminsMismatch`, `ProofsMismatch`,
+`LinkMissing`, `LinkNotATriple`, `LinkNotHeld`, `LinkNotInSnapshot`; a hop's admin who is not
+listed reverts `NotAnAdmin`, as a schedule's does.
 
 ### Storage and settings
 
 - One member appended to the namespace: `isDomainOfId` (slot 13). Nothing moves (ADR 0114); the
   layout file and its test pin it.
 - A reinitializer, `initializeDomainTree(isDomainOfId)`, version 2, runs in the upgrade's own
-  call (`upgradeToAndCall` from the Timelock), refuses a zero or uncreated id, and emits
-  `DomainTreeInitialized`.
+  call (`upgradeToAndCall` from the Timelock). Only the Timelock calls it; it refuses a zero or
+  uncreated id and emits `DomainTreeInitialized`. A proxy deployed after this version gets it by
+  a Timelock call after `initialize`; until then no hop reaches the DAO.
 - `COLLECTION_ID()` stays readable; the rules no longer read it.
 
 ### Limits
@@ -114,8 +120,12 @@ Each link of the chain gets its own args, so each one checks its own path to its
     the domain's link when the Safe holds no shares on it.
   - The resolution script reads any scheduled domain.
 - **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms.
-  The domain picker, the tree explorer and "why this vote passes or fails" are the Mission 11
-  screens, issues for the contributors.
+  The delegation flow lets the member choose the depth, as Mission 10's panel does, and each link
+  shows its reach (ADR 0153). The app sends the new args where the enforcer answers
+  `IS_DOMAIN_OF_ID()` and the v2 args elsewhere, so the upgrade and the app's release need no
+  common moment; the v2 args go once both chains are upgraded. The domain picker, the tree
+  explorer and "why this vote passes or fails" are the Mission 11 screens, issues for the
+  contributors.
 
 ## Tests (first, `tdd`)
 
@@ -123,7 +133,7 @@ Each link of the chain gets its own args, so each one checks its own path to its
   hop admins; invariants: every vote deposits for the owner, on the default curve, a use flag is
   never cleared, no path passes beyond `MAX_PATH_HOPS`.
 - **Upgrade:** a v2 proxy holding admins and use flags is upgraded with the reinitializer; the
-  layout is unchanged; a link signed for v2 still votes, with depth 2.
+  layout is unchanged; a link signed for v2 still votes, with depth 5.
 - **Snapshot:** a link added after the signature is refused under a root and accepted on the live
   tree.
 - **Fork:** on 1155 after the deployment, the Safe upgrades the real proxy through the Timelock,
@@ -147,7 +157,7 @@ Each link of the chain gets its own args, so each one checks its own path to its
 
 ## Steps
 
-1. This plan, ADRs 0150 and 0151, the glossary.
+1. This plan, ADRs 0150 to 0153, the glossary.
 2. The contract, tests first; `contract-reviewer` and the three Trail of Bits passes.
 3. `packages/core`, then the app's flows.
 4. The fork suites on 1155 and 13579.
