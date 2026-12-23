@@ -11,9 +11,9 @@ import { isEmptyRevert } from "./vote";
 /**
  * The DAO's tree as `QuestVoteEnforcer` reads it (spec/plan/graph-domains.md,
  * ADRs 0150, 0154): the path one vote walks from its quest up to the DAO, each
- * hop a link a listed admin holds shares on. A chain runs the enforcer on the
- * quests until the Safe upgrades its proxy (ADR 0120); that one reads no path,
- * and the app gives it one all the same (ADR 0157).
+ * hop a link a listed admin holds shares on. 13579 still runs the enforcer on
+ * the quests (ADR 0163); that one reads no path, and the app gives it one all
+ * the same (ADR 0157).
  */
 
 type Reads = Pick<PublicClient, "readContract">;
@@ -92,7 +92,7 @@ export async function readVotePath(
   const listed = admins.filter((_, i) => listing[i]);
   const fallback = listed[0] ?? admins[0] ?? zeroAddress;
   if (isDomainOfId === null) {
-    // on 1155 the listed admin is the Safe, whose batch 1 backs the quests' link and quest 1's and 2's: votes on those quests built before the upgrade still pass after it
+    // the enforcer on the quests ignores the path (ADR 0157): each hop names the first listed admin, with no share read
     const path = config.daoId
       ? [config.collectionId, config.daoId]
       : [config.collectionId];

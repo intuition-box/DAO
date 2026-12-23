@@ -560,8 +560,8 @@ export const questVoteEnforcerAbi = parseAbi([
 
 /**
  * Every error `QuestVoteEnforcer` declares, on the quests and on the domain
- * tree (ADR 0150), since a chain runs either until the Safe upgrades it, and
- * those of its OpenZeppelin parents a call from the app can meet
+ * tree (ADR 0150), since 13579 runs the first and 1155 the second (ADR 0163),
+ * and those of its OpenZeppelin parents a call from the app can meet
  * (`Ownable2Step`, `Pausable`), for readable preflight reasons.
  */
 export const questVoteEnforcerErrorsAbi = parseAbi([

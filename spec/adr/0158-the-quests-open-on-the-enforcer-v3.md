@@ -1,6 +1,7 @@
 # 0158 — The quests open on the enforcer v3
 
 **Status:** Proposed (user, 2026-12-23): Jérémy decides after reviewing #110 to #113
+**Superseded in part by:** 0163 (v3 on a new proxy, in place of the upgrade)
 **Date:** 2026-12-23
 **Follows:** 0120 (the enforcer's domains come in two steps), 0153 (each new link signs a depth),
 0156 (a link signed for v2 reads as depth 5)
