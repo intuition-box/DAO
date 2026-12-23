@@ -327,6 +327,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
                 collectionId: collection,
                 bestOfId: bestOf,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: startsOn,
                 endsOnId: endsOn,
                 delegateOpens: OPENS,
@@ -337,8 +338,6 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
             makeAddr("pauser"),
             admins
         );
-        vm.prank(makeAddr("timelock"));
-        enforcer.initializeDomainTree(isDomainOf);
 
         // The tree (spec ADRs 0134, 0150): the admin holds the quests' link to the DAO and each
         // quest's link to the quests.

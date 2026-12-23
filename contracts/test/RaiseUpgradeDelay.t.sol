@@ -87,6 +87,7 @@ contract RaiseUpgradeDelayTest is Test {
         bytes32 collection = keccak256("Intuition.box Quest");
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
+        vault.setTermCreated(keccak256("is domain of"), true);
         address manager = makeAddr("delegationManager");
         // `initialize` requires code at the DelegationManager (ADR 0122).
         vm.etch(manager, hex"00");
@@ -109,6 +110,7 @@ contract RaiseUpgradeDelayTest is Test {
                 collectionId: collection,
                 bestOfId: keccak256("best of"),
                 subdomainOfId: keccak256("is subdomain of"),
+                isDomainOfId: keccak256("is domain of"),
                 startsOnId: keccak256("starts_on"),
                 endsOnId: keccak256("ends_on"),
                 delegateOpens: 3 days,
