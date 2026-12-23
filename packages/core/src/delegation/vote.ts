@@ -22,7 +22,6 @@ import { FRAMEWORK } from "./framework";
 import {
   decodeEnforcerTerms,
   encodeQuestVoteArgs,
-  type DomainPath,
   type EnforcerTerms,
   type QuestVoteEnforcerConfig,
   type ScheduleWitness,
@@ -96,8 +95,6 @@ export type QuestVoteArgs = {
   /** The schedule witnesses; left out on an own vote, whose window the enforcer does not check (ADR 0033). */
   startsOn?: ScheduleWitness;
   endsOn?: ScheduleWitness;
-  /** The path up to the DAO an enforcer on the domain tree walks, own votes included (ADR 0154); left out where the chain's enforcer is the one on the quests. */
-  tree?: DomainPath;
 };
 
 export type VotesPlan = {
@@ -154,8 +151,8 @@ const WITHOUT_ARGS: readonly Address[] = [
 
 /**
  * Every caveat of a chain with the args this execution needs: the quest, the
- * entries, the schedule witnesses and the path up to the DAO on each
- * `QuestVoteEnforcer` caveat, nothing on the framework's. Args are not signed, so the delegations stay
+ * entries and the schedule witnesses on each `QuestVoteEnforcer` caveat,
+ * nothing on the framework's. Args are not signed, so the delegations stay
  * valid.
  */
 function withArgs(
@@ -200,7 +197,6 @@ function withArgs(
           entryIds,
           startsOn: quest.startsOn,
           endsOn: quest.endsOn,
-          tree: quest.tree,
         }),
       };
     }),

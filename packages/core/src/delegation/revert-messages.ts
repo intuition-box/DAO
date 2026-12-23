@@ -94,9 +94,6 @@ const RELOAD =
   "Reload the page and retry; if it persists, the app built a call the enforcer refuses.";
 const RESIGN = "Its signer must sign a new one.";
 
-const levels = (count: unknown) =>
-  `${String(count)} level${big(count) === 1n ? "" : "s"}`;
-
 /**
  * `Error(string)` reasons of the standard enforcers a Quest chain carries
  * (delegation-framework v1.3.0): a delegation's expiry, and the manager link's
@@ -146,9 +143,8 @@ const CUSTOM: Record<string, (args: readonly unknown[]) => string> = {
     "This quest is not in the Intuition.box Quest collection.",
   NotAQuestEntry: () =>
     "One of these positions is not on an entry of this quest.",
-  // the schedule's admin and each hop's admin of the domain tree are checked alike (ADR 0150)
   NotAnAdmin: ([account]) =>
-    `This vote relies on ${String(account)}, who is not a listed admin.`,
+    `This quest’s schedule is held by ${String(account)}, who is not a listed admin.`,
   ScheduleNotHeld: () =>
     "This quest’s schedule is no longer held by an admin: delegated votes are closed until it is.",
   ScheduleAtomMissing: () =>
@@ -161,27 +157,6 @@ const CUSTOM: Record<string, (args: readonly unknown[]) => string> = {
     `This quest’s schedule is not a claim the enforcer reads. ${RELOAD}`,
   InvalidTimestamp: () =>
     "This quest’s schedule is not a timestamp: delegated votes need one.",
-  // QuestVoteEnforcer: the domain tree, which own votes walk too (ADRs 0150, 0153, 0154)
-  NotAnEntry: () => "One of these positions is not on an entry of this quest.",
-  DomainNotOnPath: () => "This quest is outside the delegation’s domain.",
-  SessionTooDeep: ([depth, maxDepth]) =>
-    `This quest is ${levels(depth)} under the delegation’s domain, deeper than the ${levels(maxDepth)} it covers.`,
-  LinkMissing: () =>
-    "This quest is not filed in the DAO’s tree yet: votes through delegation accounts wait until an admin files it.",
-  LinkNotHeld: () =>
-    "No admin holds this quest’s place in the DAO’s tree: votes through delegation accounts wait until one does.",
-  LinkNotATriple: () =>
-    `This quest’s place in the DAO’s tree is not a claim the enforcer reads. ${RELOAD}`,
-  LinkNotInSnapshot: () =>
-    "This quest was filed in the DAO’s tree after the snapshot the delegation counts.",
-  PathTooLong: ([, maxHops]) =>
-    `A vote’s path up to the DAO has at most ${levels(maxHops)}. ${RELOAD}`,
-  PathEndMismatch: () => `The vote’s path does not reach the DAO. ${RELOAD}`,
-  HopAdminsMismatch: () =>
-    `The vote’s path and its admins do not match. ${RELOAD}`,
-  ProofsMismatch: () => `The vote’s proofs do not match its path. ${RELOAD}`,
-  InvalidMaxDepth: ([maxDepth, max]) =>
-    `This delegation covers at most ${levels(max)}, not ${String(maxDepth)}. ${RESIGN}`,
   // QuestVoteEnforcer: the call itself
   InvalidTarget: () => "A vote only calls the MultiVault.",
   InvalidMethod: () =>

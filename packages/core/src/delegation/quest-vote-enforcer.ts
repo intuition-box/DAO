@@ -331,49 +331,29 @@ export function questVoteCaveat(
 /** A redeemer's witness for one schedule triple: the timestamp atom's text and the admin holding it (ADR 0008). */
 export type ScheduleWitness = { timestamp: string; admin: Address };
 
-/** `QuestVoteEnforcer.MAX_PATH_HOPS`: the most hops a path may have, from the session up to the DAO (ADRs 0153, 0154). */
-export const MAX_PATH_HOPS = 8;
-
-/**
- * The path an enforcer on the domain tree walks for one vote (ADR 0154): the
- * domains above the session, nearest first, ending with the DAO, and for each
- * hop a listed admin holding shares on its link.
- */
-export type DomainPath = {
-  path: readonly Hex[];
-  hopAdmins: readonly Address[];
-};
-
-const WITNESS_COMPONENTS = [
-  { name: "timestamp", type: "bytes" },
-  { name: "admin", type: "address" },
-] as const;
-
-/** `abi.encode(Args)` of `QuestVoteEnforcer.sol` before the domain tree, the args of the enforcer on the quests. */
+/** `abi.encode(Args)` of `QuestVoteEnforcer.sol`. */
 export const ARGS_ABI = [
   {
     type: "tuple",
     components: [
       { name: "questId", type: "bytes32" },
       { name: "entryIds", type: "bytes32[]" },
-      { name: "startsOn", type: "tuple", components: WITNESS_COMPONENTS },
-      { name: "endsOn", type: "tuple", components: WITNESS_COMPONENTS },
-    ],
-  },
-] as const;
-
-/** `abi.encode(Args)` of `QuestVoteEnforcer.sol` on the domain tree (ADRs 0150, 0154). */
-export const TREE_ARGS_ABI = [
-  {
-    type: "tuple",
-    components: [
-      { name: "sessionId", type: "bytes32" },
-      { name: "entryIds", type: "bytes32[]" },
-      { name: "startsOn", type: "tuple", components: WITNESS_COMPONENTS },
-      { name: "endsOn", type: "tuple", components: WITNESS_COMPONENTS },
-      { name: "path", type: "bytes32[]" },
-      { name: "hopAdmins", type: "address[]" },
-      { name: "proofs", type: "bytes32[][]" },
+      {
+        name: "startsOn",
+        type: "tuple",
+        components: [
+          { name: "timestamp", type: "bytes" },
+          { name: "admin", type: "address" },
+        ],
+      },
+      {
+        name: "endsOn",
+        type: "tuple",
+        components: [
+          { name: "timestamp", type: "bytes" },
+          { name: "admin", type: "address" },
+        ],
+      },
     ],
   },
 ] as const;
@@ -394,55 +374,31 @@ function encodeWitness(witness: ScheduleWitness | undefined) {
 /**
  * The redeemer's args for one execution: the quest, the entry behind each of
  * its term ids in order, and the schedule witnesses a delegated deposit needs.
- * With `tree`, the args of an enforcer on the domain tree, which also walks
- * the path up to the DAO (ADR 0154); without, those of the enforcer on the
- * quests, which reads no path. One execution names 1 to `MAX_TERMS_PER_CALL`
- * term ids, and a path at most `MAX_PATH_HOPS` hops with one admin each;
- * anything else would revert, so it is a programming error here.
+ * One execution names 1 to `MAX_TERMS_PER_CALL` term ids; anything else would
+ * revert, so it is a programming error here.
  */
 export function encodeQuestVoteArgs({
   questId,
   entryIds,
   startsOn,
   endsOn,
-  tree,
 }: {
   questId: Hex;
   entryIds: readonly Hex[];
   startsOn?: ScheduleWitness;
   endsOn?: ScheduleWitness;
-  tree?: DomainPath;
 }): Hex {
   if (entryIds.length === 0 || entryIds.length > MAX_TERMS_PER_CALL) {
     throw new Error(
       `One execution names 1 to ${MAX_TERMS_PER_CALL} term ids, not ${entryIds.length}`,
     );
   }
-  const witnesses = {
-    entryIds: [...entryIds],
-    startsOn: encodeWitness(startsOn),
-    endsOn: encodeWitness(endsOn),
-  };
-  if (!tree) return encodeAbiParameters(ARGS_ABI, [{ questId, ...witnesses }]);
-  const { path, hopAdmins } = tree;
-  if (path.length > MAX_PATH_HOPS) {
-    throw new Error(
-      `A path has at most ${MAX_PATH_HOPS} hops, not ${path.length}`,
-    );
-  }
-  if (hopAdmins.length !== path.length) {
-    throw new Error(
-      `One admin per hop: ${hopAdmins.length} for a path of ${path.length}`,
-    );
-  }
-  return encodeAbiParameters(TREE_ARGS_ABI, [
+  return encodeAbiParameters(ARGS_ABI, [
     {
-      sessionId: questId,
-      ...witnesses,
-      path: [...path],
-      hopAdmins: [...hopAdmins],
-      // the enforcer reads proofs only under a snapshot root, and no link the app signs names one (ADR 0151)
-      proofs: [],
+      questId,
+      entryIds: [...entryIds],
+      startsOn: encodeWitness(startsOn),
+      endsOn: encodeWitness(endsOn),
     },
   ]);
 }
@@ -455,7 +411,6 @@ export const questVoteEnforcerAbi = parseAbi([
   "function COLLECTION_ID() view returns (bytes32)",
   "function BEST_OF_ID() view returns (bytes32)",
   "function SUBDOMAIN_OF_ID() view returns (bytes32)",
-  "function IS_DOMAIN_OF_ID() view returns (bytes32)",
   "function STARTS_ON_ID() view returns (bytes32)",
   "function ENDS_ON_ID() view returns (bytes32)",
   "function DELEGATE_OPENS() view returns (uint64)",
@@ -476,10 +431,9 @@ export const questVoteEnforcerAbi = parseAbi([
 ]);
 
 /**
- * Every error `QuestVoteEnforcer` declares, on the quests and on the domain
- * tree (ADR 0150), since a chain runs either until the Safe upgrades it, and
- * those of its OpenZeppelin parents a call from the app can meet
- * (`Ownable2Step`, `Pausable`), for readable preflight reasons.
+ * Every error `QuestVoteEnforcer` declares, and those of its OpenZeppelin
+ * parents a call from the app can meet (`Ownable2Step`, `Pausable`), for
+ * readable preflight reasons.
  */
 export const questVoteEnforcerErrorsAbi = parseAbi([
   "error OwnableUnauthorizedAccount(address account)",
@@ -495,7 +449,6 @@ export const questVoteEnforcerErrorsAbi = parseAbi([
   "error RenounceDisabled()",
   "error InvalidExecutionMode(bytes32 mode)",
   "error InvalidTermsLength(uint256 length)",
-  "error InvalidMaxDepth(uint256 maxDepth, uint256 max)",
   "error InvalidTarget(address target)",
   "error InvalidMethod(bytes4 selector)",
   "error InvalidReceiver(address receiver, address wallet)",
@@ -504,17 +457,6 @@ export const questVoteEnforcerErrorsAbi = parseAbi([
   "error NotAQuestEntry(bytes32 termId, bytes32 entryId, bytes32 questId)",
   "error QuestNotInCollection(bytes32 questId)",
   "error QuestNotInDomain(bytes32 questId, bytes32 domainId)",
-  "error NotAnEntry(bytes32 termId, bytes32 entryId, bytes32 sessionId)",
-  "error PathTooLong(uint256 hops, uint256 maxHops)",
-  "error PathEndMismatch(bytes32 end, bytes32 daoId)",
-  "error HopAdminsMismatch(uint256 admins, uint256 hops)",
-  "error DomainNotOnPath(bytes32 domainId)",
-  "error SessionTooDeep(uint256 depth, uint256 maxDepth)",
-  "error ProofsMismatch(uint256 proofs, uint256 depth)",
-  "error LinkMissing(bytes32 childId, bytes32 predicateId, bytes32 parentId)",
-  "error LinkNotATriple(bytes32 linkId)",
-  "error LinkNotHeld(bytes32 linkId, address admin)",
-  "error LinkNotInSnapshot(bytes32 linkId, bytes32 snapshotRoot)",
   "error DelegateCannotRedeem(address redeemer, address wallet)",
   "error CurveNotDefault(uint256 curveId, uint256 defaultCurveId)",
   "error CurveCountMismatch(uint256 curves, uint256 termIds)",
