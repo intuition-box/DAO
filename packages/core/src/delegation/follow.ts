@@ -262,7 +262,8 @@ function rebuilderOf(
     );
   const known = [config.enforcer, FRAMEWORK.enforcers.timestamp];
   const { domainId, capPerQuest } = terms;
-  // the layout is kept, and 224-byte terms only at the depth and on the live tree the app signs (ADR 0159)
+  // the follow keeps the layout, so the new delegation says what the old one said (ADR 0162),
+  // and rebuilds 224-byte terms only at the depth and root the app signs (ADR 0159)
   const questVote = delegation.caveats.find((c) =>
     isAddressEqual(c.enforcer, config.enforcer),
   );

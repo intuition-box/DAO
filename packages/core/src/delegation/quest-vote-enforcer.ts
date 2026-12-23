@@ -207,7 +207,7 @@ export type LinkedTerms = QuestVoteTerms & {
  * its domain a link reaches, and the snapshot root, zero for the live tree
  * (ADRs 0151, 0153).
  */
-export type DepthAndRoot = { maxDepth: bigint; snapshotRoot: Hex };
+type DepthAndRoot = { maxDepth: bigint; snapshotRoot: Hex };
 
 /** The terms of a link on the domain tree: every field of `QuestVoteEnforcer.Terms`. */
 export type TreeTerms = LinkedTerms & DepthAndRoot;
@@ -217,7 +217,7 @@ export type TreeTerms = LinkedTerms & DepthAndRoot;
  * the shorter layouts at `DEFAULT_MAX_DEPTH` with no snapshot root. 224-byte
  * terms take the kind of the shorter layout that holds their other fields: a
  * manager link when they name a manager and no delegate link, linked terms
- * otherwise.
+ * otherwise (ADR 0162).
  */
 export type EnforcerTerms =
   | ({ kind: "delegation" } & QuestVoteTerms & DepthAndRoot)

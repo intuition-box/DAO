@@ -334,6 +334,31 @@ describe("useMyDelegations: the delegations a wallet gives (spec/plan/profile.md
     ).toEqual([parseEther("3")]);
   });
 
+  it("reads the enforcer’s version before its first revocation: a failed read revokes nothing (ADR 0162)", async () => {
+    await funded();
+    const old = await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("1"),
+    });
+    net.reads.IS_DOMAIN_OF_ID = () => {
+      throw new Error("network down");
+    };
+    const { result } = await loaded();
+    await expect(
+      result.current.save({
+        total: parseEther("3"),
+        rows: [
+          {
+            delegate: DELEGATE.address,
+            percent: 100,
+            domainId: config.collectionId,
+            current: old.hash,
+          },
+        ],
+      }),
+    ).rejects.toThrow("network down");
+    expect(net.sent).toEqual([]);
+  });
+
   it("refuses a delegation that would close a loop", async () => {
     await funded();
     await publishDelegation(config, OTHER, OWNER.address);
@@ -615,6 +640,31 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
       [DELEGATE.address, parseEther("5")],
       [THIRD, parseEther("5")],
     ]);
+  });
+
+  it("passing on reads the enforcer’s version before revoking a relay: a failed read revokes nothing (ADR 0162)", async () => {
+    await funded();
+    const carried = await publishDelegation(config, OTHER, OWNER.address, {
+      cap: parseEther("10"),
+    });
+    const THIRD = getAddress("0x3333333333333333333333333333333333333333");
+    await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("1"),
+    });
+    await publishDelegation(config, OWNER, THIRD, { cap: parseEther("1") });
+    // the relay predates the second delegation: at 10, not 5, so passing on revokes it first
+    await publishRelay(config, OWNER, carried, DELEGATE.address, {
+      cap: parseEther("10"),
+    });
+    net.reads.IS_DOMAIN_OF_ID = () => {
+      throw new Error("network down");
+    };
+    const { result } = await loaded();
+    expect(result.current.passOnPlan(carried.hash)?.revoke).toHaveLength(1);
+    await expect(
+      act(() => result.current.passOn(carried.hash)),
+    ).rejects.toThrow("network down");
+    expect(net.sent).toEqual([]);
   });
 
   it("skips a voice whose chain holds a delegate and saves the rest (ADR 0018)", async () => {

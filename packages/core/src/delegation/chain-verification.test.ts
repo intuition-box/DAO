@@ -970,7 +970,7 @@ describe("verifyManagerChain", () => {
   });
 });
 
-describe("chains of the terms the app signs where the enforcer reads the domain tree (ADR 0159)", () => {
+describe("chains of the terms the app signs where the enforcer reads the domain tree (ADRs 0159, 0162)", () => {
   const ROOT: Hex = `0x${"5a".repeat(32)}`;
   /** `QuestVoteEnforcer` with 224-byte terms: depth 8 and the live tree unless a test says otherwise. */
   const treeCaveat = (
@@ -1076,7 +1076,7 @@ describe("chains of the terms the app signs where the enforcer reads the domain 
     });
   });
 
-  it("refuses a snapshot root, at the root or below: the app has no proofs to give, and signs none (ADR 0159)", () => {
+  it("refuses a snapshot root, at the root or below: the app has no proofs to give, and signs none (ADRs 0159, 0162)", () => {
     const rootWithSnapshot = withRoot(
       treeLinkA,
       treeCaveat({

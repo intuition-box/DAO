@@ -280,10 +280,10 @@ function hasCanonicalAddresses(terms: Hex): boolean {
  * it, 160-byte terms with no manager (ADR 0039), optionally followed by
  * `TimestampEnforcer` (ADR 0012). At either place, the 224-byte terms of the
  * enforcer on the domain tree stand for the shorter ones, on the live tree
- * only: the app gives no snapshot proofs (ADR 0159). A chain may mix the
- * layouts, as that enforcer reads them all; the one on the quests refuses
- * the 224-byte terms by length, and the app signs them only where the
- * enforcer reads the domain tree.
+ * only, since the app gives no snapshot proofs (ADR 0162). A chain may mix
+ * the layouts, as that enforcer reads them all (ADR 0162); the one on the
+ * quests refuses the 224-byte terms by length, and the app signs them only
+ * where the enforcer reads the domain tree.
  */
 function linkTerms(
   link: Delegation,
