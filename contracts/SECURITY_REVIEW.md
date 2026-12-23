@@ -3634,3 +3634,92 @@ window do not, and three mutants that break them pass the whole file (E-1). To p
 1 to 6, or E-1 accepted in writing in an ADR; and E-2's comments. Before batch 2, also E-3's run on
 the deployed implementation. E-4 to E-7 change no outcome. The last condition of the domain tree
 pass is not met yet.
+
+## The launch rehearsal on a new proxy (2026-12-23, spec ADR 0163)
+
+**Commit:** on `feat/graph-domains`, after `10d07bd2`. `src/` and `script/` are unchanged since
+`48d1c686`, the source the domain tree pass read
+**Scope:** `test/fork/MainnetLaunch.fork.t.sol` and `contracts/.env.example`;
+`test/fork/UpgradeToDomainTree.fork.t.sol` removed
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23
+
+ADR 0163 opens the quests on a new v3 proxy, which the deploy script deploys as it deployed v2. The
+v2 proxy is not upgraded, so the upgrade rehearsal goes with the upgrade. `MainnetLaunch.fork.t.sol`
+is now the launch's rehearsal. It redeems the links the app signs on v3. With `LAUNCH_ENFORCER` and
+`LAUNCH_DEPLOYER` set, it also runs on the deployed contracts before the Safe's batch. The
+`contract-reviewer` has not reviewed this change yet.
+
+**What the suite checks.**
+
+- **setUp.** It sends the graph batch when the fork predates it. With `LAUNCH_ENFORCER`, it requires
+  code at the proxy, the tree not set yet (the Safe's batch has not landed) and `LAUNCH_DEPLOYER`.
+  Once the graph exists, the Safe's own balance must cover three times the vault's minimum (E-6).
+- **The Safe's batch.** Its five calls are built in one place, `_theSafesBatch`, and sent as the
+  Safe. `test_Batch_TheSafesCallsBackTheLinksAndSetTheTree` prints them (`-vv`) for the signers to
+  compare with Den's (E-3).
+- **The deployed contracts,** in `test_Deployed_TheCodeIsTheBuildsAndTheSettingsThePins`, which
+  runs with `LAUNCH_ENFORCER` only (E-3, missing test 9):
+  - the proxy's runtime is `type(ERC1967Proxy).runtimeCode`, the Timelock's
+    `type(TimelockController).runtimeCode`, and the implementation's this build's, with its
+    `__self` immutable set to its own address;
+  - the settings are `mainnetConfig()`;
+  - the Safe is the owner, the pauser, the only admin and the holder of the Timelock's three
+    roles; no owner is pending and the enforcer is not paused;
+  - the tree is not set, the proxy is at version 1, and the implementation's initializers are
+    disabled;
+  - the deploying wallet holds no role.
+- **The tree is set through the Timelock only, and once.** The Safe or the deploying wallet calling
+  the proxy reverts `NotTheTimelock`. The implementation reverts `InvalidInitialization`, and so
+  does a second operation through the Timelock (E-4, missing test 8). The Safe calling
+  `upgradeToAndCall` directly reverts `NotTheTimelock`.
+- **The links of ADR 0159,** each `abi.encode(Terms)` naming the delegate's manager link
+  (missing tests 1 to 6, E-1):
+  - the manager link on the DAO at depth 8: own votes on both quests, twice on quest 1 before its
+    window opens, never marked used, while a delegated vote at that moment reverts
+    `OutsideDelegationWindow`;
+  - every quest at depth 8: one vote per quest, then `DelegationAlreadyUsed`;
+  - one quest at depth 0: `DomainNotOnPath(quest 1)` on quest 2, `SessionTooDeep(1, 0)` under
+    quest 1;
+  - relays: a relay at depth 0 votes, and one at depth 8 under the one-quest voice is refused on
+    quest 2 and under quest 1;
+  - a carrier's vote: one user operation with two contexts, shares on both wallets, and only the
+    voice marked used;
+  - the window to the second: both edges pass, one second outside reverts, and own votes pass;
+  - a domain the Safe files under the DAO after the deployment.
+- **Step 6's expected revert.** Before any schedule, a delegated vote reverts `ScheduleAtomMissing`
+  (missing test 6).
+- **The wrong order, undone.** With the tree set first, a vote reverts `LinkNotHeld`. Once the Safe
+  backs the links, the same own vote passes (missing test 7).
+- **A disabled manager link.** A delegate that disables its manager link stops the voice it
+  carries, cast by itself or through the relay it signed (`DelegateLinkDisabled`).
+  chenyiheng162-byte's review of the upgrade rehearsal asked for this test on the 160-byte layout.
+
+**Runs.**
+
+| Check | Result |
+| --- | --- |
+| `forge build --deny warnings` | No warning |
+| `forge test`, no RPC | 13 suites: 349 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | `src/QuestVoteEnforcer.sol` 100% lines (240/240), statements (319/319), branches (64/64), functions (43/43) |
+| The suite on a local anvil fork of 1155, block 12,897,732 | 34 pass. 2 skipped: the deployed mode without `LAUNCH_ENFORCER`, and the deployment before the graph, which exists |
+| The deployed mode: v3 deployed by the script on that fork from anvil's first account, nothing sent to 1155 | 35 pass, 1 skipped (the graph exists) |
+| The code check, mutated: one metadata byte of the deployed implementation flipped on the fork, then a block mined | `test_Deployed_TheCodeIsTheBuildsAndTheSettingsThePins` fails: "the implementation is not this build's". Without the mined block, forge reads the fork's last block and the test passes. A fork taken after the real deployment involves no `anvil_setCode` |
+| E-1's three mutants, on copies outside the repository | Depth 8 refused: 17 of 34 fail. A 224-byte manager link read as a delegation: 7 fail. No delegation window: 5 fail |
+
+**The findings of the upgrade rehearsal's review, after ADR 0163.**
+
+| ID | Now |
+| --- | --- |
+| E-1 | Answered: missing tests 1 to 6 above, and the three mutants fail the suite |
+| E-2 | Closed with the file |
+| E-3 | Answered: the deployed mode, and the batch printed from the one place that builds it |
+| E-4 | Answered on the new proxy (missing test 8); the v2 proxy is not upgraded |
+| E-5 | Closed with the file: no upgrade lands |
+| E-6 | Answered in setUp |
+| E-7 | Answered in `contracts/.env.example` |
+
+**Open.**
+
+- The `contract-reviewer`'s pass on this rehearsal.
+- The Den batch file for the Safe's batch, built from `_theSafesBatch`'s calls, with its hash
+  check.
