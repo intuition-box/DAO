@@ -4330,3 +4330,61 @@ which the proof of the deployment rests, is still proposed. Before the Safe sign
 mode passes from the reviewed commit on a fork taken after the deployment, the `safeTxHash` it
 prints at the Safe's nonce matches Den's and the signing device's, and the user confirms the write
 in the session, as every mainnet write needs.
+
+## The fixes of H-1 and H-3 (2026-12-24, spec ADR 0169)
+
+**Commit:** on `feat/graph-domains` after `483895c6` (pull request #110)
+**Author:** Claude, for the lead developer; ADR 0169 is proposed, the lead developer decides
+
+H-1 is fixed by binding the record to its redemption: a delegated link writes
+`keccak256(abi.encodePacked(_redeemer, _executionCalldata))` under its delegator, and the manager
+link, redeemed by a delegate, requires the hash of its own redeemer and execution (ADR 0169). The
+reviewer's fix hashed the execution alone. A fork test of a voice that comes back to its owner's
+delegation account and goes on (max to saulo, back to max, then to z) shows a byte-identical nested
+vote still passing with it; the redeemer closes it, since a chain a hook redeems has the hook's
+contract, or whoever it calls, as its redeemer. H-3 is fixed: `_assertCreatedInARow` looks at every
+nonce below the deployer's and names a missing Timelock and proxy. H-2 is left to the lead
+developer, whose rule files it would change.
+
+### Changes
+
+- `src/QuestVoteEnforcer.sol`: `checkedLink` maps each delegation account to a `bytes32`;
+  `_useDelegation` writes `_checkedVote()`, `_consumeCheckedLink` requires it, and `_checkedVote`
+  hashes `beforeHook`'s redeemer (the seventh head word, at byte 196) and execution (its offset the
+  fourth head word, at byte 100), read from the calldata the decoder validated.
+- Tests written first, each seen failing on `483895c6` for its reason ("next call did not revert as
+  expected"): `testFuzz_RevertWhen_TheRecordIsForAnotherVote` and
+  `testFuzz_RevertWhen_TheRecordIsForAnotherRedeemer` (unit);
+  `test_Fork_RevertWhen_AChainRedeemedInsideAnotherSpendsItsRecord`,
+  `test_Fork_RevertWhen_AChainRedeemedInsideTheAccountsOwnRelaySpendsItsRecord` (the reviewer's
+  two proofs, now refused) and `test_Fork_RevertWhen_AChainRedeemedInsideACycleRepeatsItsVote`
+  (13579 fork, with `test/mocks/NestingEnforcerMock.sol`, a caveat whose hook redeems a chain).
+- `_hookChildFor` gives the unit suite's child hook its redeemer:
+  `test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent` ran the link below with
+  one redeemer and the manager link with another, which no redemption does.
+- The fault handler writes the vote's hash as the record, in place of `1`.
+- `storage-layout/QuestVoteEnforcerStorage.json` regenerated: `checkedLink` stays at slot 14,
+  typed `mapping(address => mapping(address => bytes32))`.
+- `test/fork/MainnetLaunch.fork.t.sol`: H-3's fix; its header and `contracts/.env.example` run the
+  deployed mode on a fork taken before the Safe's batch.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --deny warnings` | no warning |
+| `forge test`, no RPC | 355 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100%: lines 250/250, statements 328/328, branches 63/63, functions 45/45 |
+| `storage-layout/check.sh` | matches, after the regeneration above |
+| Slither | 47 results: the last pass's 46 and one `assembly`, `_checkedVote` |
+| The 13579 fork suites, local fork at block 10,307,089 | 117 pass, 2 skipped: `DelegationManager` 38 and 1 skipped (L-3), `QuestVoteEnforcer` 51, `DeployQuestVoteEnforcer` 20, `MultiVault` 8 |
+| `MainnetLaunch.fork.t.sol`, local fork of 1155 at block 12,897,732 | 40 pass, 2 skipped; the same with `LAUNCH_PAUSE_V2=true` |
+| `RaiseUpgradeDelay.fork.t.sol` | 4 pass |
+| The deployed mode: the script's deployment on a private fork of that fork, from anvil's first account, at block 12,897,733 and nonces 3 to 5 | 41 pass, 1 skipped (the graph exists), with and without `LAUNCH_PAUSE_V2`; the `safeTxHash` unchanged, `0x08c0…67e1` and `0x7ffd…0728`. `LAUNCH_DEPLOYER=0x…dEaD` fails "LAUNCH_DEPLOYER did not create the implementation"; the deployer's nonce set back to 4 fails "the deployer did not create a Timelock and a proxy after the implementation: 5 >= 4" (H-3) |
+| Mutants of `_checkedVote` | The execution alone: the cycle fork test and the redeemer unit test fail. The redeemer alone: the vote unit test fails |
+| Gas, unit suites | deployment 4,016,920 (+9,490), runtime 18,464 bytes (+44, 6,112 under EIP-170); `beforeHook` 1,524 to 219,569, median 42,474; `afterHook` at most 6,525 |
+
+### Open
+
+- [ ] The `contract-reviewer`'s pass on this fix.
+- [ ] H-2, for the lead developer: name ADR 0167's exception in the "Events" rules.

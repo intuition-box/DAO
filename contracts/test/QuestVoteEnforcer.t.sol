@@ -3002,7 +3002,7 @@ contract QuestVoteEnforcerTest is Test {
         vm.recordLogs();
         _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
         assertEq(vm.getRecordedLogs().length, 0, "manager link emitted");
-        _hookChild(keccak256("child 2"), dm);
+        _hookChildFor(keccak256("child 2"), dm, stranger);
         vm.recordLogs();
         _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, stranger);
         assertEq(vm.getRecordedLogs().length, 0, "manager link emitted");
@@ -3047,6 +3047,29 @@ contract QuestVoteEnforcerTest is Test {
         _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
     }
 
+    /// Finding H-1 (ADR 0169): the record holds the vote its link checked, so a manager link that
+    /// casts another vote in the same redemption, as a chain redeemed from inside another would,
+    /// finds none.
+    function testFuzz_RevertWhen_TheRecordIsForAnotherVote(uint256 stake) public {
+        stake = bound(stake, 1, CAP);
+        vm.assume(stake != STAKE);
+        _toWindow();
+        _hookChild(HASH, dm);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, stake), va, delegate);
+    }
+
+    /// Finding H-1 (ADR 0169): the record holds the redeemer of the redemption that wrote it, so a
+    /// manager link another account redeems, as the contract that starts a nested redemption
+    /// does, finds none.
+    function testFuzz_RevertWhen_TheRecordIsForAnotherRedeemer(address redeemer) public {
+        vm.assume(redeemer != delegate && redeemer != dm);
+        _toWindow();
+        _hookChild(HASH, dm);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, redeemer);
+    }
+
     /// `afterHook` writes under its caller only: any other account clears nothing the
     /// DelegationManager recorded, and emits nothing (ADR 0167).
     function testFuzz_AfterHook_ByAnotherCallerClearsNoRecord(address caller, address delegator) public {
@@ -3077,12 +3100,18 @@ contract QuestVoteEnforcerTest is Test {
     }
 
     /// A delegation the owner's delegation account signed, run as the DelegationManager runs the
-    /// link below a manager link.
+    /// link below a manager link, for `delegate`.
     function _hookChild(bytes32 delegationHash, address delegator) internal {
+        _hookChildFor(delegationHash, delegator, delegate);
+    }
+
+    /// `_hookChild` in a redemption `redeemer` started: every hook of one chain receives the same
+    /// redeemer and execution.
+    function _hookChildFor(bytes32 delegationHash, address delegator, address redeemer) internal {
         bytes memory args = _args(quest, entryA);
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.prank(manager);
-        enforcer.beforeHook(_terms(), args, singleMode, exec, delegationHash, delegator, delegate);
+        enforcer.beforeHook(_terms(), args, singleMode, exec, delegationHash, delegator, redeemer);
     }
 
     function _expectUnenforced() internal {

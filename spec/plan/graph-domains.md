@@ -32,7 +32,7 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
 | Depth | `maxDepth` signed in each new link: 8 for a delegation or a relay on every quest and 0 on one quest, until the delegation flow lets the member choose (ADR 0159); the most, `MAX_PATH_HOPS` (8), for a manager link; a link in v2's 160-byte layout reads as 5 (ADR 0153), whatever its domain, one quest included (ADR 0156) |
 | Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed: the hops below its domain must be leaves of it (ADRs 0151, 0154) |
-| The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152); a delegate's vote through it needs the enforcer on the link below it (ADR 0167) |
+| The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152); a delegate's vote through it needs the enforcer on the link below it, in the same redemption, for the same redeemer and vote (ADRs 0167, 0169) |
 | A delegation's domain | a domain hanging from the DAO by `is domain of`, or one below it, never the DAO itself: a domain added later gets its own delegations, each with its depth (ADR 0155) |
 | How it lands | a new implementation, Timelock and proxy from the deploy script, `is domain of` set by `initialize`, then one Safe batch that backs the links, before the quests open; the v2 proxy is retired, never upgraded (ADRs 0158, 0163, 0166) |
 | The window | unchanged: from start + 3 days to end − 1 day; a window read from the end date alone would come with a later upgrade (ADR 0160) |
@@ -94,9 +94,10 @@ each link finds its own domain on it (ADR 0154).
 7. **The window:** both schedule witnesses name one listed admin holding `sessionId`'s
    `starts_on` and `ends_on` (as v2).
 8. A manager link redeemed by anyone else requires the record its delegation account's link
-   left, earlier in the same redemption, deletes it and stops here; without one it reverts
-   `DelegationWithoutEnforcer` (ADR 0167). A delegation or a relay is used once per `sessionId`
-   (`used`, as v2), records its delegator (`checkedLink`) and emits `DelegationUsed`.
+   left, earlier in the same redemption, for the same redeemer and execution, deletes it and
+   stops here; without one it reverts `DelegationWithoutEnforcer` (ADRs 0167, 0169). A delegation
+   or a relay is used once per `sessionId` (`used`, as v2), records under its delegator the hash
+   of its redeemer and execution (`checkedLink`) and emits `DelegationUsed`.
 
 `afterHook` deletes the record of its own delegator, so no record outlives its redemption (ADR
 0167).
@@ -110,7 +111,8 @@ reverts `NotAnAdmin`, as a schedule's does.
 ### Storage and settings
 
 - Two members appended to the namespace: `isDomainOfId` (slot 13) and `checkedLink` (slot 14,
-  ADR 0167). Nothing moves (ADR 0114); the layout file and its test pin them.
+  ADRs 0167, 0169, a `bytes32` per delegation account). Nothing moves (ADR 0114); the layout file
+  and its test pin them.
 - `initialize` sets `isDomainOfId` with the other settings and refuses a zero or uncreated id
   (ADR 0166): every path to the DAO ends with an `is domain of` hop (ADR 0154).
 - `COLLECTION_ID()` stays readable; the rules no longer read it.
@@ -165,8 +167,9 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
 - **Fork:** on 1155, the deploy script deploys v3 on a new proxy and the Safe's batch backs the
   links. Then the links the app signs on v3 vote end to end: the manager link, a delegation on
   every quest and on one quest, a relay and a carrier's vote, in and outside the window, and a
-  delegation with no enforcer is refused (ADRs 0163, 0167). Nothing is deployed on 13579 (ADR
-  0161).
+  delegation with no enforcer is refused (ADRs 0163, 0167). On a fork of 13579, a chain a
+  caveat's hook redeems inside another finds no record of the outer chain's (ADR 0169). Nothing is
+  deployed on 13579 (ADR 0161).
 - **`packages/core`:** the path search, the terms, the proofs.
 
 ## The launch on v3 (ADRs 0158, 0161, 0163)
