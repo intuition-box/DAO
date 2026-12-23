@@ -61,7 +61,10 @@ export type ChainFault =
   | { kind: "mixed-owners"; index: number }
   /** The manager link's delegate is not the DA its terms name. */
   | { kind: "delegate-not-manager"; delegate: Address; manager: Address }
-  /** The manager link's domain is not the collection (spec "Chains"). */
+  /**
+   * The manager link's domain is neither the collection nor the deployment's
+   * DAO level (ADR 0152).
+   */
   | { kind: "manager-link-domain"; domainId: Hex }
   /**
    * The manager link's caveats after `QuestVoteEnforcer` are not exactly the
@@ -364,7 +367,11 @@ export function checkManagerChainShape(
       manager: rootTerms.manager,
     });
   }
-  if (rootTerms.domainId.toLowerCase() !== config.collectionId.toLowerCase()) {
+  const rootDomain = rootTerms.domainId.toLowerCase();
+  if (
+    rootDomain !== config.collectionId.toLowerCase() &&
+    rootDomain !== config.daoId?.toLowerCase()
+  ) {
     return fail({ kind: "manager-link-domain", domainId: rootTerms.domainId });
   }
   if (!hasFrameworkCaveats(config, owner, root.caveats.slice(1)))

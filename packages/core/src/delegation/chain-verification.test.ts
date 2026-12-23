@@ -667,26 +667,58 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
     });
   });
 
+  /** `linkA` with its terms naming `domainId`, unsigned again: the shape reads no signature. */
+  const linkAOn = (domainId: Hex) => ({
+    ...linkA,
+    caveats: [
+      {
+        enforcer: CONFIG.enforcer,
+        terms: encodeManagerLinkTerms({
+          wallet: A.address,
+          domainId,
+          capPerQuest: 1n,
+          manager: DM_A,
+        }),
+        args: "0x" as Hex,
+      },
+      ...frameworkCaveats(CONFIG, A.address),
+    ],
+  });
+  const DAO: Hex = `0x${"da".repeat(32)}`;
+
   it("refuses a manager link whose domain is not the collection", () => {
-    const toQuest = {
-      ...linkA,
-      caveats: [
-        {
-          enforcer: CONFIG.enforcer,
-          terms: encodeManagerLinkTerms({
-            wallet: A.address,
-            domainId: QUEST,
-            capPerQuest: 1n,
-            manager: DM_A,
-          }),
-          args: "0x" as Hex,
-        },
-        ...frameworkCaveats(CONFIG, A.address),
-      ],
-    };
-    expect(shape([toQuest], DM_A)).toEqual({
+    expect(shape([linkAOn(QUEST)], DM_A)).toEqual({
       ok: false,
       fault: { kind: "manager-link-domain", domainId: QUEST },
+    });
+  });
+
+  it("accepts a manager link on the DAO where the deployment has a DAO level, and still one on the collection (ADR 0152)", () => {
+    const withDao = { ...CONFIG, daoId: DAO };
+    expect(
+      checkManagerChainShape([linkAOn(DAO)], {
+        redeemer: DM_A,
+        config: withDao,
+      }),
+    ).toMatchObject({ ok: true, owner: A.address });
+    expect(
+      checkManagerChainShape([linkA], { redeemer: DM_A, config: withDao }),
+    ).toMatchObject({ ok: true, owner: A.address });
+  });
+
+  it("refuses a manager link on a quest where the deployment has a DAO level, and one on the DAO where it has none (ADR 0152)", () => {
+    expect(
+      checkManagerChainShape([linkAOn(QUEST)], {
+        redeemer: DM_A,
+        config: { ...CONFIG, daoId: DAO },
+      }),
+    ).toEqual({
+      ok: false,
+      fault: { kind: "manager-link-domain", domainId: QUEST },
+    });
+    expect(shape([linkAOn(DAO)], DM_A)).toEqual({
+      ok: false,
+      fault: { kind: "manager-link-domain", domainId: DAO },
     });
   });
 

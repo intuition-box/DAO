@@ -56,6 +56,8 @@ const CONFIG: QuestVoteEnforcerConfig = {
   startsOnId: `0x${"51".repeat(32)}`,
   endsOnId: `0x${"e0".repeat(32)}`,
 };
+/** A placeholder DAO level, for a deployment that has one (ADR 0112). */
+const DAO: Hex = `0x${"da".repeat(32)}`;
 
 /**
  * The three caveats ADR 0130 puts on the manager link after
@@ -365,6 +367,24 @@ describe("buildManagerLink", () => {
     const terms = decodeEnforcerTerms(link.caveats[0].terms);
     expect(link.delegate).toBe(v2.address);
     expect(terms?.kind === "manager-link" && terms.manager).toBe(v2.address);
+  });
+
+  it("names the DAO where the deployment has a DAO level, so the member’s own votes reach every domain (ADR 0152)", async () => {
+    const link = await buildManagerLink({
+      config: { ...CONFIG, daoId: DAO },
+      wallet: OWNER.address,
+      capPerQuest: 1n,
+      manager: await deriveDelegationAccount(CHAIN, OWNER.address),
+    });
+    const terms = decodeEnforcerTerms(link.caveats[0].terms);
+    expect(terms?.kind === "manager-link" && terms.domainId).toBe(DAO);
+  });
+
+  it("names the collection where the deployment has no DAO level (ADR 0152)", async () => {
+    const terms = decodeEnforcerTerms((await ownerLink()).caveats[0].terms);
+    expect(terms?.kind === "manager-link" && terms.domainId).toBe(
+      CONFIG.collectionId,
+    );
   });
 
   it("draws a fresh salt for each link when none is given", async () => {

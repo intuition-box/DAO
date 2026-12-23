@@ -49,8 +49,8 @@ voting account only deposits), "revoke everything", and adding or removing a bro
 ## Chains
 
 - **Manager link**: VA to the owner's DA, signed once by the wallet (through the VA, ERC-1271).
-  Its terms name the owner's wallet, the collection as domain, the owner's total per quest as cap,
-  and the DA.
+  Its terms name the owner's wallet, the DAO as domain where the deployment has a DAO level and
+  the collection where it has none (ADR 0152), the owner's total per quest as cap, and the DA.
 - **Delegate link**: every delegation and relay names the hash of its delegate's live manager link
   (zero if the delegate has not onboarded); once that link is disabled the voice stops (ADR 0039).
 - **Delegation**: the owner's DA to a delegate's DA, signed by the browser key, `authority` = the

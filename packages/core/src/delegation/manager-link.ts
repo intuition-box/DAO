@@ -155,7 +155,11 @@ function readManagerTerms(
   return { ok: true, terms };
 }
 
-/** The unsigned manager link of `wallet` to its DA `manager` (any version, ADR 0036); its domain is the collection (spec "Chains"). */
+/**
+ * The unsigned manager link of `wallet` to its DA `manager` (any version, ADR 0036). Its domain is
+ * the DAO where the deployment has a DAO level, so the member’s own votes reach every domain, and
+ * the collection where it has none (ADR 0152).
+ */
 export async function buildManagerLink({
   config,
   wallet,
@@ -188,7 +192,7 @@ export async function buildManagerLink({
         enforcer: config.enforcer,
         terms: encodeManagerLinkTerms({
           wallet,
-          domainId: config.collectionId,
+          domainId: config.daoId ?? config.collectionId,
           capPerQuest,
           manager: manager.address,
         }),
