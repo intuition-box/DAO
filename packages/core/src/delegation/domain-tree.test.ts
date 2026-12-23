@@ -85,9 +85,10 @@ function chain({
         case "getBondingCurveConfig":
           return { registry: zeroAddress, defaultCurveId: 1n };
         case "calculateTripleId":
-          return link(...(args as [Hex, Hex, Hex]));
+          return link(...(args as [Hex, Hex, Hex])); // calculateTripleId(subject, predicate, object)
         case "getShares":
           if (args[2] !== 1n) throw new Error(`curve ${String(args[2])}`);
+          // getShares(account, term, curve): an address and a term id
           return held.has(`${args[0] as string}@${args[1] as string}`)
             ? 7n
             : 0n;

@@ -336,13 +336,15 @@ export const MAX_PATH_HOPS = 8;
 
 /**
  * The path one vote walks (ADR 0154): the domains above the session, nearest
- * first, ending with the DAO, and for each hop a listed admin holding shares
- * on its link. The enforcer on the quests reads past it (ADR 0157).
+ * first, up to the DAO, and an admin for each hop, who holds shares on its
+ * link. The enforcer on the quests reads past it (ADR 0157): there the path
+ * ends where the deployment names its top, the DAO on 1155 and the quests on
+ * 13579, and its admins are not read.
  */
-export type DomainPath = {
+export interface DomainPath {
   path: readonly Hex[];
   hopAdmins: readonly Address[];
-};
+}
 
 const WITNESS_COMPONENTS = [
   { name: "timestamp", type: "bytes" },
