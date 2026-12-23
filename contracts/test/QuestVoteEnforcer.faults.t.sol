@@ -23,12 +23,13 @@ uint256 constant LATER_END = START + 20 days;
 uint64 constant OPENS = 3 days;
 uint64 constant CLOSES = 1 days;
 uint256 constant CAP = 1 ether;
-// The enforcer's ERC-7201 namespace, its two mappings and its last member, `isDomainOfId`
-// (spec ADRs 0114, 0134, 0150).
+// The enforcer's ERC-7201 namespace, its first two mappings, its last plain member,
+// `isDomainOfId`, and the mapping after it, `checkedLink` (spec ADRs 0114, 0134, 0150, 0167).
 bytes32 constant NAMESPACE = 0x50f8e1063597247dabef0b58ece0d81fcb066aeac7bef7646176dc0d59b2ba00;
 uint256 constant ADMINS_SLOT = 9;
 uint256 constant USED_SLOT = 10;
 uint256 constant LAST_SLOT = 13;
+uint256 constant CHECKED_SLOT = 14;
 // The third quest the handler knows: a proposal, best of the quests but never filed as one of
 // them (spec ADR 0134).
 uint256 constant PROPOSAL = 2;
@@ -91,7 +92,10 @@ enum Fault {
     // NotAnAdmin: a stranger named for the first hop
     UnlistedHopAdmin,
     // SessionTooDeep: full terms of depth 0 on a domain above the quest
-    BeyondItsDepth
+    BeyondItsDepth,
+    // DelegationWithoutEnforcer: the link below a manager link carries no enforcer, except on an
+    // own vote
+    Unenforced
 }
 
 /// One vote's choices, drawn from the fuzzer's seeds or written by a test.
@@ -122,8 +126,8 @@ struct Draw {
 ///         votes on every path while each rule is attacked, with admin delistings, disabled
 ///         delegate links, curve changes, pauses and upgrades, one of which extends the layout.
 ///         Each hook runs as the DelegationManager runs it, and ghosts record the properties of
-///         spec ADRs 0004, 0005, 0033, 0039, 0110, 0114, 0121, 0128, 0129, 0134, 0150, 0153 and
-///         0154.
+///         spec ADRs 0004, 0005, 0033, 0039, 0110, 0114, 0121, 0128, 0129, 0134, 0150, 0153, 0154
+///         and 0167.
 contract QuestVoteEnforcerFaultHandler is Test {
     /// One vote as the hook reads it, once its fault is in.
     struct Vote {
@@ -153,6 +157,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
         uint256 hopAdmin;
         bool strangerHop;
         bool shortPath;
+        // The link below a delegated manager link carries no enforcer (spec ADR 0167).
+        bool unenforced;
     }
 
     /// What the checks compare an accepted vote with, read before its hook.
@@ -220,6 +226,10 @@ contract QuestVoteEnforcerFaultHandler is Test {
     /// @notice Flags set twice, cleared, or moved by anything but a delegated vote through a
     ///         delegation (ghost; ADRs 0004 and 0033 say none).
     uint256 public flagsOffTheDelegatedPath;
+    /// @notice Accepted delegated votes through the manager link with no enforced link below it,
+    ///         and records of a link left once its redemption ends (ghosts; ADR 0167 says none).
+    uint256 public acceptedWithoutEnforcer;
+    uint256 public recordsLeftOver;
     /// @notice Accepted votes per path: own votes, delegated votes through a delegation, and
     ///         delegated votes checked on the manager link at the root of their chain.
     uint256 public ownVotes;
@@ -403,8 +413,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
         draw_.redeemer = Redeemer((_choice >> 40) % 4);
         // Half the manager links are redeemed by the wallet's manager, so own votes recur.
         if (draw_.kind == Kind.ManagerLink && (_choice >> 48) % 2 == 0) draw_.redeemer = Redeemer.Manager;
-        // Ten votes in twenty-six carry no fault, the others one of the sixteen.
-        uint256 fault_ = (_choice >> 56) % 26;
+        // Ten votes in twenty-seven carry no fault, the others one of the seventeen.
+        uint256 fault_ = (_choice >> 56) % 27;
         draw_.fault = fault_ < 10 ? Fault.None : Fault(fault_ - 9);
         draw_.value = _value % (CAP + 1);
         // forge-lint: disable-next-line(unsafe-typecast) - the remainder is 0 or 1
@@ -479,6 +489,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
             _vote.tree = true;
             _vote.maxDepth = 0;
             if (_vote.domain == quests[_vote.quest]) _vote.domain = collection;
+        } else if (fault_ == Fault.Unenforced) {
+            _vote.unenforced = true;
         }
     }
 
@@ -525,11 +537,18 @@ contract QuestVoteEnforcerFaultHandler is Test {
         return _vote.kind == Kind.ManagerLink && _vote.redeemer == walletManager;
     }
 
-    /// Runs the hook as the DelegationManager; true when it accepts.
+    /// Runs the hook as the DelegationManager; true when it accepts. A delegated vote through the
+    /// manager link stands at the root of a chain whose link below, signed by the wallet's manager,
+    /// ran its hook first: the handler writes the record that link's hook leaves, unless the
+    /// vote's fault takes the enforcer off it (spec ADR 0167). The afterHooks of both links follow,
+    /// as the DelegationManager runs them once the execution is done.
     function _hook(Vote memory _vote) internal returns (bool accepted_) {
         bytes memory terms_ = _terms(_vote);
         bytes memory execution_ = _execution(_vote);
         bytes memory args_ = _args(_vote);
+        if (_vote.kind == Kind.ManagerLink && !_isOwn(_vote) && !_vote.unenforced) {
+            vm.store(address(enforcer), _checkedSlot(walletManager), bytes32(uint256(1)));
+        }
         vm.prank(address(delegationManager));
         try enforcer.beforeHook(
             terms_, args_, ModeLib.encodeSimpleSingle(), execution_, _vote.hash, _vote.delegator, _vote.redeemer
@@ -540,6 +559,22 @@ contract QuestVoteEnforcerFaultHandler is Test {
             // forge-lint: disable-next-line(unsafe-typecast) - an error's selector is its first four bytes
             lastRefusal = bytes4(reason_);
         }
+        // A refused hook reverts the whole redemption, which leaves no record either.
+        address[2] memory delegators_ = [_vote.delegator, walletManager];
+        for (uint256 i_; i_ < 2; ++i_) {
+            vm.prank(address(delegationManager));
+            enforcer.afterHook(
+                terms_, args_, ModeLib.encodeSimpleSingle(), execution_, _vote.hash, delegators_[i_], _vote.redeemer
+            );
+            if (vm.load(address(enforcer), _checkedSlot(delegators_[i_])) != bytes32(0)) ++recordsLeftOver;
+        }
+    }
+
+    /// The raw slot of `checkedLink[delegationManager][_delegator]`.
+    function _checkedSlot(address _delegator) internal view returns (bytes32) {
+        bytes32 byManager_ =
+            keccak256(abi.encode(address(delegationManager), bytes32(uint256(NAMESPACE) + CHECKED_SLOT)));
+        return keccak256(abi.encode(_delegator, byManager_));
     }
 
     /// The rules every accepted vote keeps, own or delegated (spec ADRs 0005, 0031, 0033, 0039,
@@ -574,6 +609,7 @@ contract QuestVoteEnforcerFaultHandler is Test {
         } else {
             if (_vote.kind == Kind.ManagerLink) ++managerLinkVotes;
             else ++delegatedVotes;
+            if (_vote.kind == Kind.ManagerLink && _vote.unenforced) ++acceptedWithoutEnforcer;
             if (_vote.value > CAP) ++delegatedAboveTheCap;
             if (_vote.startsAdmin != _vote.endsAdmin || !_before.adminListed) ++delegatedOnAnotherSchedule;
             if (!_holdsOnTheDefaultCurve(_vote, _before.defaultCurve)) ++delegatedOnAnUnheldSchedule;
@@ -769,6 +805,7 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
                 collectionId: collection,
                 bestOfId: bestOf,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: startsOn,
                 endsOnId: endsOn,
                 delegateOpens: OPENS,
@@ -779,8 +816,6 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
             pauser,
             listed
         );
-        vm.prank(timelock);
-        enforcer.initializeDomainTree(isDomainOf);
 
         bytes32[3] memory quests = [keccak256("quest 0"), keccak256("quest 1"), keccak256("proposal")];
         // The tree (spec ADRs 0134, 0150): both admins hold the quests' link to the DAO and each
@@ -895,6 +930,13 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
         assertTrue(handler.flagsMatchGhost());
     }
 
+    /// A delegated vote through the manager link passes only on the record the enforced link below
+    /// it left, and no record outlives its redemption (spec ADR 0167).
+    function invariant_TheManagerLinkVotesOnlyAboveAnEnforcedLink() public view {
+        assertEq(handler.acceptedWithoutEnforcer(), 0, "a manager link voted with no enforced link below");
+        assertEq(handler.recordsLeftOver(), 0, "a record outlived its redemption");
+    }
+
     /// Every setting and role survives every upgrade, and the member a later version appends
     /// keeps its value (spec ADRs 0110, 0114).
     function invariant_StorageSurvivesUpgrades() public view {
@@ -998,18 +1040,23 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
             Kind.LinkedDelegation, Redeemer.SubDelegate, Fault.BeyondItsDepth, QuestVoteEnforcer.SessionTooDeep.selector
         );
         _assertRefused(Kind.ManagerLink, Redeemer.Manager, Fault.BeyondItsDepth, QuestVoteEnforcer.SessionTooDeep.selector);
+        _assertRefused(
+            Kind.ManagerLink, Redeemer.Delegate, Fault.Unenforced, QuestVoteEnforcer.DelegationWithoutEnforcer.selector
+        );
         assertEq(handler.ownVotes() + handler.delegatedVotes() + handler.managerLinkVotes(), 0);
     }
 
-    /// An own vote has no cap and no window (spec ADR 0033): above the cap, on two admins'
-    /// witnesses, on another admin's schedule or on dates its admin does not hold, it is accepted.
+    /// An own vote has no cap and no window (spec ADR 0033), and no link below the manager link
+    /// (spec ADR 0167): above the cap, on two admins' witnesses, on another admin's schedule, on
+    /// dates its admin does not hold or with no enforced link below, it is accepted.
     function test_HandlerAcceptsAnOwnVoteAboveTheCapOnAnySchedule() public {
         handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.AboveTheCap));
         handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.TwoAdmins));
         handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.AnotherAdminsSchedule));
         handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.UnheldSchedule));
+        handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.Unenforced));
         assertEq(handler.lastRefusal(), bytes4(0));
-        assertEq(handler.ownVotes(), 4);
+        assertEq(handler.ownVotes(), 5);
     }
 
     /// The refusals that come from state: a delegation already used on the quest, a disabled

@@ -162,6 +162,7 @@ contract QuestVoteEnforcerForkTest is Test {
                 collectionId: COLLECTION,
                 bestOfId: BEST_OF,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: STARTS_ON,
                 endsOnId: ENDS_ON,
                 delegateOpens: OPENS,
@@ -173,10 +174,6 @@ contract QuestVoteEnforcerForkTest is Test {
             admins
         );
         vm.label(address(enforcer), "QuestVoteEnforcerProxy");
-        // The Timelock sets the tree's top predicate once the proxy is deployed (spec ADR 0154); the
-        // fork calls as the Timelock rather than wait its delay.
-        vm.prank(address(timelock));
-        enforcer.initializeDomainTree(isDomainOf);
         vm.deal(admin, 10 ether);
 
         // Two quests of the collection, each a proposal an admin scheduled (spec ADR 0134), hanging

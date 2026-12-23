@@ -80,6 +80,7 @@ contract DelegationManagerForkTest is DelegationFork {
                 collectionId: collection,
                 bestOfId: BEST_OF,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: STARTS_ON,
                 endsOnId: ENDS_ON,
                 delegateOpens: OPENS,
@@ -91,9 +92,6 @@ contract DelegationManagerForkTest is DelegationFork {
             admins
         );
         vm.label(address(enforcer), "QuestVoteEnforcerProxy");
-        // The Timelock sets the tree's top predicate once the proxy is deployed (spec ADR 0154).
-        vm.prank(makeAddr("timelock"));
-        enforcer.initializeDomainTree(isDomainOf);
         vm.deal(admin, 10 ether);
 
         quest = _atom(fixtures, "delegation-manager-fork-fixture: quest");
@@ -708,17 +706,32 @@ contract DelegationManagerForkTest is DelegationFork {
     /// I-1 (the secure workflow pass, `contracts/audits/`): the manager link sets no flag (spec ADR
     /// 0033), so "once per quest" rests on the enforcer each delegation carries. A delegation the
     /// delegation account signs without it (an agent signer, spec ADR 0105, a client bug, a stolen
-    /// browser key) votes again on one quest. Property: one delegated execution per delegation and
-    /// quest. The app and the chain verification always add the enforcer; a flag on the manager
-    /// link would close it.
-    function test_Fork_OpenFinding_I1_OneDelegatedVotePerQuestEvenWithoutTheCaveatOnTheDelegation() public {
-        vm.skip(true, "I-1: once per quest rests on the enforcer each delegation carries");
+    /// browser key) casts no delegated vote: the manager link requires the link below it to have
+    /// run the enforcer in the same redemption (spec ADR 0167).
+    function test_Fork_RevertWhen_ADelegationBelowTheManagerLinkCarriesNoEnforcer() public {
         Delegation memory bare =
             _sign(max.keyPk, _delegation(max.dm, saulo.dm, _hash(_link(max)), new Caveat[](0), 104));
         bytes memory ctx = _context(_chain2(bare, _link(max)), _args(quest));
         bytes memory exec = _depositExec(max.wallet, triple1, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, max.dm));
         _redeemAs(saulo.dm, _asList(ctx), _asList(exec));
-        vm.expectPartialRevert(QuestVoteEnforcer.DelegationAlreadyUsed.selector);
-        _redeemAs(saulo.dm, _asList(ctx), _asList(exec));
+    }
+
+    /// I-1, two chains in one call: the record the enforced chain leaves is used up by its own
+    /// manager link, so the bare chain after it in the same redemption is still refused (spec ADR
+    /// 0167).
+    function test_Fork_RevertWhen_ABareChainRidesAnEnforcedOneInTheSameCall() public {
+        Delegation memory enforced = _delegate(max, saulo.dm, collection, CAP, 105);
+        Delegation memory bare =
+            _sign(max.keyPk, _delegation(max.dm, saulo.dm, _hash(_link(max)), new Caveat[](0), 106));
+        bytes memory exec = _depositExec(max.wallet, triple1, VOTE);
+        bytes[] memory ctxs = new bytes[](2);
+        ctxs[0] = _context(_chain2(enforced, _link(max)), _args(quest));
+        ctxs[1] = _context(_chain2(bare, _link(max)), _args(quest));
+        bytes[] memory execs = new bytes[](2);
+        execs[0] = exec;
+        execs[1] = exec;
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, max.dm));
+        _redeemAs(saulo.dm, ctxs, execs);
     }
 }
