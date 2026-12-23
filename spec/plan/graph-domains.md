@@ -1,6 +1,6 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0155). It lands as the first
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0156). It lands as the first
 upgrade of the enforcer's proxy on 1155, after a deployment and an upgrade on 13579.
 
 ## Goal
@@ -29,7 +29,7 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | What a vote is | a deposit on `(entry, best of, scheduled domain)` or its counter-triple (ADR 0134) |
 | How a domain is resolved | a path from the scheduled domain up to the DAO, given by the redeemer and checked hop by hop by every link; the link's domain is on it, at most its depth above the scheduled domain (ADRs 0150, 0154) |
 | Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
-| Depth | `maxDepth` signed in each new link: the member's choice for a delegation or a relay, 0 (the domain only) to 5, 5 by default; the most, `MAX_PATH_HOPS` (8), for a manager link; a link signed before the upgrade reads as 5 (ADR 0153) |
+| Depth | `maxDepth` signed in each new link: the member's choice for a delegation or a relay, 0 (the domain only) to 5, 5 by default; the most, `MAX_PATH_HOPS` (8), for a manager link; a link signed before the upgrade reads as 5 (ADR 0153), whatever its domain, one quest included (ADR 0156) |
 | Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed: the hops below its domain must be leaves of it (ADRs 0151, 0154) |
 | The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152) |
 | A delegation's domain | a domain hanging from the DAO by `is domain of`, or one below it, never the DAO itself: a domain added later gets its own delegations, each with its depth (ADR 0155) |
@@ -133,7 +133,7 @@ schedule's does.
   - The resolution script reads any scheduled domain.
 - **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms.
   The delegation flow lets the member choose the depth, as Mission 10's panel does, and each link
-  shows its reach (ADR 0153). The app sends the new args where the enforcer answers
+  shows its reach (ADR 0153): "5 levels below" for a link signed for v2 (ADR 0156). The app sends the new args where the enforcer answers
   `IS_DOMAIN_OF_ID()` and the v2 args elsewhere, so the upgrade and the app's release need no
   common moment; the v2 args go once both chains are upgraded. The domain picker, the tree
   explorer and "why this vote passes or fails" are the Mission 11 screens, issues for the
