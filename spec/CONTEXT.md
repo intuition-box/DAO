@@ -185,7 +185,8 @@ enforcer on the quests reads past it (ADR 0157).
 _Avoid_: route, branch, chain (a chain is the delegations', leaf to root).
 
 **Timelock**: the OpenZeppelin `TimelockController` through which alone `QuestVoteEnforcer` is
-upgraded; an upgrade the Safe queues runs 7 days later at the earliest (ADR 0110).
+upgraded; an upgrade the Safe queues runs once the Timelock's delay has passed: 0 at the launch,
+7 days once the Safe raises it (ADRs 0110, 0132).
 _Avoid_: upgrader, proxy admin, governor.
 
 **Pauser**: the account that can pause and unpause every vote made through `QuestVoteEnforcer`
