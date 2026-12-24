@@ -4756,3 +4756,216 @@ the first run of this build did.
 
 - [ ] The `contract-reviewer`'s pass of `c82c1001` to this commit.
 - [ ] The lead developer's decisions on ADR 0169 and J-1's guard, and H-2.
+
+## Reviewer pass of the fixes of J-2 and J-3 (2026-12-24, commit `680d016a`, spec ADR 0169)
+
+**Reviewed:** 2026-12-24
+**Commit:** `680d016a` on `feat/graph-domains` (pull request #110); this section is uncommitted.
+`src/` changed in comments only, in `9bf5eeac` and `680d016a`; the unit tests in `9bf5eeac`
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** the diff `c82c1001..680d016a`, read whole: `src/QuestVoteEnforcer.sol`,
+`test/QuestVoteEnforcer.t.sol`, ADR 0169, `spec/README.md`, `spec/plan/graph-domains.md`,
+`CONTRIBUTORS.md` and the two sections above; ADR 0169's reason for leaving the guard out, against
+the app's chain check, relay plan and save flow (`chain-verification.ts`, `relay-plan.ts`,
+`use-my-delegations.ts`). Git was used to read only (`log`, `diff`, `show`, `blame`). The build,
+the tests, the coverage, the gas report, the layout check and the fork suites ran in the
+repository; the mutants, Slither, the sizes of `dc9dbb5d` and the reviewer's probe on copies
+outside it. The fork suites ran against the three local anvils, left running: 13579 at block
+10,307,089, 1155 at block 12,897,732, and the private fork of the latter at block 12,897,733,
+which holds the script's deployment of this build. Every fork run passed `--no-storage-caching`
+and named the fork variables on its command line, empty where unused. The deployed mode's
+variables were read from the private fork: the three creations of block 12,897,733 come from
+anvil's first account at nonces 3 to 5. No transaction was sent to any chain; neither the
+worktree's `contracts/` nor the copies have a `.env`
+**Toolchain:** forge 1.7.1, solc 0.8.23, Slither 0.11.5
+
+J-2 and J-3 are fixed, and ADR 0169 records J-1. The source changes in comments only: without its
+metadata, this build's runtime is `c441340a`'s, byte for byte, 18,208 bytes each. The three
+comments name every cause of `DelegationWithoutEnforcer`, J-1's case included. The two new tests
+fail for the right reason: M3 fails both, M4 the second, and the seven mutants stay killed. ADR
+0169's reason for leaving the guard out holds. Every shape of J-1 the reviewer built takes two
+signatures of the owner's delegation account that the app never makes, and those keys can already
+sign as many enforced delegations as the budget pays for, each voting inside the same caps, domain
+and window. The size corrections are right, and the error was mine: my last two passes took the
+gas report's "Deployment Size", the init code, for the runtime. The deployed mode passes on the
+private fork against this build. Two informational findings: the ADR gives the reasons of its
+example only for J-1's four signatures, and the cycle itself takes a relay the app never makes
+(K-1); the plan's status leaves out ADR 0158 among its proposed ADRs (K-2).
+
+### Runs
+
+```sh
+forge build --force --deny warnings
+forge build --sizes
+forge test
+forge coverage --no-match-path 'test/fork/*' --report summary --report lcov
+forge test --no-match-path 'test/fork/*' --gas-report
+storage-layout/check.sh
+INTUITION_TESTNET_RPC=http://127.0.0.1:8574 forge test --no-storage-caching \
+  --match-path 'test/fork/*.t.sol' --no-match-path test/fork/MainnetLaunch.fork.t.sol
+INTUITION_MAINNET_RPC=http://127.0.0.1:8573 forge test --no-storage-caching \
+  --match-path test/fork/MainnetLaunch.fork.t.sol            # and with LAUNCH_PAUSE_V2=true
+INTUITION_MAINNET_RPC=http://127.0.0.1:8573 forge test --no-storage-caching \
+  --match-path test/fork/RaiseUpgradeDelay.fork.t.sol
+LAUNCH_ENFORCER=0x5FC8d32690cc91D4c39d9d3abcBD16989F875707 \
+  LAUNCH_DEPLOYER=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 LAUNCH_DEPLOY_BLOCK=12897733 \
+  INTUITION_MAINNET_RPC=http://127.0.0.1:8595 forge test --no-storage-caching \
+  --match-path test/fork/MainnetLaunch.fork.t.sol -vv        # and with LAUNCH_PAUSE_V2=true
+forge build --force --build-info && slither . --ignore-compile --filter-paths "dependencies|test|script"
+```
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 124 files, no warning |
+| `forge build --sizes` | `QuestVoteEnforcer`: runtime 18,208 bytes, 6,368 under EIP-170; init code 18,464, 30,688 under its limit |
+| `dc9dbb5d`'s source, built on a copy | Runtime 18,164 bytes, 6,412 under EIP-170; init code 18,420 |
+| This build's runtime against `c441340a`'s, the metadata stripped | Identical, 18,208 bytes each; the 53 bytes of metadata differ |
+| The implementation on the private fork, nonce 3 of anvil's first account | 18,208 bytes of code |
+| `forge test`, no RPC | 13 suites: 357 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage` | `src/QuestVoteEnforcer.sol` 100% lines (250/250), statements (328/328), branches (63/63), functions (45/45) |
+| `storage-layout/check.sh` | Both baselines match |
+| Slither, this source on a copy | 47 results: 35 `naming-convention`, 6 `calls-loop`, 2 `unused-return`, 2 `assembly`, 1 `uninitialized-local`, 1 `timestamp`; the last pass's, detector for detector |
+| The 13579 fork suites, local fork at block 10,307,089 | 117 pass, 2 skipped: `DelegationManager` 38 and 1 skipped (L-3), `QuestVoteEnforcer` 51, `DeployQuestVoteEnforcer` 20, `MultiVault` 8; `RaiseUpgradeDelay` skips with no 1155 RPC |
+| `MainnetLaunch.fork.t.sol`, local fork of 1155 at block 12,897,732 | 40 pass, 2 skipped; the same with `LAUNCH_PAUSE_V2=true` |
+| `RaiseUpgradeDelay.fork.t.sol`, the same fork | 4 pass |
+| The deployed mode, the private fork at block 12,897,733 | 41 pass, 1 skipped (the graph exists), with and without `LAUNCH_PAUSE_V2`; `test_Deployed_TheCodeIsTheBuildsAndTheSettingsThePins` passes; the `safeTxHash` is `0x08c065821650e1c7d96b2ed6e2583c5844312e20a950c1e69ca4c13c3b3b67e1`, and `0x7ffdc24e4e70eb28ba88c2b476ff4cef8000bfc07207610d78ea97cd3b690728` with the pause of v2, as recorded since the launch's rehearsal |
+| Mutants of the fix, unit suites | 7, each killed (J-3, below) |
+| The reviewer's probe 7, on a copy and the local fork of 13579 | 2 pass (K-1, below) |
+
+### J-2, the comments
+
+- **`DelegationWithoutEnforcer`** (`src/QuestVoteEnforcer.sol:286-292`) now names its causes: no
+  enforced link of the account ran, one ran for another redeemer or vote, or a chain redeemed
+  inside the redemption used, replaced or cleared its record. These are the causes the H-1 proofs
+  and probes 5 and 6 of the last pass hit. A second chain of the same call reads as "none ran it",
+  as `_consumeCheckedLink` puts it.
+- **`_consumeCheckedLink`'s `@dev`** (`:789-794`) names the account a hook makes redeem, and the
+  one case the outer chain's record serves: that account is the outer redeemer and casts the vote
+  the outer link checked (J-1).
+- **`beforeHook`'s `@dev`** (`:635-647`), in `680d016a`: the refusal names J-1's case in the same
+  words.
+
+The three are accurate, and no line of code changed (Runs). A comment changes the metadata hash, so
+the deployed mode had to run again on this build, as J-2 asked: it passes.
+
+### J-3, the tests
+
+`test_RevertWhen_TheRecordIsForTheSameStakeOnAnotherEntry` (`test/QuestVoteEnforcer.t.sol:3073-3080`)
+writes the record for `delegate`, `STAKE` and entry A, then runs the manager link for `delegate`,
+`STAKE` and entry B. `testFuzz_RevertWhen_TheRecordIsForAnotherMinimumOfShares` (`:3082-3091`) does
+the same with entry A and any minimum of shares but 0. Each execution differs from the record's in
+its call data alone: the same target, `_exec` with the vault, and the same value. Both pass on the
+fix and expect `DelegationWithoutEnforcer(dm)` in full. Under M3 both fail, and under M4 the second
+fails, each with "next call did not revert as expected"; under M4 the first passes, as it should,
+since M4 still hashes the term id.
+
+The mutants of the last pass, against this build's unit suites, the failing tests read from forge's
+JSON report. The 13579 and launch columns of the last pass stand: neither those suites nor the code
+changed.
+
+| Mutant | Unit suites at `680d016a` | The new tests |
+| --- | --- | --- |
+| M1 the execution alone | 4: the redeemer fuzz test; the fault suite's `test_HandlerAcceptsACleanVoteOnEveryPath` and 2 invariants | pass |
+| M2 the redeemer alone | 6: the vote fuzz test, both new tests; the fault suite, as M1 | both fail |
+| M3 the redeemer, the target and the value, no call data | 5: both new tests; the fault suite, as M1 | both fail |
+| M4 the execution's last word dropped | 4: the minimum of shares; the fault suite, as M1 | the second fails |
+| M5 the delegator's word read as the redeemer | 8 | pass |
+| M6 any record serves, ADR 0167's check | 4: the three fuzz tests on the record and the other entry | both fail |
+| M7 the record not deleted on use | 1: `test_RevertWhen_TheRecordOfAnEnforcedLinkIsUsedTwice` | pass |
+
+M3 and M4 now fail tests named for the finding, not only the fault suite: J-3 is closed.
+
+### J-1 in ADR 0169, and its reason for leaving the guard out
+
+ADR 0169 records J-1 as the last pass found it: the cycle, the bound, four signatures the app never
+makes, the consequence of ADR 0167 that fails there, and the guard among the alternatives, with its
+reason corrected. It leaves the guard out because J-1 needs the owner's own keys outside the app,
+and those keys already spend the voting account's budget through delegations that carry the
+enforcer. Both premises hold.
+
+- **J-1 needs the owner's keys outside the app.** In every shape the reviewer built, the owner's
+  delegation account signs two delegations the app never makes. The first is the delegation with
+  no caveat: a nested chain needs it to pass the manager link unflagged, since an enforced link of
+  the account there either flags itself, a vote of its own, or is already flagged and reverts. The
+  second is its own link of the cycle on the leaf side of the hook, which carries the hook or
+  relays a chain that does; the app's chain check refuses both (`chain-verification.ts:282-316`).
+  The cycle also takes a relay back to the owner's delegation account, which the app never signs
+  (K-1), and the outer redeemer signs the root delegation to the hook: four is the least.
+- **Those keys already spend the budget.** A signer of the owner's delegation account (the wallet,
+  a browser key, the agent signer) signs on chain whatever delegation it likes, the account's
+  threshold being 1. Each enforced delegation it signs to an account it controls casts one vote
+  per quest through the manager link, inside the manager link's cap, its domain and the window, and
+  it can sign as many as the voting account's budget pays for. J-1's repeats stay inside the same
+  caps, domain and window, so they add no spending power; without those keys, there is no J-1.
+- **What J-1 changes is how the repeat shows.** The repeated vote goes through a delegation that is
+  never flagged and emits no `DelegationUsed`; the deposit and the nested chain's
+  `RedeemedDelegation` events are on chain. A voice weighs 1, so the standings do not change.
+
+So the reason holds while every signer of the delegation account can sign any delegation on
+chain. A later version that limits one signer on chain, an agent signer for instance, would make
+J-1 a way around that limit, and the guard should then be reconsidered. The decision is the lead
+developer's.
+
+### The sizes
+
+The correction is right, and the error was mine: my passes of the fixes of G-1 to G-5 and of H-1
+gave the gas report's "Deployment Size" as the runtime. That column is the init code: 18,464
+bytes for this build, as `forge build --sizes` gives it, whose runtime is 18,208 bytes, 6,368
+under EIP-170, the size of the implementation the script deployed on the private fork. Built on a
+copy, `dc9dbb5d`'s source gives a runtime of 18,164 bytes and an init code of 18,420. The 44 bytes
+of growth hold for both. ADR 0169 and the correction section above now give the runtime.
+
+### `680d016a`'s other changes
+
+- **`beforeHook`'s `@dev`** is rewrapped: the longest line this range adds to `src/` has 102
+  columns. The 126-column line came in `c441340a`, and my last pass did not flag it. Four older
+  lines pass 120 columns, untouched since earlier passes: the proxy's creation code as a hex
+  literal (`:358`), the namespace's formula (`:369`) and two lines of code (`:600`, `:668`).
+- **The index and the plan** mark ADR 0169 as proposed and give J-1's case, and the plan's "Open"
+  lists the record with J-1's guard, and H-2. The plan's status leaves out ADR 0158 (K-2).
+- **`CONTRIBUTORS.md`** names J-1 to J-3 in the reviewer's row.
+
+### Threat model (security.md), for this change
+
+- **Reentrancy, access control, integer arithmetic, input validation, front-running and MEV,
+  signature replay, oracles, DoS:** unchanged. The runtime without its metadata is `c441340a`'s,
+  byte for byte, so every item of the last pass stands, J-1 with it.
+- **Upgradeability:** no storage change; `check.sh` matches both baselines. The new metadata hash
+  is the build the deployed mode checks, and it passes on the private fork.
+- **Events:** unchanged; H-2 stays with the lead developer.
+
+### Gas
+
+`forge test --gas-report`, the unit suites: the deployment costs 4,016,920 gas, as at the last
+pass, for 18,464 bytes of init code; `beforeHook` runs from 1,524 to 219,569, median 42,439, over
+185,028 calls; `afterHook` from 1,625 to 6,525, median 3,725. Only `beforeHook`'s median moves, with
+the fuzzed calls.
+
+### Code maturity
+
+Not scored again. Testing gains two unit tests that tie the record to the vote's call data, and M3
+and M4 now fail tests named for the finding.
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| K-1 | Info | ADR 0169, Consequences, J-1's second item (lines 75-77); the last pass's J-1, which says the app "warns before a delegation closes a cycle" | No failure beyond J-1's. The ADR counts four signatures the app never makes, which is the least in every shape the reviewer built, but it gives the reasons of its example only: a relay over a hooked chain, and z's hooked relay. Probe 7, on the local fork of 13579, moves the hook to max's own relay after the enforcer and gives z's relay back to max the enforcer alone. One redemption by z still votes twice, 0.2 TRUST from max's voting account, every enforced link flagged once, and the same chain unarmed votes once. z's relay back is still outside the app: the relay plan passes no voice to its owner or to a wallet already in its chain (`relay-plan.ts:105-110`, ADR 0017), and the app refuses a delegation of the owner's that would close a loop (`use-my-delegations.ts:661-667`); my last pass was wrong to say it warns. In general, the owner's delegation account signs the delegation with no caveat and its own link of the cycle, which carries the hook or relays a chain that does. A relay back to the owner's delegation account closes the cycle, which the app never signs; if the account signs it to itself, the app's chain check refuses it (`chain-verification.ts:385`). The outer redeemer signs the root delegation | Optional, while ADR 0169 is proposed: give these general reasons in J-1's second item, and say that the cycle itself takes a relay the app never makes |
+| K-2 | Info | `spec/plan/graph-domains.md:3-5` (the status) | The status reads "ADRs 0150 to 0163, 0165 to 0169, of which 0165 and 0169 are proposed", while the index lists ADR 0158 as proposed too, as the status's next sentence does. A reader of the first sentence alone takes 0158 as accepted | "of which 0158, 0165 and 0169 are proposed" |
+
+J-2 and J-3 are closed. J-1 is recorded in ADR 0169 and stays with the lead developer, as H-2 does;
+the other findings of earlier passes are untouched.
+
+### Verdict
+
+**PASS** for `c82c1001..680d016a`. J-2's comments name every cause of the revert and J-1's case;
+J-3's tests fail for the right reason under M3 and M4; the code is `c441340a`'s but for the metadata
+hash, and the deployed mode passes against this build on the private fork. ADR 0169 records J-1,
+and its reason for leaving the guard out holds: J-1 takes two signatures of the owner's delegation
+account that the app never makes, and those keys already spend the budget through enforced
+delegations, inside the same caps, domain and window. The size corrections are right. K-1 and K-2
+are optional. Before the Safe signs, the conditions of the passes above stand: the deployed mode
+passes from the reviewed commit on a fork taken after the real deployment and before the Safe's
+batch, with `--no-storage-caching` wherever a private fork was created again at the same block,
+the `safeTxHash` it prints at the Safe's nonce matches Den's and the signing device's, and the user
+confirms the write in the session, as every mainnet write needs.
