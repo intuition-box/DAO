@@ -39,9 +39,12 @@ import {
   encodeLinkedTerms,
   encodeManagerLinkTerms,
   encodeQuestVoteTerms,
+  encodeTreeTerms,
+  MAX_PATH_HOPS,
   questVoteCaveat,
   type LinkedTerms,
   type QuestVoteEnforcerConfig,
+  type TreeTerms,
 } from "./quest-vote-enforcer";
 import { signDelegation, type SignedDelegation } from "./signing";
 import { deriveVotingAccount } from "./voting-account";
@@ -410,9 +413,14 @@ const KEY_B = privateKeyToAccount(
 
 const expiry: Caveat = expiryCaveat(1_900_000_000n);
 
+/** `QuestVoteEnforcer` with the 224-byte terms the app signs, at depth 8 on the live tree (ADR 0168). */
 const linkedCaveat = (terms: LinkedTerms): Caveat => ({
   enforcer: CONFIG.enforcer,
-  terms: encodeLinkedTerms(terms),
+  terms: encodeTreeTerms({
+    ...terms,
+    maxDepth: BigInt(MAX_PATH_HOPS),
+    snapshotRoot: zeroHash,
+  }),
   args: "0x",
 });
 
@@ -583,8 +591,9 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
     ).toEqual({ ok: false, fault: { kind: "not-rooted" } });
   });
 
-  it("refuses a root that is not a manager link: QuestVoteEnforcer first, with 128-byte terms", () => {
+  it("refuses a root that is not a manager link: QuestVoteEnforcer first, with the 224-byte manager-link terms (ADR 0168)", () => {
     const [caveat, ...bounds] = linkA.caveats;
+    const shorter = (terms: Hex) => [{ ...caveat, terms }, ...bounds];
     const variants: Delegation["caveats"][] = [
       [],
       [
@@ -602,17 +611,36 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
         },
         ...bounds,
       ],
+      // a delegate link named: the terms of a delegation, not of a manager link
       [
         linkedCaveat({
           wallet: A.address,
           domainId: CONFIG.collectionId,
           capPerQuest: 1n,
           manager: DM_A,
-          delegateLink: zeroHash,
+          delegateLink: linkB.hash,
         }),
         ...bounds,
       ],
       [...bounds, caveat],
+      // the shorter layouts: v3 reads them, the app signs only the 224-byte terms (ADR 0168)
+      shorter(
+        encodeManagerLinkTerms({
+          wallet: A.address,
+          domainId: CONFIG.collectionId,
+          capPerQuest: 1n,
+          manager: DM_A,
+        }),
+      ),
+      shorter(
+        encodeLinkedTerms({
+          wallet: A.address,
+          domainId: CONFIG.collectionId,
+          capPerQuest: 1n,
+          manager: DM_A,
+          delegateLink: zeroHash,
+        }),
+      ),
     ];
     for (const caveats of variants) {
       expect(shape([{ ...linkA, caveats }], DM_A)).toEqual({
@@ -673,11 +701,14 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
     caveats: [
       {
         enforcer: CONFIG.enforcer,
-        terms: encodeManagerLinkTerms({
+        terms: encodeTreeTerms({
           wallet: A.address,
           domainId,
           capPerQuest: 1n,
           manager: DM_A,
+          delegateLink: zeroHash,
+          maxDepth: BigInt(MAX_PATH_HOPS),
+          snapshotRoot: zeroHash,
         }),
         args: "0x" as Hex,
       },
@@ -722,7 +753,7 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
     });
   });
 
-  it("refuses a delegation or a relay other than QuestVoteEnforcer with 160-byte terms and no manager, optionally followed by TimestampEnforcer", () => {
+  it("refuses a delegation or a relay other than QuestVoteEnforcer with the 224-byte terms and no manager, optionally followed by TimestampEnforcer (ADR 0168)", () => {
     const [caveat] = dmAToB.caveats;
     const other = {
       enforcer: "0x7777777777777777777777777777777777777777" as Address,
@@ -758,6 +789,20 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
           manager: DM_A,
           delegateLink: zeroHash,
         }),
+      ],
+      // the 160-byte terms: v3 reads them, the app signs only the 224-byte ones (ADR 0168)
+      [
+        {
+          ...caveat,
+          terms: encodeLinkedTerms({
+            wallet: A.address,
+            domainId: CONFIG.collectionId,
+            capPerQuest: parseEther("2"),
+            manager: zeroAddress,
+            delegateLink: linkB.hash,
+          }),
+        },
+        expiry,
       ],
     ];
     for (const caveats of variants) {
@@ -963,6 +1008,267 @@ describe("verifyManagerChain", () => {
     expect(await verify([], DM_A, noReads)).toEqual({
       ok: false,
       fault: { kind: "empty" },
+    });
+  });
+});
+
+describe("chains of the 224-byte terms, the only ones the app's checks accept (ADRs 0159, 0162, 0168)", () => {
+  const ROOT: Hex = `0x${"5a".repeat(32)}`;
+  /** `QuestVoteEnforcer` with 224-byte terms: depth 8 and the live tree unless a test says otherwise. */
+  const treeCaveat = (
+    terms: Omit<TreeTerms, "maxDepth" | "snapshotRoot"> &
+      Partial<Pick<TreeTerms, "maxDepth" | "snapshotRoot">>,
+  ): Caveat => ({
+    enforcer: CONFIG.enforcer,
+    terms: encodeTreeTerms({ maxDepth: 8n, snapshotRoot: zeroHash, ...terms }),
+    args: "0x",
+  });
+  const owner = { wallet: A.address, capPerQuest: parseEther("2") };
+  const shape = (chain: Delegation[], redeemer: Address) =>
+    checkManagerChainShape(chain, { redeemer, config: CONFIG });
+  /** The root's QuestVoteEnforcer caveat replaced, its framework three kept. */
+  const withRoot = (link: Delegation, caveat: Caveat): Delegation => ({
+    ...link,
+    caveats: [caveat, ...link.caveats.slice(1)],
+  });
+
+  let treeLinkA: SignedDelegation;
+  let treeAToB: SignedDelegation;
+  let treeBToC: SignedDelegation;
+
+  beforeAll(async () => {
+    treeLinkA = await signManagerLink(
+      walletOf(A),
+      await buildManagerLink({
+        config: CONFIG,
+        wallet: A.address,
+        capPerQuest: parseEther("5"),
+        manager: await deriveDelegationAccount(CHAIN, A.address),
+      }),
+      CONFIG,
+    );
+    treeAToB = await signDelegation(
+      walletOf(KEY_A),
+      {
+        delegator: DM_A,
+        delegate: DM_B,
+        authority: treeLinkA.hash,
+        caveats: [
+          treeCaveat({
+            ...owner,
+            domainId: CONFIG.collectionId,
+            manager: zeroAddress,
+            delegateLink: linkB.hash,
+          }),
+          expiry,
+        ],
+        salt: "0x0b",
+        signature: "0x",
+      },
+      CHAIN,
+    );
+    treeBToC = await signDelegation(
+      walletOf(KEY_B),
+      {
+        delegator: DM_B,
+        delegate: DM_C,
+        authority: treeAToB.hash,
+        caveats: [
+          treeCaveat({
+            ...owner,
+            domainId: QUEST,
+            manager: zeroAddress,
+            delegateLink: zeroHash,
+            maxDepth: 0n,
+          }),
+        ],
+        salt: "0x0c",
+        signature: "0x",
+      },
+      CHAIN,
+    );
+  });
+
+  it("accepts an own vote, a delegation and a relay of 224-byte terms", () => {
+    expect(shape([treeLinkA], DM_A)).toEqual({
+      ok: true,
+      owner: A.address,
+      hashes: [treeLinkA.hash],
+    });
+    expect(shape([treeBToC, treeAToB, treeLinkA], DM_C)).toEqual({
+      ok: true,
+      owner: A.address,
+      hashes: [treeBToC.hash, treeAToB.hash, treeLinkA.hash],
+    });
+  });
+
+  it("refuses the shorter layouts, alone or below and above the 224-byte terms: the app signs only those (ADR 0168)", () => {
+    const shortRoot = withRoot(treeLinkA, {
+      enforcer: CONFIG.enforcer,
+      terms: encodeManagerLinkTerms({
+        ...owner,
+        domainId: CONFIG.collectionId,
+        manager: DM_A,
+      }),
+      args: "0x",
+    });
+    const onShortRoot: Delegation = {
+      ...treeAToB,
+      authority: delegationHash(shortRoot),
+    };
+    const shortOnTreeLink: Delegation = {
+      ...treeAToB,
+      caveats: [
+        {
+          enforcer: CONFIG.enforcer,
+          terms: encodeLinkedTerms({
+            ...owner,
+            domainId: CONFIG.collectionId,
+            manager: zeroAddress,
+            delegateLink: linkB.hash,
+          }),
+          args: "0x",
+        },
+        expiry,
+      ],
+    };
+    expect(shape([shortRoot], DM_A)).toEqual({
+      ok: false,
+      fault: { kind: "caveats", index: 0 },
+    });
+    expect(shape([onShortRoot, shortRoot], DM_B)).toEqual({
+      ok: false,
+      fault: { kind: "caveats", index: 1 },
+    });
+    expect(shape([shortOnTreeLink, treeLinkA], DM_B)).toEqual({
+      ok: false,
+      fault: { kind: "caveats", index: 0 },
+    });
+  });
+
+  it("refuses a snapshot root, at the root or below: the app has no proofs to give, and signs none (ADRs 0159, 0162)", () => {
+    const rootWithSnapshot = withRoot(
+      treeLinkA,
+      treeCaveat({
+        ...owner,
+        domainId: CONFIG.collectionId,
+        manager: DM_A,
+        delegateLink: zeroHash,
+        snapshotRoot: ROOT,
+      }),
+    );
+    expect(shape([rootWithSnapshot], DM_A)).toEqual({
+      ok: false,
+      fault: { kind: "caveats", index: 0 },
+    });
+    const delegationWithSnapshot: Delegation = {
+      ...treeAToB,
+      caveats: [
+        treeCaveat({
+          ...owner,
+          domainId: CONFIG.collectionId,
+          manager: zeroAddress,
+          delegateLink: zeroHash,
+          snapshotRoot: ROOT,
+        }),
+      ],
+    };
+    expect(shape([delegationWithSnapshot, treeLinkA], DM_B)).toEqual({
+      ok: false,
+      fault: { kind: "caveats", index: 0 },
+    });
+  });
+
+  it("refuses a depth past MAX_PATH_HOPS: the enforcer reverts InvalidMaxDepth", () => {
+    const tooDeep = (manager: Address): Caveat => {
+      const terms = encodeTreeTerms({
+        ...owner,
+        domainId: CONFIG.collectionId,
+        manager,
+        delegateLink: zeroHash,
+        maxDepth: BigInt(MAX_PATH_HOPS),
+        snapshotRoot: zeroHash,
+      });
+      // the depth word, 0x08, raised to 0x09 in place: the encoder refuses it
+      const word = 5 * 64 + 2;
+      return {
+        enforcer: CONFIG.enforcer,
+        terms: `${terms.slice(0, word + 62)}09${terms.slice(word + 64)}` as Hex, // same length, the depth's last byte changed
+        args: "0x",
+      };
+    };
+    expect(shape([withRoot(treeLinkA, tooDeep(DM_A))], DM_A)).toEqual({
+      ok: false,
+      fault: { kind: "caveats", index: 0 },
+    });
+    expect(
+      shape(
+        [{ ...treeAToB, caveats: [tooDeep(zeroAddress)] }, treeLinkA],
+        DM_B,
+      ),
+    ).toEqual({ ok: false, fault: { kind: "caveats", index: 0 } });
+  });
+
+  it("refuses a 224-byte root that is no manager link, and a 224-byte delegation that names a delegation account", () => {
+    for (const caveat of [
+      treeCaveat({
+        ...owner,
+        domainId: CONFIG.collectionId,
+        manager: zeroAddress,
+        delegateLink: zeroHash,
+      }),
+      treeCaveat({
+        ...owner,
+        domainId: CONFIG.collectionId,
+        manager: DM_A,
+        delegateLink: linkB.hash,
+      }),
+    ]) {
+      expect(shape([withRoot(treeLinkA, caveat)], DM_A)).toEqual({
+        ok: false,
+        fault: { kind: "caveats", index: 0 },
+      });
+    }
+    const namesAManager: Delegation = {
+      ...treeAToB,
+      caveats: [
+        treeCaveat({
+          ...owner,
+          domainId: CONFIG.collectionId,
+          manager: DM_A,
+          delegateLink: zeroHash,
+        }),
+      ],
+    };
+    expect(shape([namesAManager, treeLinkA], DM_B)).toEqual({
+      ok: false,
+      fault: { kind: "caveats", index: 0 },
+    });
+  });
+
+  it("refuses 224-byte terms whose address words are not canonical", () => {
+    for (const word of [0, 3]) {
+      expect(shape([dirtyWord(treeLinkA, word)], DM_A)).toEqual({
+        ok: false,
+        fault: { kind: "non-canonical-terms", index: 0 },
+      });
+      expect(shape([dirtyWord(treeAToB, word), treeLinkA], DM_B)).toEqual({
+        ok: false,
+        fault: { kind: "non-canonical-terms", index: 0 },
+      });
+    }
+  });
+
+  it("verifies a signed, live chain of 224-byte terms", async () => {
+    expect(
+      await verifyManagerChain(dmReads, [treeBToC, treeAToB, treeLinkA], {
+        redeemer: DM_C,
+        config: CONFIG,
+      }),
+    ).toEqual({
+      ok: true,
+      owner: A.address,
+      hashes: [treeBToC.hash, treeAToB.hash, treeLinkA.hash],
     });
   });
 });

@@ -32,6 +32,7 @@ import {
   type ManagerKey,
 } from "./manager-key";
 import { managerLinkHash, type DelegateLink } from "./manager-link";
+import { decodeEnforcerTerms } from "./quest-vote-enforcer";
 import { DISABLE_CALL_GAS, isDisabled, revokeDelegation } from "./revocation";
 import type { SignedDelegation } from "./signing";
 import {
@@ -47,9 +48,10 @@ import {
  * each live delegation or relay the user's DA signed is compared with the
  * active DA of its delegate's wallet (ADR 0036) and the delegate's live
  * manager link. On a mismatch the browser key, with no popup, disables the
- * old delegation, then signs the same one (same domain, cap, authority and
- * expiry, a fresh salt) to the active DA and its link. Publishing the new
- * delegation is the publisher's (ADR 0027), not this module's.
+ * old delegation, then signs the same one (same domain, depth, cap,
+ * authority and expiry, in the 224-byte terms, ADR 0168, and a fresh salt)
+ * to the active DA and its link. Publishing the new delegation is the
+ * publisher's (ADR 0027), not this module's.
  *
  * The order is fixed: revoke first, sign only once the revoke succeeded, so
  * the old voice is never live beside its replacement. Nothing is ever
@@ -258,16 +260,24 @@ function rebuilderOf(
       "The delegation carries no QuestVoteEnforcer delegation terms of this deployment",
     );
   const known = [config.enforcer, FRAMEWORK.enforcers.timestamp];
+  const { domainId, capPerQuest } = terms;
+  // the new delegation is signed in the 224-byte terms at the depth the old one reaches, in any
+  // layout, so it reaches what the old one did (ADR 0168); the app gives no snapshot proofs (ADR 0162)
+  const questVote = delegation.caveats.find((c) =>
+    isAddressEqual(c.enforcer, config.enforcer),
+  );
+  const read = questVote ? decodeEnforcerTerms(questVote.terms) : null;
   if (
     delegation.caveats.some(
       (c) => !known.some((e) => isAddressEqual(c.enforcer, e)),
     ) ||
-    validAfterOf(delegation) !== null
+    validAfterOf(delegation) !== null ||
+    read?.snapshotRoot !== zeroHash
   ) {
     throw new Error("The delegation carries caveats the follow cannot rebuild");
   }
+  const { maxDepth } = read;
   const expiresAt = expiryOf(delegation) ?? undefined;
-  const { domainId, capPerQuest } = terms;
   const authority = delegation.authority.toLowerCase();
 
   let build: (manager: Address, delegateLink: DelegateLink) => Delegation;
@@ -281,6 +291,7 @@ function rebuilderOf(
         domainId,
         capPerQuest,
         expiresAt,
+        maxDepth,
       });
   } else if (
     parent &&
@@ -296,6 +307,7 @@ function rebuilderOf(
         domainId,
         capPerQuest,
         expiresAt,
+        maxDepth,
       });
   } else {
     throw new Error(

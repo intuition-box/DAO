@@ -2,7 +2,10 @@ import { deriveDelegationAccount } from "@intuition-box/core/delegation/delegati
 import { FRAMEWORK } from "@intuition-box/core/delegation/framework";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import { loadKeptManagerLink } from "@intuition-box/core/delegation/manager-link-store";
-import { decodeEnforcerTerms } from "@intuition-box/core/delegation/quest-vote-enforcer";
+import {
+  decodeEnforcerTerms,
+  TREE_TERMS_LENGTH,
+} from "@intuition-box/core/delegation/quest-vote-enforcer";
 import { deriveVotingAccount } from "@intuition-box/core/delegation/voting-account";
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
@@ -21,6 +24,8 @@ import {
   maxUint256,
   parseAbi,
   parseEther,
+  size,
+  zeroHash,
   type Address,
 } from "viem";
 import { entryPoint07Abi } from "viem/account-abstraction";
@@ -242,6 +247,25 @@ describe("useAccountSetup: the one-time setup in one guided sequence (ADRs 0042,
       capPerQuest: maxUint256,
       wallet: OWNER.address,
       manager: dm,
+    });
+  });
+
+  it("signs the manager link in the 224-byte terms, at depth 8 on the live tree (ADRs 0159, 0168)", async () => {
+    const { result } = await loaded();
+    await result.current.run({ amounts: AMOUNTS });
+    const kept = await loadKeptManagerLink(
+      CHAIN,
+      OWNER.address,
+      memoryKeyStorage(),
+    );
+    const terms = kept?.link.caveats[0].terms;
+    expect(terms && size(terms)).toBe(TREE_TERMS_LENGTH);
+    expect(terms && decodeEnforcerTerms(terms)).toMatchObject({
+      kind: "manager-link",
+      capPerQuest: maxUint256,
+      manager: dm,
+      maxDepth: 8n,
+      snapshotRoot: zeroHash,
     });
   });
 

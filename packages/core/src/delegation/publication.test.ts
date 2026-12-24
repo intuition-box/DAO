@@ -6,6 +6,7 @@ import {
   decodeFunctionData,
   getAddress,
   keccak256,
+  size,
   stringToHex,
   type Address,
   type Hex,
@@ -39,7 +40,10 @@ import {
   type ManagerPublication,
   type PinThing,
 } from "./publication";
-import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import {
+  TREE_TERMS_LENGTH,
+  type QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 import { signDelegation, type SignedDelegation } from "./signing";
 import { deriveVotingAccount } from "./voting-account";
 
@@ -497,7 +501,9 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
   });
 
   describe("checkManagerPublication", () => {
-    it("accepts a delegation, a relay and a manager link that name the delegate’s wallet", async () => {
+    it("accepts a delegation, a relay and a manager link of 224-byte terms that name the delegate’s wallet (ADR 0168)", async () => {
+      for (const link of [a.link, aToB, bToC])
+        expect(size(link.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
       expect(await check(world.publication("delegation", a, b, aToB))).toEqual({
         ok: true,
       });

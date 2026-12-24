@@ -5,7 +5,11 @@ import {
   decodeManagerPublication,
   type ManagerPublication,
 } from "@intuition-box/core/delegation/publication";
-import type { QuestVoteEnforcerConfig } from "@intuition-box/core/delegation/quest-vote-enforcer";
+import {
+  decodeEnforcerTerms,
+  TREE_TERMS_LENGTH,
+  type QuestVoteEnforcerConfig,
+} from "@intuition-box/core/delegation/quest-vote-enforcer";
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   CHAIN,
@@ -19,7 +23,7 @@ import {
   resetNet,
 } from "@intuition-box/core/test/fake-network";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { getAddress, parseEther } from "viem";
+import { getAddress, parseEther, size, zeroHash } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { wrapper } from "@/test/delegation-harness";
@@ -329,6 +333,36 @@ describe("useMyDelegations: the delegations a wallet gives (spec/plan/profile.md
     ).toEqual([parseEther("3")]);
   });
 
+  it("saves without reading the enforcer’s version: it is v3, whose terms the app signs (ADR 0168)", async () => {
+    await funded();
+    const old = await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("1"),
+    });
+    net.reads.IS_DOMAIN_OF_ID = () => {
+      throw new Error("IS_DOMAIN_OF_ID read");
+    };
+    const { result } = await loaded();
+    await act(() =>
+      result.current.save({
+        total: parseEther("3"),
+        rows: [
+          {
+            delegate: DELEGATE.address,
+            percent: 100,
+            domainId: config.collectionId,
+            current: old.hash,
+          },
+        ],
+      }),
+    );
+    expect(net.senders[0]).toBe("key");
+    expect(
+      pinnedPublications().map(({ delegation }) =>
+        size(delegation.caveats[0].terms),
+      ),
+    ).toEqual([TREE_TERMS_LENGTH]);
+  });
+
   it("refuses a delegation that would close a loop", async () => {
     await funded();
     await publishDelegation(config, OTHER, OWNER.address);
@@ -507,6 +541,40 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
     ]);
   });
 
+  it("signs the delegations and relays in the 224-byte terms: every quest at depth 8, one quest at 0 (ADRs 0159, 0168)", async () => {
+    await funded();
+    await publishDelegation(config, OTHER, OWNER.address, {
+      cap: parseEther("10"),
+      domainId: QUEST,
+    });
+    const { result } = await loaded();
+    await act(() =>
+      result.current.save({
+        total: parseEther("2"),
+        rows: [
+          {
+            delegate: DELEGATE.address,
+            percent: 100,
+            domainId: config.collectionId,
+          },
+        ],
+      }),
+    );
+    const layout = ({ delegation }: ManagerPublication) => {
+      const { terms } = delegation.caveats[0];
+      const read = decodeEnforcerTerms(terms);
+      return [size(terms), read?.domainId, read?.maxDepth, read?.snapshotRoot];
+    };
+    expect(
+      pinnedPublications()
+        .filter((p) => p.kind === "delegation")
+        .map(layout),
+    ).toEqual([[TREE_TERMS_LENGTH, config.collectionId, 8n, zeroHash]]);
+    expect(pinnedRelays().map(layout)).toEqual([
+      [TREE_TERMS_LENGTH, QUEST, 0n, zeroHash],
+    ]);
+  });
+
   it("a changed split revokes the changed relay by a DA operation the key sends, then signs the new one", async () => {
     await funded();
     const carried = await publishDelegation(config, OTHER, OWNER.address, {
@@ -549,6 +617,32 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
       [DELEGATE.address, parseEther("5")],
       [THIRD, parseEther("5")],
     ]);
+  });
+
+  it("passing on revokes and signs without reading the enforcer’s version (ADR 0168)", async () => {
+    await funded();
+    const carried = await publishDelegation(config, OTHER, OWNER.address, {
+      cap: parseEther("10"),
+    });
+    const THIRD = getAddress("0x3333333333333333333333333333333333333333");
+    await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("1"),
+    });
+    await publishDelegation(config, OWNER, THIRD, { cap: parseEther("1") });
+    // the relay predates the second delegation: at 10, not 5, so passing on revokes it first
+    await publishRelay(config, OWNER, carried, DELEGATE.address, {
+      cap: parseEther("10"),
+    });
+    net.reads.IS_DOMAIN_OF_ID = () => {
+      throw new Error("IS_DOMAIN_OF_ID read");
+    };
+    const { result } = await loaded();
+    expect(result.current.passOnPlan(carried.hash)?.revoke).toHaveLength(1);
+    await act(() => result.current.passOn(carried.hash));
+    expect(net.senders[0]).toBe("key");
+    expect(
+      pinnedRelays().map(({ delegation }) => size(delegation.caveats[0].terms)),
+    ).toEqual([TREE_TERMS_LENGTH, TREE_TERMS_LENGTH]);
   });
 
   it("skips a voice whose chain holds a delegate and saves the rest (ADR 0018)", async () => {

@@ -11,7 +11,9 @@ import {
   getAbiItem,
   isAddressEqual,
   parseAbi,
+  size,
   toFunctionSelector,
+  zeroHash,
   type Account,
   type Address,
   type Chain,
@@ -23,10 +25,12 @@ import {
 
 import { multivaultV2Abi } from "../intuition/abi";
 import type { DelegationAccount } from "./delegation-account";
+import { maxDepthFor } from "./delegation-domain";
 import { FRAMEWORK } from "./framework";
 import {
   decodeEnforcerTerms,
-  encodeManagerLinkTerms,
+  encodeTreeTerms,
+  TREE_TERMS_LENGTH,
   type ManagerLinkTerms,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -136,8 +140,10 @@ type ManagerTermsRead =
 
 /**
  * The terms of `link` when its caveats are a manager link's: this
- * deployment's `QuestVoteEnforcer` with manager-link terms, then exactly the
- * framework's three for the wallet those terms name (ADRs 0033, 0130).
+ * deployment's `QuestVoteEnforcer` with the 224-byte manager-link terms on
+ * the live tree, the only ones the app signs and accepts (ADR 0168), then
+ * exactly the framework's three for the wallet those terms name (ADRs 0033,
+ * 0130).
  */
 function readManagerTerms(
   config: QuestVoteEnforcerConfig,
@@ -145,10 +151,12 @@ function readManagerTerms(
 ): ManagerTermsRead {
   const [questVote, ...rest] = link.caveats;
   const terms =
-    questVote && isAddressEqual(questVote.enforcer, config.enforcer)
+    questVote &&
+    isAddressEqual(questVote.enforcer, config.enforcer) &&
+    size(questVote.terms) === TREE_TERMS_LENGTH
       ? decodeEnforcerTerms(questVote.terms)
       : null;
-  if (terms?.kind !== "manager-link")
+  if (terms?.kind !== "manager-link" || terms.snapshotRoot !== zeroHash)
     return { ok: false, reason: "not-a-manager-link" };
   if (!hasFrameworkCaveats(config, terms.wallet, rest))
     return { ok: false, reason: "framework-caveats" };
@@ -158,7 +166,8 @@ function readManagerTerms(
 /**
  * The unsigned manager link of `wallet` to its DA `manager` (any version, ADR 0036). Its domain is
  * the DAO where the deployment has a DAO level, so the member’s own votes reach every domain, and
- * the collection where it has none (ADR 0152).
+ * the collection where it has none (ADR 0152). Its terms are the 224-byte ones, the only ones the
+ * app signs (ADR 0168), at the depth `maxDepthFor` gives, on the live tree (ADR 0159).
  */
 export async function buildManagerLink({
   config,
@@ -183,6 +192,7 @@ export async function buildManagerLink({
   if (capPerQuest <= 0n)
     throw new Error("A manager link’s cap per quest is above zero");
   const votingAccount = await deriveVotingAccount(config.chainId, wallet);
+  const domainId = config.daoId ?? config.collectionId;
   return {
     delegate: manager.address,
     delegator: votingAccount.address,
@@ -190,11 +200,14 @@ export async function buildManagerLink({
     caveats: [
       {
         enforcer: config.enforcer,
-        terms: encodeManagerLinkTerms({
+        terms: encodeTreeTerms({
           wallet,
-          domainId: config.daoId ?? config.collectionId,
+          domainId,
           capPerQuest,
           manager: manager.address,
+          delegateLink: zeroHash,
+          maxDepth: maxDepthFor(config, domainId),
+          snapshotRoot: zeroHash,
         }),
         args: "0x",
       },

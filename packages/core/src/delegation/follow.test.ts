@@ -14,6 +14,7 @@ import {
   recoverAddress,
   verifyTypedData,
   zeroAddress,
+  zeroHash,
   type Address,
   type Hex,
   type Log,
@@ -54,7 +55,12 @@ import {
   signManagerLink,
   type DelegateLink,
 } from "./manager-link";
-import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import {
+  DEFAULT_MAX_DEPTH,
+  encodeLinkedTerms,
+  encodeTreeTerms,
+  type QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 import { delegationTypedData, type SignedDelegation } from "./signing";
 import {
   userOpHash,
@@ -474,6 +480,151 @@ describe("planFollow", () => {
         mine(relayToV1),
       ]),
     ).rejects.toThrow(/parent/);
+  });
+
+  describe("the follow signs the 224-byte terms again, at the depth it decodes (ADR 0168)", () => {
+    const onTree = async (domainId: Hex) =>
+      signDelegationWithKey(
+        KEY,
+        buildDelegation({
+          config: CONFIG,
+          managerLink: ownerLink,
+          delegateManager: delegateV1.address,
+          delegateLink: await delegateLink(DELEGATE.address, delegateLinkV1),
+          domainId,
+          capPerQuest: parseEther("0.3"),
+        }),
+        CHAIN,
+      );
+    /** `signed` with its QuestVoteEnforcer terms replaced, signed again by the key. */
+    const withTerms = async (signed: SignedDelegation, terms: Hex) =>
+      signDelegationWithKey(
+        KEY,
+        {
+          ...signed,
+          caveats: [
+            { ...signed.caveats[0], terms },
+            ...signed.caveats.slice(1),
+          ],
+          signature: "0x",
+        },
+        CHAIN,
+      );
+    const onCollection = {
+      wallet: OWNER.address,
+      domainId: CONFIG.collectionId,
+      capPerQuest: parseEther("0.3"),
+      manager: zeroAddress,
+    };
+    const plan = (delegation: SignedDelegation, parent?: Delegation) =>
+      planFollow(ctxOf(moved, chainOf({ disabled: movedDisabled })), [
+        mine(delegation, { parent }),
+      ]);
+
+    it("is followed at the same depth, on the live tree, to the new DA and link", async () => {
+      for (const [domainId, maxDepth] of [
+        [CONFIG.collectionId, 8n],
+        [QUEST, 0n],
+      ] as const) {
+        const [item] = await plan(await onTree(domainId));
+        expect(item.kind).toBe("follow");
+        if (item.kind !== "follow") return;
+        expect(item.next.caveats[0].terms).toBe(
+          encodeTreeTerms({
+            wallet: OWNER.address,
+            domainId,
+            capPerQuest: parseEther("0.3"),
+            manager: zeroAddress,
+            delegateLink: managerLinkHash(delegateLinkV2),
+            maxDepth,
+            snapshotRoot: zeroHash,
+          }),
+        );
+      }
+    });
+
+    it("keeps a depth the app does not sign today: the new delegation reaches what the old one reached", async () => {
+      const signed = await withTerms(
+        await onTree(CONFIG.collectionId),
+        encodeTreeTerms({
+          ...onCollection,
+          delegateLink: managerLinkHash(delegateLinkV1),
+          maxDepth: 3n,
+          snapshotRoot: zeroHash,
+        }),
+      );
+      const [item] = await plan(signed);
+      expect(item.kind === "follow" && item.next.caveats[0].terms).toBe(
+        encodeTreeTerms({
+          ...onCollection,
+          delegateLink: managerLinkHash(delegateLinkV2),
+          maxDepth: 3n,
+          snapshotRoot: zeroHash,
+        }),
+      );
+    });
+
+    it("signs a 160-byte delegation again in 224 bytes, at the depth v3 reads it at, 5", async () => {
+      const signed = await withTerms(
+        await onTree(CONFIG.collectionId),
+        encodeLinkedTerms({
+          ...onCollection,
+          delegateLink: managerLinkHash(delegateLinkV1),
+        }),
+      );
+      const [item] = await plan(signed);
+      expect(item.kind === "follow" && item.next.caveats[0].terms).toBe(
+        encodeTreeTerms({
+          ...onCollection,
+          delegateLink: managerLinkHash(delegateLinkV2),
+          maxDepth: DEFAULT_MAX_DEPTH,
+          snapshotRoot: zeroHash,
+        }),
+      );
+    });
+
+    it("a relay is followed the same way", async () => {
+      const relay = await signDelegationWithKey(
+        KEY,
+        buildRelay({
+          config: CONFIG,
+          parent: fromGiver,
+          carrierManager: ownerDm.address,
+          nextManager: delegateV1.address,
+          delegateLink: await delegateLink(DELEGATE.address, delegateLinkV1),
+          domainId: QUEST,
+          capPerQuest: parseEther("0.5"),
+        }),
+        CHAIN,
+      );
+      const [item] = await plan(relay, fromGiver);
+      expect(item.kind === "follow" && item.next.caveats[0].terms).toBe(
+        encodeTreeTerms({
+          wallet: GIVER.address,
+          domainId: QUEST,
+          capPerQuest: parseEther("0.5"),
+          manager: zeroAddress,
+          delegateLink: managerLinkHash(delegateLinkV2),
+          maxDepth: 0n,
+          snapshotRoot: zeroHash,
+        }),
+      );
+    });
+
+    it("refuses a snapshot root, which the app never signs: it could not rebuild it with no proofs to give (ADR 0162)", async () => {
+      const signed = await withTerms(
+        await onTree(CONFIG.collectionId),
+        encodeTreeTerms({
+          ...onCollection,
+          delegateLink: managerLinkHash(delegateLinkV1),
+          maxDepth: 8n,
+          snapshotRoot: `0x${"5a".repeat(32)}`,
+        }),
+      );
+      await expect(plan(signed)).rejects.toThrow(
+        "The delegation carries caveats the follow cannot rebuild",
+      );
+    });
   });
 });
 
