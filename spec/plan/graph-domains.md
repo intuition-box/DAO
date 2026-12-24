@@ -1,8 +1,8 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0165 to 0169, of
-which 0158, 0165 and 0169 are proposed). It lands on a new proxy on 1155, before the quests open (ADRs
-0158, proposed, and 0163), with no deployment on 13579 (ADR 0161).
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0169, of which 0158, 0165
+and 0169 are proposed). It lands on a new proxy on 1155, before the quests open (ADRs 0158,
+proposed, and 0163), with no deployment on 13579 (ADR 0161).
 
 ## Goal
 
