@@ -4089,3 +4089,626 @@ The unit suites: the implementation's deployment costs 4,007,430 gas and its run
 bytes, 6,156 under EIP-170; `beforeHook` runs from 1,524 to 219,357, median 42,598; `afterHook`
 from 1,734 to 6,534; `initialize` at most 390,360. The launch suite on the local fork:
 `beforeHook` from 3,524 to 206,189, median 83,579; `afterHook` at most 3,734.
+
+## Reviewer pass of the fixes of G-1 to G-5, I-1 and `is domain of` (2026-12-24, commit `dc9dbb5d`, spec ADRs 0165-0167)
+
+**Reviewed:** 2026-12-24
+**Commit:** `dc9dbb5d` on `feat/graph-domains` (pull request #110); this section is uncommitted.
+`src/` changed in `07f6d28d` and `d0a9bb27`, `script/` in `07f6d28d`, the launch suite in those two
+and `0d88250e`; `23f6e5a6` and `dc9dbb5d` change documents only
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** the diff `2c24b51b..dc9dbb5d` under `contracts/`, read whole, against ADRs 0165 to 0167,
+the section above and the framework's `DelegationManager.redeemDelegations` (v1.3.0); the app's
+side where the record meets it (`chain-verification.ts`, `delegations.ts`, `manager-link.ts`,
+`vote.ts`, `carrier-vote.ts`, `agent-permissions.ts` in `packages/core/src/delegation/`). The
+build, the tests and the coverage ran in the repository; the gas reports, the mutants, the proofs
+and Slither on copies outside it; the deployed mode on a private anvil forked from the local fork of 1155 at
+block 12,897,732, stopped afterwards. Nothing was sent to 1155 or 13579
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, Slither 0.11.5
+
+G-1 to G-5 are fixed. The deployed mode now ties the three contracts to the deploying wallet's
+nonces and reads every log of the Timelock and of the proxy since the deployment: each mutant of
+the deployed state that gives another account a power fails it, and so does G-1's own deployment,
+which passed the whole suite at `2c24b51b`. The `safeTxHash` the suite prints is the Safe's own and
+the one recomputed apart. `is domain of` set by `initialize` is pinned and refused when zero,
+uncreated or, on 1155, not the pin. The I-1 fix holds for every chain the DelegationManager redeems
+after another, batches, relays, chains of one link and every flow the app signs included, and its
+seven mutants are killed. It does not hold for a chain redeemed from inside another: the
+framework's `redeemDelegations` has no reentrancy guard, so a caveat's hook can redeem a second
+chain while the first one's record is live, and the second chain spends it (H-1, low). Two
+informational findings (H-2, H-3).
+
+### Runs
+
+```sh
+forge build --force --deny warnings
+forge test
+forge coverage --no-match-path 'test/fork/*' --report summary --report lcov
+forge test --no-match-path 'test/fork/*' --gas-report
+storage-layout/check.sh
+forge build --force --build-info && slither . --ignore-compile --filter-paths "dependencies|test|script"
+slither-check-upgradeability . QuestVoteEnforcer --proxy-name ERC1967Proxy --foundry-compile-all
+slither-check-upgradeability . QuestVoteEnforcer --new-contract-name QuestVoteEnforcerV3Mock --foundry-compile-all
+INTUITION_MAINNET_RPC=http://127.0.0.1:8573 forge test --match-path test/fork/MainnetLaunch.fork.t.sol --gas-report
+LAUNCH_PAUSE_V2=true INTUITION_MAINNET_RPC=http://127.0.0.1:8573 forge test --match-path test/fork/MainnetLaunch.fork.t.sol
+INTUITION_MAINNET_RPC=http://127.0.0.1:8573 forge test --match-path test/fork/RaiseUpgradeDelay.fork.t.sol
+INTUITION_TESTNET_RPC=http://127.0.0.1:8574 forge test --match-path 'test/fork/*.t.sol' \
+  --no-match-path test/fork/MainnetLaunch.fork.t.sol
+anvil --fork-url http://127.0.0.1:8573 --fork-block-number 12897732 --port 8595 --chain-id 1155 --gas-limit 30000000
+EXPECTED_CHAIN_ID=1155 FOUNDRY_BROADCAST=<scratch folder> forge script \
+  script/DeployQuestVoteEnforcer.s.sol:DeployQuestVoteEnforcer --rpc-url http://127.0.0.1:8595 \
+  --broadcast --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+LAUNCH_ENFORCER=0x5FC8d32690cc91D4c39d9d3abcBD16989F875707 \
+  LAUNCH_DEPLOYER=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 LAUNCH_DEPLOY_BLOCK=12897733 \
+  INTUITION_MAINNET_RPC=http://127.0.0.1:8595 \
+  forge test --match-path test/fork/MainnetLaunch.fork.t.sol -vv
+```
+
+Each experiment on the private fork ran from an `evm_snapshot` and ended with its `evm_revert`.
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 123 files, no warning |
+| `forge test`, no RPC | 13 suites: 353 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage` | `src/QuestVoteEnforcer.sol` 100% lines (243/243), statements (321/321), branches (63/63), functions (44/44) |
+| `storage-layout/check.sh` | Both baselines match. Since `2c24b51b` the namespaced baseline only adds: `checkedLink` at slot 14, the struct from 448 to 480 bytes |
+| Slither | 46 results, the last pass's detector for detector: 35 `naming-convention`, 6 `calls-loop`, 2 `unused-return`, 1 each of `uninitialized-local`, `timestamp` and `assembly`. None on the record |
+| `slither-check-upgradeability`, behind `ERC1967Proxy`, then against `QuestVoteEnforcerV3Mock` | 1 and 2 findings, each "needs to be initialized by `initialize`", expected: `initialize` runs in the proxy's constructor. No variable missing, moved or retyped |
+| `MainnetLaunch.fork.t.sol` on the local fork of 1155, block 12,897,732 | 40 pass, 2 skipped (the deployed mode, the deployment before the graph); the same with `LAUNCH_PAUSE_V2=true` |
+| The deployed mode: the script's deployment on the private fork from anvil's first account, then the suite | Block 12,897,733, nonces 3 to 5, as the suite prints; 41 pass, 1 skipped (the graph exists), and the same with `LAUNCH_PAUSE_V2=true`. The three creations cost 4,007,430, 1,586,100 and 518,141 gas; the script estimated 7,945,172 |
+| The same on a second anvil forked from the private one after the deployment, so the deployment's logs come from upstream as on a fork of 1155 taken after the real one | The deployed test passes |
+| The `safeTxHash` at the Safe's nonce 1 | `0x08c065821650e1c7d96b2ed6e2583c5844312e20a950c1e69ca4c13c3b3b67e1`, and `0x7ffdc24e4e70eb28ba88c2b476ff4cef8000bfc07207610d78ea97cd3b690728` with the pause of v2, in the deployed mode as on the suite's own deployment: equal to the Safe's `getTransactionHash` and to the reviewer's recomputation with `cast` from Safe 1.3.0's EIP-712 types. The 740-byte `multiSend` data decodes to three calls, operation 0, each to the vault with `1e16`: `deposit(Safe, link, 1, 0)` on `0x5cb0…b5b0`, `0xbf29…dfb5` and `0xded1…a263` |
+| `MAINNET_IS_DOMAIN_OF_ID`, recomputed on the local fork | `calculateAtomId("ipfs://bafkreidg67wcvkabnlpfjring3nriq6uiipg44da55qotuqe5gqjf2ujda")` is `0x53ad…1f83`, the pin; `isAtom` and `isTermCreated` true |
+| The 13579 fork suites on the local fork of 13579, block 10,307,089 | `DelegationManager` 35 pass, 1 skipped (L-3); `QuestVoteEnforcer` 51 pass; `DeployQuestVoteEnforcer` 20 pass; `MultiVault` 8 pass |
+| `RaiseUpgradeDelay.fork.t.sol` on the local fork of 1155 | 4 pass |
+| The reviewer's two proofs of H-1, on the local fork of 13579 | Both pass on `dc9dbb5d`. On a copy with H-1's fix, both are refused with `DelegationWithoutEnforcer(max's delegation account)` |
+
+### G-1 to G-5
+
+| Finding | Now | Evidence |
+| --- | --- | --- |
+| G-1 | Fixed | `_assertCreatedInARow` (`test/fork/MainnetLaunch.fork.t.sol:1005-1016`) ties the implementation, the Timelock and the proxy to `LAUNCH_DEPLOYER`'s nonces n to n + 2; `_assertTheTimelocksLogs` (`:1027-1038`) requires exactly the constructor's five logs; `_assertTheProxysLogs` (`:1048-1068`) one `Upgraded`, to the implementation, every `AdminSet` naming the Safe and no `OwnershipTransferStarted`; `contracts/.env.example` documents `LAUNCH_DEPLOY_BLOCK`. The deployed-state mutants below |
+| G-2 | Fixed | `test_Batch_TheSafesTransactionAndItsHash` (`:1101`) prints the transaction's fields, its data and its hash and runs it as the Safe does; the hash recomputed apart (Runs) |
+| G-3 | Fixed | `LAUNCH_PAUSE_V2` adds the pause as the fourth call; `test_Batch_ThePauseOfV2StopsV2Only` (`:1141`); 41 pass with it in the deployed mode |
+| G-4 | Fixed | `test_Launch_RevertWhen_ADelegatedVoteExceedsItsCap` (`:810`), `test_Launch_RevertWhen_ADelegationCarriesNoEnforcer` (`:826`), `test_Launch_ARelayUsesTheVoiceAndIsBoundByItsOwnTerms` (`:1261`). The three mutants that passed the launch suite at `2c24b51b` each fail one of its tests now (Mutants) |
+| G-5 | Fixed | The test's step 6 NatSpec and the plan's step 6 name `ScheduleAtomMissing`, `ScheduleTripleMissing` and `ScheduleNotHeld`; `test_Launch_RevertWhen_TheScheduleIsAnotherAccounts` (`:796`) pins `ScheduleNotHeld(start triple, Safe)` |
+
+### I-1, read against the framework
+
+The DelegationManager runs each batch item in turn: the `beforeHook`s from the leaf to the root,
+the execution on the root delegator, then the `afterHook`s from the root to the leaf
+(`dependencies/delegation-framework-1.3.0/src/DelegationManager.sol:207-290`). The cases the
+caller named:
+
+- **Batches.** A record is written and cleared inside its item: the enforced link's `afterHook`
+  clears it before the next item's hooks run, so a bare chain finds none in a later item and none
+  yet in an earlier one (`test_Fork_RevertWhen_ABareChainRidesAnEnforcedOneInTheSameCall`).
+  `beforeAllHook` and `afterAllHook` run outside every record's life.
+- **Relays and `ANY_DELEGATE`.** Only a link the delegation account signed, carrying the enforcer,
+  writes that account's record: the hook receives the link's delegator, whose signature the
+  DelegationManager checked. Another account's relay writes its own record, which the manager link
+  does not read (`test_RevertWhen_TheEnforcedLinkIsNotTheDelegationAccountsOwn`). An open delegate
+  changes who redeems, not who signed.
+- **The manager link redeemed by the wallet.** Its delegate is the delegation account, so the
+  wallet redeems it only as the leaf delegate of a longer chain; it is then a delegate (ADR 0129)
+  and needs an enforced link of the account below. No app flow does it: owners vote from the wallet
+  (ADR 0012), own votes go through the delegation account (`vote.ts`).
+- **Chains of one link.** The manager link alone, redeemed by its delegation account, is an own vote
+  and needs no record (`test_OwnVote_NeedsNoEnforcedLinkBelow`, the fork suites' own votes). Any
+  other redeemer of it alone, which only a mis-signed or open manager link allows, is refused.
+- **A reverted item.** Its record reverts with it.
+- **Another DelegationManager.** `beforeHook` passes for the configured one only, so no other caller
+  writes a record; `afterHook` deletes only under its caller
+  (`testFuzz_AfterHook_ByAnotherCallerClearsNoRecord`).
+- **The app's flows.** The own vote is the manager link alone; a delegated vote is the owner's
+  delegation account's enforced link to the delegate's over the manager link; a relay adds an
+  enforced link above; a carrier's own vote and each voice it carries are separate items of one
+  `redeemDelegations` (`vote.ts:275-311`). Each passes in the 13579 suites and the launch suite.
+  The app's delegations name no manager (`delegations.ts:144`), its manager link names its
+  delegation account (`manager-link.ts:197`), and it accepts only `[QuestVoteEnforcer]` or
+  `[QuestVoteEnforcer, TimestampEnforcer]` on a link (`chain-verification.ts:107-128`). The
+  agent's ceilings and links are rooted at the wallet and carry framework caveats only
+  (`agent-permissions.ts:268-290`, `:452-475`): the enforcer is not on them.
+- **A chain redeemed inside another.** Not covered (H-1).
+
+The record is per account, as ADR 0167 says: where the account signs two links of one chain, the
+deeper one satisfies the manager link, and each is flagged once per quest.
+
+### Mutants
+
+The deployed state, on the private fork after the script's deployment, each from a snapshot, then
+the unmutated suite with `LAUNCH_ENFORCER`, `LAUNCH_DEPLOYER` and `LAUNCH_DEPLOY_BLOCK`:
+
+| State | The deployed test |
+| --- | --- |
+| As deployed | Passes |
+| `LAUNCH_DEPLOYER=0x…dEaD` | Fails: "LAUNCH_DEPLOYER did not create the implementation" |
+| `LAUNCH_DEPLOY_BLOCK` one block after the deployment | Fails: "the Timelock emitted other logs than its constructor's: 0 != 5" |
+| `LAUNCH_DEPLOY_BLOCK` 733 blocks before it | Passes: the wider range reads the same logs |
+| The Safe lists `0x…DeaDBeef` as an admin | Fails: "an admin other than the Safe was set" |
+| The same, then delists it | Fails: the same |
+| The Safe grants `0x…DeaDBeef` the proposer role through the Timelock | Fails: "8 != 5" |
+| A canceller granted, then revoked | Fails: "11 != 5" |
+| `transferOwnership` started | Fails: "an owner is pending" |
+| The list sent to another account and back | Fails: "a transfer of the list started" |
+| An upgrade to its own implementation through the Timelock | Fails: "7 != 5" |
+| A pause, then an unpause | Passes: nothing lasting changed |
+| G-1's deployment: a copy of the script that also makes `0x…DeaDBeef` the Timelock's admin, a proposer and an executor, and lists it as an admin (nonces 6 to 8) | 40 pass, 1 fails: "the Timelock emitted other logs than its constructor's: 9 != 5" |
+| An implementation and a proxy that names v2's Timelock `0x8343…B696` | Fails: "LAUNCH_DEPLOYER did not create the implementation" (H-3) |
+
+The source, each a one-line change of `src/QuestVoteEnforcer.sol` on a copy, run against the unit
+suites, the launch suite and the 13579 fork suites:
+
+| Mutant | Unit | Launch | 13579 |
+| --- | --- | --- | --- |
+| The manager link checks no record (`:687` removed) | 6, the invariant `TheManagerLinkVotesOnlyAboveAnEnforcedLink` among them | 1, `RevertWhen_ADelegationCarriesNoEnforcer` | 2, `RevertWhen_ADelegationBelowTheManagerLinkCarriesNoEnforcer`, `RevertWhen_ABareChainRidesAnEnforcedOneInTheSameCall` |
+| The record checked, not deleted (`:787` removed) | 1, `RevertWhen_TheRecordOfAnEnforcedLinkIsUsedTwice` | 0 | 0 |
+| `afterHook` deletes nothing (`:704` removed) | 4: the invariant, `HandlerRefusesEachFaultByItsOwnCheck`, the layout test, `RevertWhen_TheRecordWasClearedByAfterHook` | 0 | 0 |
+| A delegated link writes no record (`:778` removed) | 4 | 12 | 13 |
+| The manager link reads its own delegator's record (`:687`, `_delegator`) | 9 | 12 | 15 |
+| The record checked before the window (`:687` above `:685`) | 2: `RevertWhen_ManagerLinkDelegatedVoteIsBeforeTheWindow`, `RevertWhen_WalletRedeemsTheManagerLinkBeforeTheWindow` | 0 | 0 |
+| `afterHook` clears its redeemer's record (`:700`) | 3: the invariant, the layout test, `RevertWhen_TheRecordWasClearedByAfterHook` | 0 | 0 |
+| G-4's: any redeemer of a manager link casts an own vote (`:676`, `managerLink_` alone) | | 1, `RevertWhen_ADelegationCarriesNoEnforcer` | |
+| G-4's: no cap check (`:677` removed) | | 1, `RevertWhen_ADelegatedVoteExceedsItsCap` | |
+| G-4's: a 224-byte link's cap read as the maximum (after `:713`) | | 1, `RevertWhen_ADelegatedVoteExceedsItsCap` | |
+
+No mutant survives the repository's suites.
+
+### Threat model (security.md), for this change
+
+- **Reentrancy:** the new code makes no external call: the record's write, `_consumeCheckedLink`
+  and `afterHook` touch storage only, and `initialize` adds one view call, `isTermCreated`, before
+  its writes. The framework is reentrant: `redeemDelegations` has `whenNotPaused` and no guard
+  (`DelegationManager.sol:126-133`), and every caveat hook is an external call made between a
+  record's write and its deletion. A redemption started from one spends a live record (H-1).
+- **Access control:** `beforeHook` passes for the configured DelegationManager only, which alone
+  writes records; `afterHook` is open and deletes only under its caller; a record is written for a
+  link its delegator signed. `initialize` runs once, in the proxy's constructor, and the
+  implementation's initializers are disabled. The deployed mode now shows that the Safe alone holds
+  the admin flag, the list, the pause and the Timelock's roles (G-1).
+- **Integer arithmetic:** nothing new, no `unchecked`.
+- **Input validation:** `isDomainOfId` non-zero and created
+  (`test_RevertWhen_InitializeIsDomainOfIsZero`,
+  `testFuzz_RevertWhen_InitializeIsDomainOfIsAnyUncreatedTerm`); the script requires an atom
+  (`script/DeployQuestVoteEnforcer.s.sol:208`) and on 1155 the pin (`:315`), recomputed above.
+- **Front-running / MEV:** the batch is three deposits of `1e16` with `minShares` 0 in one Safe
+  transaction, and no Timelock operation: a sandwich gains nothing, nothing waits to be executed.
+  The record passes between no two batch items, but the section above's "a record cannot pass from
+  one chain to another" holds only for chains redeemed one after another (H-1).
+- **Signature replay:** the Safe's transaction is bound to its nonce and its EIP-712 domain, the
+  chain id and the Safe's address, recomputed apart. The delegations' protection is unchanged.
+- **Oracles:** unchanged: the Safe's schedules and its shares on the tree's links, and G-1's log
+  check shows no other admin at the deployment.
+- **DoS:** no loop added. `afterHook` costs at most 6,534 gas, and each enforced link one slot write
+  its `afterHook` deletes.
+- **Upgradeability:** `checkedLink` appended at offset 14, `storage-layout/check.sh` passing, and
+  `slither-check-upgradeability` reporting only the initializer note, behind `ERC1967Proxy` and
+  against `QuestVoteEnforcerV3Mock`. The mocks still model upgrades: V2 with `reinitializer(2)` in
+  the upgrade suite, V3 with `reinitializer(3)` appending at offset 15, which the fault handler's
+  `govern` reaches mid-sequence under `invariant_StorageSurvivesUpgrades`. A record is zero at rest,
+  so no upgrade meets one. H-1's fix changes the member's value type, possible while no proxy runs
+  v3.
+- **Events:** the record's write comes with `DelegationUsed`; its deletions emit nothing, ADR 0167's
+  exception, which the rules' text does not name yet (H-2).
+
+### Gas
+
+`forge test --gas-report`, the unit suites: the implementation's deployment costs 4,007,430 gas and
+its runtime is 18,420 bytes, 6,156 under EIP-170; `beforeHook` runs from 1,524 to 219,357, median
+42,315, over 187,169 calls; `afterHook` from 1,734 to 6,534, median 3,734; `initialize` at most
+390,360; `upgradeToAndCall` at most 42,436. The launch suite on the local fork: `beforeHook` from
+3,524 to 206,189, median 83,579, over 70 calls; `afterHook` at most 3,734; `initialize` 359,267.
+
+### Code maturity
+
+Not scored again. The record adds state shared between the hooks of one chain, which rests on two
+properties of the framework: the order of the hooks, which ADR 0167 records, and that no chain
+runs inside another, which `redeemDelegations` does not give (H-1). Testing gains eight unit tests,
+a fault and an invariant, three fork tests and seven killed mutants.
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| H-1 | Low | `src/QuestVoteEnforcer.sol:778` (the record is `true`), `:784-788` (`_consumeCheckedLink` takes any record of the account), `:700-705` (`afterHook` clears it after the chain's execution); `DelegationManager.sol:126-133` (`redeemDelegations`, no reentrancy guard); ADR 0167, Consequences ("A delegation the delegation account signs without the enforcer casts no delegated vote"); the section above, Front-running ("a record cannot pass from one chain to another") | A record lives from the `beforeHook` of the enforced link that writes it to that link's `afterHook`, after the chain's execution. Each caveat hook the DelegationManager calls in between, later on the same link or on a link nearer the root, is an external call, and `redeemDelegations` takes no reentrancy guard. A chain redeemed from such a hook, whose manager link names the same delegation account, finds the outer link's record and spends it, though no enforced link of its own checked its vote; the outer chain, whose manager link is another account's or an own vote, never needed it. So a bare delegation of the account (I-1's premise: the agent signer, a stolen browser key) votes through the owner's manager link once per use of an enforced link of that account in a chain carrying such a hook: on any quest of the manager link's domain inside the window, up to the manager link's cap, flagged nowhere. The reviewer's proofs on the 13579 fork, both passing on `dc9dbb5d`: max's delegation account signs a bare delegation to a hook contract and relays saulo's voice to saulo's delegation account. With the hook on saulo's voice, after the enforcer, two redemptions of the relay, on quests 1 and 2, each cast a nested 0.1 TRUST vote on quest 2 from max's voting account, the bare delegation never flagged, and a third stops at the relay's own flag. With the hook on max's own relay and a voice the app signs, one redemption of the relay on quest 1 casts the same nested vote on quest 2, the relay unflagged there. The deposits land on max's wallet, which keeps the shares and can withdraw them: the harm is a vote cast in the owner's name on entries the holder of the bare delegation picks. It needs a second signature outside the app, on a link with another caveat than the enforcer and the timestamp, which the app's chain verification refuses (`chain-verification.ts:107-128`), so it is narrower than I-1, which the audit of 2026-12-22 rated informational | Bind the record to the vote the enforced link checked: type the member's value `bytes32`, write `keccak256(_executionCalldata)` in place of `true` (`:778`), and in `_consumeCheckedLink` require the manager link's own `keccak256(_executionCalldata)` (`:786`). Every hook of one chain receives the same execution, so no honest chain changes; a nested chain for another wallet, quest, entry or amount never matches, and a byte-identical nested vote needs a second enforced link of the account, checked against that vote. Passing the hash from `beforeHook` as an argument does not compile under `via_ir = false` ("Stack too deep"); the reviewer's copy read it from `beforeHook`'s calldata in a private helper. That copy refuses both proofs with `DelegationWithoutEnforcer(max's delegation account)`, passes the 13579 fork suites (114 pass, 2 skipped) and the launch suite (40 pass, 2 skipped), and fails two unit tests whose handler writes a record as `1` (`test_HandlerAcceptsACleanVoteOnEveryPath`, `invariant_EveryVoteTheStateAllowsIsAccepted`), which must write the vote's hash. `storage-layout/check.sh` then reports the value type at slot 14, the slot and size unchanged: regenerate the baseline while no proxy runs v3 (the manifests name v2 on 1155 and the earlier enforcer on 13579). Add the two proofs as a fork test. Or accept the residual in a new ADR, ADR 0167 staying unedited, and correct the section above's claim |
+| H-2 | Info | `.claude/rules/security.md` ("Events": every state change emits an event); `.claude/rules/solidity.md` ("Events on every state change"); ADR 0167, Consequences | ADR 0167 records that the record's deletions emit nothing, an exception to both rules, but neither rule names it, and the rules index has a rule change in its file with its ADR. A review that applies the rule as written flags `afterHook` and `_consumeCheckedLink` as silent writes | Name the exception in both rule files, with the ADR's number: storage written and deleted inside one redemption, its write paired with `DelegationUsed` |
+| H-3 | Info | `test/fork/MainnetLaunch.fork.t.sol:1005-1016` (`_assertCreatedInARow`) | The loop runs while `n + 3 <= next`, so an implementation the deployer created with fewer than two creations after it, as with a proxy that names v2's Timelock, is never found: the test fails, as it must, but says "LAUNCH_DEPLOYER did not create the implementation", which sends whoever runs it to the wrong address (reproduced) | Loop over every nonce below `next`; once the implementation is found, require `n + 2 < next` with a message naming the missing Timelock and proxy |
+
+The findings left open by earlier passes are untouched by this change, except G-1 to G-5 and I-1
+above.
+
+### Verdict
+
+**PASS** for the contract changes of `2c24b51b..dc9dbb5d`. G-1 to G-5 are fixed, each fix checked
+by mutants of the deployed state or of the source; `is domain of` set by `initialize` is pinned and
+refused when zero or uncreated; the I-1 fix holds for every chain redeemed after another, every app
+flow passes, and its seven mutants are killed. H-1 is low: it reopens I-1 only for a chain redeemed
+from inside another, needs a second signature outside the app, and leaves the deposits on the
+owner's wallet. It should be fixed before the deployment, while the member's type can still change,
+or accepted in a new ADR with the claims corrected. H-2 and H-3 change no outcome. ADR 0165, on
+which the proof of the deployment rests, is still proposed. Before the Safe signs: the deployed
+mode passes from the reviewed commit on a fork taken after the deployment, the `safeTxHash` it
+prints at the Safe's nonce matches Den's and the signing device's, and the user confirms the write
+in the session, as every mainnet write needs.
+
+## The fixes of H-1 and H-3 (2026-12-24, spec ADR 0169)
+
+**Commit:** on `feat/graph-domains` after `483895c6` (pull request #110)
+**Author:** Claude, for the lead developer; ADR 0169 is proposed, the lead developer decides
+
+H-1 is fixed by binding the record to its redemption: a delegated link writes
+`keccak256(abi.encodePacked(_redeemer, _executionCalldata))` under its delegator, and the manager
+link, redeemed by a delegate, requires the hash of its own redeemer and execution (ADR 0169). The
+reviewer's fix hashed the execution alone. A fork test of a voice that comes back to its owner's
+delegation account and goes on (max to saulo, back to max, then to z) shows a byte-identical nested
+vote still passing with it; the redeemer closes it, since a chain a hook redeems has the hook's
+contract, or whoever it calls, as its redeemer. H-3 is fixed: `_assertCreatedInARow` looks at every
+nonce below the deployer's and names a missing Timelock and proxy. H-2 is left to the lead
+developer, whose rule files it would change.
+
+### Changes
+
+- `src/QuestVoteEnforcer.sol`: `checkedLink` maps each delegation account to a `bytes32`;
+  `_useDelegation` writes `_checkedVote()`, `_consumeCheckedLink` requires it, and `_checkedVote`
+  hashes `beforeHook`'s redeemer (the seventh head word, at byte 196) and execution (its offset the
+  fourth head word, at byte 100), read from the calldata the decoder validated.
+- Tests written first, each seen failing on `483895c6` for its reason ("next call did not revert as
+  expected"): `testFuzz_RevertWhen_TheRecordIsForAnotherVote` and
+  `testFuzz_RevertWhen_TheRecordIsForAnotherRedeemer` (unit);
+  `test_Fork_RevertWhen_AChainRedeemedInsideAnotherSpendsItsRecord`,
+  `test_Fork_RevertWhen_AChainRedeemedInsideTheAccountsOwnRelaySpendsItsRecord` (the reviewer's
+  two proofs, now refused) and `test_Fork_RevertWhen_AChainRedeemedInsideACycleRepeatsItsVote`
+  (13579 fork, with `test/mocks/NestingEnforcerMock.sol`, a caveat whose hook redeems a chain).
+- `_hookChildFor` gives the unit suite's child hook its redeemer:
+  `test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent` ran the link below with
+  one redeemer and the manager link with another, which no redemption does.
+- The fault handler writes the vote's hash as the record, in place of `1`.
+- `storage-layout/QuestVoteEnforcerStorage.json` regenerated: `checkedLink` stays at slot 14,
+  typed `mapping(address => mapping(address => bytes32))`.
+- `test/fork/MainnetLaunch.fork.t.sol`: H-3's fix; its header and `contracts/.env.example` run the
+  deployed mode on a fork taken before the Safe's batch.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --deny warnings` | no warning |
+| `forge test`, no RPC | 355 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100%: lines 250/250, statements 328/328, branches 63/63, functions 45/45 |
+| `storage-layout/check.sh` | matches, after the regeneration above |
+| Slither | 47 results: the last pass's 46 and one `assembly`, `_checkedVote` |
+| The 13579 fork suites, local fork at block 10,307,089 | 117 pass, 2 skipped: `DelegationManager` 38 and 1 skipped (L-3), `QuestVoteEnforcer` 51, `DeployQuestVoteEnforcer` 20, `MultiVault` 8 |
+| `MainnetLaunch.fork.t.sol`, local fork of 1155 at block 12,897,732 | 40 pass, 2 skipped; the same with `LAUNCH_PAUSE_V2=true` |
+| `RaiseUpgradeDelay.fork.t.sol` | 4 pass |
+| The deployed mode: the script's deployment on a private fork of that fork, from anvil's first account, at block 12,897,733 and nonces 3 to 5 | 41 pass, 1 skipped (the graph exists), with and without `LAUNCH_PAUSE_V2`; the `safeTxHash` unchanged, `0x08c0…67e1` and `0x7ffd…0728`. `LAUNCH_DEPLOYER=0x…dEaD` fails "LAUNCH_DEPLOYER did not create the implementation"; the deployer's nonce set back to 4 fails "the deployer did not create a Timelock and a proxy after the implementation: 5 >= 4" (H-3) |
+| Mutants of `_checkedVote` | The execution alone: the cycle fork test and the redeemer unit test fail. The redeemer alone: the vote unit test fails |
+| Gas, unit suites | deployment 4,016,920 (+9,490), runtime 18,464 bytes (+44, 6,112 under EIP-170); `beforeHook` 1,524 to 219,569, median 42,474; `afterHook` at most 6,525 |
+
+### Open
+
+- [ ] The `contract-reviewer`'s pass on this fix.
+- [ ] H-2, for the lead developer: name ADR 0167's exception in the "Events" rules.
+
+## Reviewer pass of the fixes of H-1 and H-3 (2026-12-24, commit `c441340a`, spec ADR 0169)
+
+**Reviewed:** 2026-12-24
+**Commit:** `c441340a` on `feat/graph-domains` (pull request #110); this section is uncommitted.
+`src/` changed in `c441340a`, the launch suite in `120b0193`
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** the diff `483895c6..c441340a` under `contracts/`, read whole, against ADR 0169 (proposed),
+ADR 0167, the section above and the framework's `DelegationManager.redeemDelegations` (v1.3.0); on
+the app's side, in `packages/core/src/delegation/`, who redeems (`vote.ts`, `redemption.ts`), which
+chains the app accepts (`chain-verification.ts`, `published-delegations.ts`, `carried-voices.ts`)
+and the cycle warning (`cycles.ts`). The build, the tests, the coverage, the layout check and the
+gas report ran in the repository; Slither, the mutants and the reviewer's probes on a copy outside
+it. The fork suites ran against the two local anvil forks, of 13579 at block 10,307,089 and of 1155
+at block 12,897,732, which were left running. Every run in the repository named the fork variables
+(`INTUITION_*`, `LAUNCH_*`) on its command line, empty where unused; the runs on the copy named the
+two RPC variables, none of the others being set in the shell. Neither the worktree's `contracts/`
+nor the copy has a `.env`. Nothing was sent to 1155 or 13579
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, Slither 0.11.5
+
+H-1 is fixed. A delegated link now records `keccak256(abi.encodePacked(redeemer, execution))`, and
+a chain redeemed from a caveat's hook has the hook's contract, or the account the hook makes
+redeem, as its redeemer, so it finds no record of the outer chain's. The two proofs, the cycle and
+the two unit fuzz tests fail on `483895c6` for the missing revert and pass now, and the cycle also
+defeats the execution alone, as ADR 0169 says. A record can still be spent by a chain nested inside
+the one that wrote it when the outer chain's redeemer itself redeems it with the same execution.
+The reviewer's probe shows it in a chain that passes the owner's delegation account twice, where
+the redeemer casts its vote twice on one quest, each vote the one an enforced link of the account
+checked and flagged. It takes four signatures the app never makes, two of them by the owner's
+delegation account (J-1, informational; ADR 0169 names the case, but neither the cycle it needs nor
+how many votes it gives). `_checkedVote` hashes exactly the bytes the decoder validated, and the
+fault handler pins its hash to the Solidity encoding. Only `checkedLink`'s value type changed, at
+slot 14, while no proxy runs v3. H-3 is fixed. Two comments still describe the record as before
+(J-2, low), and no test named for H-1 varies the vote's call data (J-3, informational).
+
+### Runs
+
+```sh
+forge build --force --deny warnings
+forge test
+forge coverage --no-match-path 'test/fork/*' --report summary --report lcov
+forge test --no-match-path 'test/fork/*' --gas-report
+storage-layout/check.sh
+INTUITION_TESTNET_RPC=http://127.0.0.1:8574 forge test --match-path 'test/fork/*.t.sol' \
+  --no-match-path test/fork/MainnetLaunch.fork.t.sol
+INTUITION_MAINNET_RPC=http://127.0.0.1:8573 forge test --match-path test/fork/MainnetLaunch.fork.t.sol
+LAUNCH_PAUSE_V2=true INTUITION_MAINNET_RPC=http://127.0.0.1:8573 \
+  forge test --match-path test/fork/MainnetLaunch.fork.t.sol
+forge build --force --build-info && slither . --ignore-compile --filter-paths "dependencies|test|script"
+slither-check-upgradeability . QuestVoteEnforcer --proxy-name ERC1967Proxy --foundry-compile-all
+slither-check-upgradeability . QuestVoteEnforcer --new-contract-name QuestVoteEnforcerV3Mock --foundry-compile-all
+```
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 124 files, no warning |
+| `forge test`, no RPC | 13 suites: 355 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage` | `src/QuestVoteEnforcer.sol` 100% lines (250/250), statements (328/328), branches (63/63), functions (45/45) |
+| `storage-layout/check.sh` | Both baselines match; against `483895c6`, one member's value type changes (Storage) |
+| Slither | 47 results: 35 `naming-convention`, 6 `calls-loop`, 2 `unused-return`, 2 `assembly` (`_getStorage` and `_checkedVote`), 1 `uninitialized-local`, 1 `timestamp`. The last pass's 46, detector for detector, and `_checkedVote` |
+| `slither-check-upgradeability`, behind `ERC1967Proxy`, then against `QuestVoteEnforcerV3Mock` | 1 and 2 findings, each "needs to be initialized by `initialize`", expected: `initialize` runs in the proxy's constructor. No variable missing, moved or retyped; its variable checks do not see the ERC-7201 namespace, which `check.sh` covers |
+| The 13579 fork suites, local fork at block 10,307,089 | 117 pass, 2 skipped: `DelegationManager` 38 and 1 skipped (L-3), `QuestVoteEnforcer` 51, `DeployQuestVoteEnforcer` 20, `MultiVault` 8; `RaiseUpgradeDelay` skips with no 1155 RPC |
+| `MainnetLaunch.fork.t.sol`, local fork of 1155 at block 12,897,732 | 40 pass, 2 skipped (the deployed mode, the deployment before the graph); the same with `LAUNCH_PAUSE_V2=true` |
+| The new tests on `483895c6`'s source, the tests of `c441340a` | `testFuzz_RevertWhen_TheRecordIsForAnotherVote`, `testFuzz_RevertWhen_TheRecordIsForAnotherRedeemer`, `test_Fork_RevertWhen_AChainRedeemedInsideAnotherSpendsItsRecord`, `test_Fork_RevertWhen_AChainRedeemedInsideTheAccountsOwnRelaySpendsItsRecord` and `test_Fork_RevertWhen_AChainRedeemedInsideACycleRepeatsItsVote` fail, each "next call did not revert as expected"; `test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent`, as changed, passes |
+| v2 on the local fork of 1155 | The manifest's proxy `0x22AD…dDC6` runs implementation `0x0771…6b98`, whose code is not this build's, and slot 14 of its namespace is zero; the 13579 manifest names the earlier enforcer. v3 goes on a new proxy (ADR 0163), so no record exists to migrate |
+| The reviewer's probes of J-1, on the copy and the local fork of 13579 | 6 pass, in a suite of 44 that inherits the 38 fork tests of `DelegationManager` (H-1, below) |
+| The reviewer's probe of H-3, on the copy and the local fork of 1155 | 6 cases (H-3, below) |
+| Mutants of the fix | 7, each killed (Tests, below) |
+| Gas, unit suites | Gas, below |
+
+### H-1, read against the framework
+
+The DelegationManager gives every hook of one batch item the same `_executionCallDatas[i]` and its
+own `msg.sender` as the redeemer (`DelegationManager.sol:229-273`), so every chain writes and reads
+one hash. The app redeems from the delegate's delegation account in that account's own user
+operation (`vote.ts:263-311`), so its flows are unchanged, as the fork suites show.
+
+- **A chain the hook redeems.** Its redeemer is the hook's contract, or the account the hook makes
+  redeem, never the outer chain's unless that account is the outer redeemer itself: refused,
+  whatever it votes (`testFuzz_RevertWhen_TheRecordIsForAnotherRedeemer`, the three fork tests).
+- **A chain that casts another vote.** Refused (`testFuzz_RevertWhen_TheRecordIsForAnotherVote`):
+  the execution names the wallet, the term ids, which pin the session, the curve and the amount.
+- **A chain the outer redeemer redeems.** A delegation account calls the DelegationManager only in
+  a user operation its signer signs, never one inside another since the EntryPoint's `handleOps` is
+  `nonReentrant`, or as the root delegator of a chain it signed, through `executeFromExecutor`
+  (`DeleGatorCore.sol:160-166`, `:222`; `EntryPoint.sol:174-177`). Either takes the outer
+  redeemer's own signature. With a root delegation of its account to a hook, the hook between two
+  enforced links of the owner's account, and a delegation without the enforcer that the owner's
+  account signed to it (I-1's premise), the outer redeemer redeems a nested chain with its own
+  redeemer and the same execution, and the hash matches (J-1, probe 1).
+- **How many votes.** Each spend deletes a record that a flagged enforced link of the account wrote
+  for that redeemer and execution, so a second spend needs a second write, and a nested spend leaves
+  the outer manager link a record only when a later write follows it, in a chain that passes the
+  account twice (probes 1, 3 and 6). In the chains the app signs, the link just below the manager
+  link is the account's enforced link, since the manager link names the account as its delegate, so
+  the account's last write comes right before the manager link. On one quest, in one redemption, the
+  votes through the account's manager link number at most the account's enforced links flagged on
+  that quest, each vote the one such a link checked.
+- **A record that outlives its chain.** None: every enforced link's afterHook deletes its account's
+  record before its redemption returns, a nested one before the outer one goes on. A record of one
+  wallet cannot serve another wallet's manager link: the execution names the receiver, which every
+  link checks against its terms.
+- **A nested chain that makes the outer one revert.** It can, when it runs between the account's
+  last write and the manager link and clears the record: by spending it, redeemed by the outer
+  redeemer with the same execution (probe 6), or through an enforced link of the account of its own,
+  which overwrites the record and deletes it before the nested chain returns (probe 5). In the chains
+  the app signs, that takes a hook after the enforcer on the link just below the manager link, which
+  the account signs, or before the enforcer on the manager link, which the wallet signs. A hook
+  anywhere else runs before a later write restores the record (probe 4). It hurts only redemptions
+  through the link that carries the hook, whose signer chose the hook and could make them revert
+  with any caveat, and leaves nothing behind: the whole redemption reverts. The app signs no such
+  hook and refuses a chain with one: below the root, `[QuestVoteEnforcer]` or `[QuestVoteEnforcer,
+  TimestampEnforcer]`, at the root the enforcer first, then the framework's three
+  (`chain-verification.ts:282-316`).
+- **Batches, `beforeAllHook`, `afterAllHook`.** Unchanged: a record lives inside one batch item.
+
+The reviewer's probes, through the canonical DelegationManager on the local fork of 13579 (a test
+contract inheriting the fork suite, on the copy):
+
+| Probe | Result |
+| --- | --- |
+| 1. max delegates to z; z relays max's voice back to max with a second caveat whose hook redeems a root delegation z's delegation account signed to it, so that z's account redeems a delegation max's account signed to z's account with no caveat, over max's manager link, with the chain's own execution; max relays the returning voice to z. z redeems that chain on quest 1 | Passes, and max's voting account pays 0.2 TRUST, two votes of 0.1: the trace shows the hook redeeming z's root delegation, z's account redeeming the bare chain as its redeemer, then the outer chain's deposit. The three enforced links are flagged, the bare delegation is not; a second redemption of the chain on quest 1 is refused with `DelegationAlreadyUsed` |
+| 2. The chain of probe 1, the hook unarmed | One vote of 0.1 TRUST |
+| 3. One enforced link of max's account, max to saulo, saulo's relay to z carrying the hook | `DelegationWithoutEnforcer(max's account)` from the nested chain, which the hook lets revert: the hook runs before that link writes its record |
+| 4. The chain of probe 1, the hook redeeming, as itself, an enforced delegation of max's account on quest 2 | Two votes, each through an enforced link of its own, each flagged: the nested chain's afterHook clears max's record, the link nearer the root writes it again |
+| 5. The hook after the enforcer on max's own delegation to z, just below the manager link, redeeming an enforced delegation of max's account | `DelegationWithoutEnforcer(max's account)`, nothing paid |
+| 6. The same hook making z's account redeem the bare chain with the outer execution, as in probe 1 | `DelegationWithoutEnforcer(max's account)`, nothing paid. The trace shows the nested chain passing max's manager link and depositing, then the outer manager link reverting: the nested chain spent the only record |
+
+### `_checkedVote`
+
+- **Offsets.** `beforeHook(bytes,bytes,bytes32,bytes,bytes32,address,address)` has seven head words
+  from byte 4: the execution's offset is the fourth, at byte 100, the redeemer the seventh, at byte
+  196, and the offset counts from byte 4, which the helper adds. The proxy's `delegatecall` keeps the
+  calldata, and `_consumeCheckedLink` and `_useDelegation`, the helper's only callers, are called
+  from `beforeHook` alone (`:691`, `:694`).
+- **The decoder.** solc 0.8.23 decodes every parameter when `beforeHook` is entered, before its
+  modifiers: the offset and the length below 2^64, the bytes inside the calldata, the address with
+  its upper bits clean. The helper reads the same offset and length words the decoder read, so it
+  hashes exactly `_executionCalldata`, whatever the encoding, and its two additions cannot overflow.
+- **`memory-safe`.** It writes 20 bytes and the execution at the free memory pointer without moving
+  it, memory the Solidity documentation lets a memory-safe block use as scratch; neither call site,
+  a storage assignment and a comparison, has anything pending there. With `via_ir = false` the
+  annotation changes no code.
+- **The hash.** `mstore` puts the redeemer in the first 20 bytes, `calldatacopy` the execution from
+  byte 20, and the hash covers 20 bytes and the length: `keccak256(abi.encodePacked(_redeemer,
+  _executionCalldata))`. The fault handler writes its records with that Solidity expression
+  (`test/QuestVoteEnforcer.faults.t.sol:551-553`) and its clean delegated votes through the manager
+  link pass, so the assembly matches it; the write and the check are the same helper in two hooks of
+  one item. No input hashes to zero, so an absent record never matches.
+
+### Tests
+
+- **The unit fuzz tests** (`test/QuestVoteEnforcer.t.sol:3053-3071`). Each writes the record of a
+  child link redeemed by `delegate` for `STAKE`, then runs the manager link with another stake, 1 to
+  `CAP`, or another redeemer, any but `delegate` and the account, whose redemption is an own vote,
+  and expects `DelegationWithoutEnforcer(account)`. Both fail on `483895c6` for the missing revert.
+- **`_hookChildFor`** (`:3110-3115`). `test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent`
+  (`:2998`) ran its second child hook for `delegate` and the manager link for `stranger`, which no
+  redemption does; it now gives both `stranger`. It still checks two delegated votes through the
+  manager link on one quest with no flag and no event, and it passes on `483895c6` too: the change
+  weakens nothing.
+- **The fork tests** (`test/fork/DelegationManager.fork.t.sol:745-814`). Each fails on `483895c6` for
+  the missing revert; the cycle also fails with the execution alone (M1). The two proofs cannot tell
+  the redeemer from the execution: each nested chain differs in both.
+- **Mutants**, each a change of `src/QuestVoteEnforcer.sol` on the copy, against the unit suites, the
+  13579 fork suites and the launch suite. The fault suite's invariant campaigns are random, so how
+  many of its invariants fail moves from run to run; its `test_HandlerAcceptsACleanVoteOnEveryPath`
+  fails every time.
+
+| Mutant | Unit | 13579 | Launch |
+| --- | --- | --- | --- |
+| M1 the execution alone, the reviewer's fix | The redeemer fuzz test; the fault suite: `test_HandlerAcceptsACleanVoteOnEveryPath` and 2 to 10 invariants | 1: the cycle | 0 |
+| M2 the redeemer alone | The vote fuzz test; the fault suite, as M1 | 0 | 0 |
+| M3 the redeemer, the target and the value, no call data | The fault suite alone: the handler test and 5 to 10 invariants | 0 | 0 |
+| M4 the execution's last word (`minShares`) dropped | The fault suite alone, as M3 | 0 | 0 |
+| M5 the delegator's word read as the redeemer | 14 | 14 | 12 |
+| M6 any record serves, ADR 0167's check | 2: both fuzz tests | 3: the two proofs and the cycle | 0 |
+| M7 the record not deleted on use | 1: `test_RevertWhen_TheRecordOfAnEnforcedLinkIsUsedTwice` | 0 | 0 |
+
+No mutant survives. M3 and M4 fail only the fault suite, whose records repeat the formula (J-3).
+
+### Storage
+
+`storage-layout/check.sh` passes. Against `483895c6`, the namespaced baseline changes one member:
+`checkedLink`, still at slot 14 and offset 0, from `mapping(address => mapping(address => bool))` to
+`mapping(address => mapping(address => bytes32))`, with the new value type's entry. The other 15
+members keep their slots, offsets and types, the struct stays 480 bytes, and the sequential baseline
+is unchanged. `QuestVoteEnforcerV3Mock` inherits the struct, so its appended member stays at offset
+15, and the layout test still writes and clears a record at the mapping's slot. The type change is
+possible only because no proxy runs v3 (Runs); from the deployment on, member 14 stays `bytes32`.
+
+### H-3
+
+`_assertCreatedInARow` (`test/fork/MainnetLaunch.fork.t.sol:1006-1018`) looks at every nonce below
+the deployer's, and once the implementation is found requires `n + 2 < next`, in `uint256`, before
+the two equalities. The reviewer's probe calls it on crafted nonces of a fresh account:
+
+| Case | Result |
+| --- | --- |
+| The implementation, the Timelock and the proxy at nonces 3 to 5, the next nonce 6 | Passes |
+| The same at nonces 0 to 2, the next nonce 3 | Passes |
+| The implementation at nonce 3, the next nonce 4, v2's Timelock and proxy | "the deployer did not create a Timelock and a proxy after the implementation: 5 >= 4"; the old loop, `n + 3 <= next`, never reached nonce 3 and said "LAUNCH_DEPLOYER did not create the implementation" |
+| One creation after the implementation, the next nonce 5 | "...: 5 >= 5" |
+| Three nonces used, v2's Timelock | "the deployer did not create the Timelock next: 0xEFe3…20aD != 0x8343…B696" |
+| An implementation another account created | "LAUNCH_DEPLOYER did not create the implementation" |
+
+The suite's header and `contracts/.env.example` now ask for a fork taken before the Safe's batch,
+which the suite assumes: it computes the batch's `safeTxHash` at the Safe's nonce on the fork
+(`:332-334`) and runs the batch there.
+
+### Threat model (security.md), for this change
+
+- **Reentrancy:** the new code makes no external call. The framework stays reentrant
+  (`DelegationManager.sol:126-133`); the record now binds the redeemer and the execution, so a chain
+  a hook redeems cannot spend it, and the outer redeemer itself can only repeat a vote an enforced
+  link of the account checked and flagged (J-1).
+- **Access control:** unchanged. Only the configured DelegationManager reaches `_useDelegation` and
+  `_consumeCheckedLink`; `afterHook` deletes under its caller only.
+- **Integer arithmetic:** the helper's additions take values the decoder bounded below 2^64; no
+  `unchecked`.
+- **Input validation:** the helper relies on the decoder's checks of `_executionCalldata` and
+  `_redeemer` (above); `_redeemer` comes from the DelegationManager, never from the redeemer's args.
+- **Front-running / MEV:** unchanged: a record lives inside one redemption, so no order between
+  transactions touches it.
+- **Signature replay:** unchanged.
+- **Oracles:** unchanged.
+- **DoS:** no loop. The helper hashes 20 bytes and the execution, which the redeemer chose and pays
+  for. A hook clears a record the outer chain still needs only from a link between the account's
+  last write and the manager link, whose signer could make the redemption revert anyway: in the
+  chains the app signs, the link just below the manager link or the manager link itself, both signed
+  by the owner's side (probes 5 and 6).
+- **Upgradeability:** member 14's value type changes, its slot and size unchanged, while no proxy
+  runs v3; `check.sh` passes on the regenerated baseline, and `slither-check-upgradeability` reports
+  only its `initialize` notes. A later version keeps `bytes32` at offset 14; the upgrade suite's V3
+  mock still appends at offset 15.
+- **Events:** unchanged: the record's write comes with `DelegationUsed`, its deletions emit nothing,
+  ADR 0167's exception, which H-2 leaves to the lead developer.
+
+### Gas
+
+`forge test --gas-report`, the unit suites: the implementation's deployment costs 4,016,920 gas,
+9,490 more than at the last pass, and its runtime is 18,464 bytes, 44 more, 6,112 under EIP-170;
+`beforeHook` runs from 1,524 to 219,569, median 43,053, over 187,948 calls; `afterHook` from 1,625
+to 6,525, median 3,725. These match the section above but for `beforeHook`'s median, 42,474 there,
+which moves with the fuzzed calls.
+
+### Code maturity
+
+Not scored again. Binding the record to the redeemer and the execution removes, for every nested
+chain but one the outer redeemer itself redeems, the assumption H-1 found false: that no chain runs
+inside another. Testing gains two unit fuzz tests, three fork tests and a mock, and the seven mutants
+above are killed.
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| J-1 | Info | `src/QuestVoteEnforcer.sol:783` (the write), `:793` (the check), `:804-813` (`_checkedVote`); `DelegationManager.sol:126-133` (`redeemDelegations`, no reentrancy guard); ADR 0169, Consequences (first item) and Alternatives considered (the guard) | A nested chain spends a record when its redeemer and execution are the outer chain's: the outer redeemer itself redeems it, from a hook it can reach, through a root delegation of its own delegation account (`executeFromExecutor`), with the same execution. Each spend deletes the record and the outer manager link needs a later write, so it pays off only in a chain that passes the owner's delegation account twice. Probe 1: max delegates to z; z relays max's voice back to max with a hook; max relays the returning voice to z; max's account has also signed z's account a delegation with no caveat (I-1's premise: an agent signer, a stolen key). One redemption by z casts z's vote on quest 1 twice, 0.1 TRUST each from max's voting account, where the flags allow one, since every chain of these delegations passes max's first delegation to z; the three enforced links are flagged once, the bare delegation is not, and a second redemption is refused. ADR 0167's "a delegation the delegation account signs without the enforcer casts no delegated vote" still fails there, as ADR 0169's first consequence admits. The bound: on one quest, one vote per enforced link of the account in the redemption, each the vote that link checked for that redeemer, so inside its caps, domain and window, the shares on max's wallet. It takes four signatures the app never makes: max's account's bare delegation and its relay of a voice whose chain carries a hook, which the app refuses (`chain-verification.ts:282-316`, through `carried-voices.ts` and `published-delegations.ts`), and z's hooked relay and root delegation; the app also warns before a delegation closes a cycle (`cycles.ts`). A voice weighs 1 whatever the amounts, so the second deposit adds TRUST, not weight | None required. While ADR 0169 is proposed, state in its first consequence the cycle the repeat needs and this bound. Its third alternative's reason, that "a hook sees one link, not the chain", does not settle the guard: the DelegationManager calls every caveat's `beforeAllHook` before the first `beforeHook` of the call and every `afterAllHook` after the last `afterHook` (`DelegationManager.sol:207-227`, `:275-296`). So the enforcer could set a flag for its DelegationManager in `beforeHook`, clear it in `afterAllHook`, and refuse a `beforeAllHook` that arrives while the flag is set, at a storage write and its deletion per redemption, since 0.8.23 has no transient storage. That guard would close J-1, and refuse every nested redemption through the enforcer, which the app never makes; the lead developer decides |
+| J-2 | Low | `src/QuestVoteEnforcer.sol:286-290` (`DelegationWithoutEnforcer`), `:785-790` (`_consumeCheckedLink`'s `@dev`) | The error's NatSpec says it fires when "no delegation its delegation account signed ran this enforcer earlier in the redemption". Since ADR 0169 it also fires when one did, for another redeemer or vote, or when a nested chain spent or cleared its record (probes 5 and 6). NatSpec is the ABI's documentation (`solidity.md`), and whoever decodes the revert of the H-1 proofs reads a cause that is not theirs. The `@dev` says a chain redeemed from a hook "has the hook's contract as its redeemer, or casts another vote", which J-1's chain, redeemed by the outer redeemer with the same vote, contradicts | Add to the error's `@notice`: "or one ran it for another redeemer or vote, or a chain nested inside the redemption used its record (spec ADR 0169, finding H-1)". In the `@dev`, name the account the hook makes redeem, and the outer redeemer with the same vote as the one case the record serves (J-1). A comment changes the build's metadata, so before the deployment, with the rehearsal run again on the new build |
+| J-3 | Info | `test/QuestVoteEnforcer.t.sol:3053-3060` (`testFuzz_RevertWhen_TheRecordIsForAnotherVote`) | The vote fuzz test varies the stake only, the fork proofs vary the redeemer and the execution at once, and the cycle keeps the execution. A `_checkedVote` that hashes the redeemer, the target and the value without the call data (M3), or drops the execution's last word (M4), passes every test named for H-1 and fails only the fault suite, whose records repeat the formula: changed together, a nested vote by the outer redeemer for other entries or another quest would pass the suites | Add a unit test whose manager link casts the same stake for the same redeemer on another entry of the quest, or on another quest, expecting `DelegationWithoutEnforcer` |
+
+The findings left open by earlier passes are untouched by this change, except H-1 and H-3 above;
+H-2 stays with the lead developer.
+
+### Verdict
+
+**PASS** for the contract changes of `483895c6..c441340a`. H-1 is fixed for every chain a caveat's
+hook redeems, the cycle included, and its five tests fail on `483895c6` for the missing revert;
+`_checkedVote` reads the bytes the decoder validated and matches the Solidity encoding; the layout
+changes only member 14's value type, while no proxy runs v3; H-3 is fixed. Every count matches the
+author's, but for `beforeHook`'s median gas, which moves with the fuzzed calls. J-1 is the residual
+ADR 0169 names, bounded by the account's enforced links in the redemption, and needs four signatures
+the app never makes, two by the owner's delegation account; its cycle and bound should be written
+into ADR 0169 while it is proposed, or the case closed by a guard on `beforeAllHook`, `beforeHook`
+and `afterAllHook`; the lead developer decides. J-2 should be fixed before the deployment; J-3 is
+optional. Before the Safe signs, the section above's conditions stand: the deployed mode passes from
+the reviewed commit on a fork taken after the deployment and before the Safe's batch, the
+`safeTxHash` it prints at the Safe's nonce matches Den's and the signing device's, and the user
+confirms the write in the session, as every mainnet write needs.
+
+## The fixes of J-2 and J-3 (2026-12-24, spec ADR 0169)
+
+**Commit:** on `feat/graph-domains` after `c82c1001` (pull request #110)
+**Author:** Claude, for the lead developer; ADR 0169 is proposed, the lead developer decides
+
+J-2 and J-3 are fixed. J-1 is written into ADR 0169, still proposed: the cycle the repeat needs,
+its bound, the four signatures it takes, and the guard on `beforeAllHook`, `beforeHook` and
+`afterAllHook` that would close it. The ADR leaves the guard out for now, since J-1 needs the
+owner's own keys outside the app, and those keys already spend the voting account's budget through
+delegations that carry the enforcer; the lead developer decides.
+
+### Changes
+
+- `src/QuestVoteEnforcer.sol`, comments only. `DelegationWithoutEnforcer`'s `@notice` names its
+  causes since ADR 0169: no enforced link of the account ran, one ran for another redeemer or vote,
+  or a chain redeemed inside the redemption used, replaced or cleared its record.
+  `_consumeCheckedLink`'s `@dev` names the account a hook makes redeem, and the one case the outer
+  chain's record serves (J-1).
+- `test/QuestVoteEnforcer.t.sol`: `test_RevertWhen_TheRecordIsForTheSameStakeOnAnotherEntry`, the
+  same stake and redeemer on another entry of the quest, and
+  `testFuzz_RevertWhen_TheRecordIsForAnotherMinimumOfShares`, the same vote with another last word.
+  Both pass on the fix. On copies, the reviewer's M3 (the redeemer, the target and the value, no
+  call data) fails both, and M4 (the execution's last word dropped) fails the second.
+- `spec/adr/0169-the-record-holds-the-redeemer-and-the-vote-its-link-checked.md`: J-1 in the
+  consequences, and the guard among the alternatives, with the reviewer's correction of its reason.
+
+### Runs, on this build
+
+| Check | Result |
+| --- | --- |
+| `forge build --deny warnings` | no warning |
+| `forge test`, no RPC | 357 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100%: lines 250/250, statements 328/328, branches 63/63, functions 45/45 |
+| `storage-layout/check.sh` | matches |
+| The 13579 fork suites, suite by suite, local fork at block 10,307,089 | 117 pass, 1 skipped: `DelegationManager` 38 and 1 skipped (L-3), `QuestVoteEnforcer` 51, `DeployQuestVoteEnforcer` 20, `MultiVault` 8. Run together with `RaiseUpgradeDelay`, a suite of 1155 that skips without its RPC, as in the two sections above: 117 pass, 2 skipped |
+| `MainnetLaunch.fork.t.sol`, local fork of 1155 at block 12,897,732 | 40 pass, 2 skipped; the same with `LAUNCH_PAUSE_V2=true` |
+| `RaiseUpgradeDelay.fork.t.sol` | 4 pass |
+| The deployed mode: the script's deployment of this build on a private fork of that fork, from anvil's first account, at block 12,897,733 and nonces 3 to 5 | 41 pass, 1 skipped (the graph exists), with and without `LAUNCH_PAUSE_V2`; the `safeTxHash` unchanged, `0x08c0…67e1` and `0x7ffd…0728` |
+| Slither | not run again: `src/` changes in comments only |
+
+### Open
+
+- [ ] The lead developer's decisions on ADR 0169 and on J-1's guard.
+- [ ] H-2, for the lead developer: name ADR 0167's exception in the "Events" rules.
