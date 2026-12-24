@@ -1,8 +1,8 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0165 to 0169, of
-which 0158, 0165 and 0169 are proposed). It lands on a new proxy on 1155, before the quests open (ADRs
-0158, proposed, and 0163), with no deployment on 13579 (ADR 0161).
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0169, of which 0158, 0165
+and 0169 are proposed). It lands on a new proxy on 1155, before the quests open (ADRs 0158,
+proposed, and 0163), with no deployment on 13579 (ADR 0161).
 
 ## Goal
 
@@ -142,7 +142,7 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
     depth, `MAX_PATH_HOPS` (ADR 0153); the chain checks read the 224-byte terms, on the live tree
     only (ADRs 0162, 0168). The follow signs the 224-byte terms.
   - `safe-schedule.ts` and `schedule-quest-as-safe.ts`: the batch backs a quest's link when the
-    Safe holds no shares on it; any scheduled domain after the opening.
+    Safe holds no shares on it (ADR 0164); any scheduled domain after the opening.
   - After the opening: `delegation-domain.ts`, what a link covers, from the tree rather than three
     levels; the resolution script on any scheduled domain.
 - **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms, at

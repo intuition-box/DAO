@@ -3,8 +3,10 @@
  * (ADR 0139), schedules a quest (ADRs 0002, 0011, 0134): the timestamp atoms
  * and schedule triples its dates need, the quest's claim
  * `(quest, is subdomain of, Intuition.box Quest)` when it is missing, the
- * vault's minimum FOR deposit on both schedule triples for the Safe, and the
- * redemption of the Safe's earlier schedule of the quest, so that one stays.
+ * vault's minimum FOR deposit for the Safe on both schedule triples and on
+ * the claim when the Safe holds none of it, since the enforcer on the domain
+ * tree refuses a link no listed admin holds (ADR 0154), and the redemption of
+ * the Safe's earlier schedule of the quest, so that one stays.
  *
  *   cd packages/core && bun scripts/schedule-quest-as-safe.ts --chain 1155|13579
  *     --enforcer address --safe address --quest id --start YYYY-MM-DD
@@ -17,13 +19,16 @@
  * Safe's earlier schedule comes from the indexer and is checked on chain;
  * other admins' schedules are not looked for, since the Safe is the only one.
  * The quest's reward is not part of the batch: the enforcer does not read it.
+ * The link above the claim, `(Intuition.box Quest, is domain of, DAO)`, is not
+ * part of it either, the launch batch backs it (ADR 0163): the script warns
+ * when the enforcer reads that link and the Safe holds none of it.
  *
  * Dry: it prints the calls, and with `--out` writes them in the Safe
  * Transaction Builder's format; it sends nothing. With `--simulate` and the
  * `--rpc` of a local anvil fork, it first runs the calls from the Safe's
  * address, then reads the schedule as the enforcer reads it: both dates held
- * by the Safe on the default curve, the claim created, the earlier schedule
- * redeemed.
+ * by the Safe on the default curve, the claim created and held by the Safe,
+ * the earlier schedule redeemed.
  */
 import { writeFileSync } from "node:fs";
 import {
@@ -47,6 +52,7 @@ import {
   INTUITION_NETWORKS,
   setNetworkResolver,
 } from "../src/intuition/network";
+import { readDaoLink } from "../src/quests/dao-link";
 import { safeScheduleCalls } from "../src/quests/safe-schedule";
 import {
   findHeldScheduleTriples,
@@ -234,6 +240,20 @@ const redeemShares = await Promise.all(
     }),
   })),
 );
+const [isClaimCreated, claimShares, daoLink] = await Promise.all([
+  isCreated(claimId),
+  sharesOf(claimId),
+  readDaoLink(client, {
+    enforcer: ENFORCER,
+    multivault: MV,
+    daoId,
+    collectionId,
+    safe: SAFE,
+    curveId,
+  }).catch((error: unknown) =>
+    fail(`the link from the quests to the DAO: ${messageOf(error)}`),
+  ),
+]);
 const calls = safeScheduleCalls({
   multivault: MV,
   safe: SAFE,
@@ -245,9 +265,12 @@ const calls = safeScheduleCalls({
   atomCost,
   tripleCost,
   redeemShares,
-  claim: (await isCreated(claimId))
-    ? null
-    : { id: claimId, subdomainOfId, collectionId },
+  claim: {
+    id: claimId,
+    subdomainOfId,
+    collectionId,
+    status: !isClaimCreated ? "missing" : claimShares > 0n ? "held" : "created",
+  },
 });
 const total = calls.reduce((sum, { value }) => sum + value, 0n);
 
@@ -271,6 +294,10 @@ else if (closesAt < now)
 if (isPaused)
   console.log(
     "  warning: the enforcer is paused: no delegated vote counts until the Safe unpauses it",
+  );
+if (daoLink.kind === "not-held")
+  console.log(
+    `  warning: the Safe holds no shares on (Intuition.box Quest, is domain of, DAO) ${daoLink.id}: the enforcer refuses every vote (LinkNotHeld) until the Safe backs it, and this batch does not`,
   );
 console.log(
   `  the Safe's earlier schedule triples of the quest: ${previous.length} per the indexer, ${plan.redeem.length} still held on chain`,
@@ -347,7 +374,11 @@ async function simulate() {
     fail(
       "after the batch on the fork, the quest has no (quest, is subdomain of, Intuition.box Quest) claim",
     );
+  if ((await sharesOf(claimId)) === 0n)
+    fail(
+      "after the batch on the fork, the Safe holds no shares on the claim (quest, is subdomain of, Intuition.box Quest): the enforcer on the domain tree would refuse it",
+    );
   console.log(
-    "Simulated as the Safe on the fork: the enforcer reads the Safe's schedule, the claim exists and no earlier schedule is held.",
+    "Simulated as the Safe on the fork: the enforcer reads the Safe's schedule, the Safe holds the claim and no earlier schedule.",
   );
 }
