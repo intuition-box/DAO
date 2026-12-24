@@ -55,7 +55,9 @@ use of the outer chain, and no link flags it.
   per redemption, since solc 0.8.23 has no transient storage. It is left out for now: J-1 needs
   the owner's own keys outside the app, and those keys already spend the voting account's budget
   through delegations that carry the enforcer. The guard would also add one more state shared by
-  the hooks of a call, on the path of every vote. A later upgrade can add it.
+  the hooks of a call, on the path of every vote. A later upgrade can add it. If a later version
+  limits one of the account's signers on chain, an agent signer for instance, J-1 would get
+  around that limit, and the guard is reconsidered then.
 
 ## Consequences
 
@@ -71,10 +73,14 @@ use of the outer chain, and no link flags it.
   - The bound: on one quest, one vote per enforced link of the account in the redemption, each
     the vote that link checked for that redeemer, so within its caps, domain and window. The
     shares land on the owner's wallet, and a voice weighs 1 whatever the amounts, so a repeat
-    adds TRUST, not weight.
-  - It takes four signatures the app never makes. The owner's delegation account signs two: the
-    delegation with no caveat, and a relay of a voice whose chain carries a hook, which the app's
-    chain checks refuse. z signs the other two: the hooked relay and the root delegation.
+    adds TRUST, not weight. It is flagged nowhere and emits no `DelegationUsed`.
+  - It takes at least four signatures the app never makes, whatever the chain's shape. The
+    owner's delegation account signs two: a delegation with no caveat, and its own link of the
+    cycle, which carries the hook or relays a chain that does, and which the app's chain checks
+    refuse. The redeemer signs a root delegation of its own account, which lets the hook make it
+    redeem. And the voice's way back to its owner's account takes a relay the app never signs:
+    the relay plan never passes a voice to its owner or into its own chain (ADR 0017), and the
+    app refuses a delegation of the owner that would close a loop.
   - In this case alone, ADR 0167's consequence that a delegation the account signs without the
     enforcer casts no delegated vote does not hold.
 - The member's value type changes at offset 14, the slot and its size unchanged.

@@ -4969,3 +4969,20 @@ passes from the reviewed commit on a fork taken after the real deployment and be
 batch, with `--no-storage-caching` wherever a private fork was created again at the same block,
 the `safeTxHash` it prints at the Safe's nonce matches Den's and the signing device's, and the user
 confirms the write in the session, as every mainnet write needs.
+
+## The fixes of K-1 and K-2 (2026-12-24, spec ADR 0169)
+
+**Commit:** on `feat/graph-domains` after `7a3678a5` (pull request #110)
+**Author:** Claude, for the lead developer; ADR 0169 is proposed, the lead developer decides
+
+- **K-1.** ADR 0169 gives J-1's general reasons. The owner's delegation account signs two links
+  the app never makes: a delegation with no caveat, and its own link of the cycle, which carries
+  the hook or relays a chain that does. The redeemer signs a root delegation of its own account.
+  The voice's way back to its owner takes a relay the app never signs, and the app refuses a
+  delegation of the owner that would close a loop. The ADR adds the reviewer's two other points:
+  the repeat is flagged nowhere and emits no `DelegationUsed`, and a later version that limits
+  one of the account's signers on chain brings the guard back.
+- **K-2.** The plan's status names 0158, 0165 and 0169 as the proposed ADRs.
+
+No `contract-reviewer` pass covers this section's commit: it changes no source, test, script or
+deploy path.
