@@ -4712,3 +4712,47 @@ delegations that carry the enforcer; the lead developer decides.
 
 - [ ] The lead developer's decisions on ADR 0169 and on J-1's guard.
 - [ ] H-2, for the lead developer: name ADR 0167's exception in the "Events" rules.
+
+## Corrections to the sizes of the last passes, and `beforeHook`'s comment (2026-12-24, spec ADR 0169)
+
+**Commit:** on `feat/graph-domains` after `9bf5eeac` (pull request #110)
+**Author:** Claude, for the lead developer, from the `task-verifier`'s check of the task
+
+- **The runtime sizes were the init code's.** The gas report's "Deployment Size" is the size of
+  the init code, not of the runtime.
+  - "Reviewer pass of the fixes of G-1 to G-5, I-1 and `is domain of`" gives a runtime of 18,420
+    bytes, 6,156 under EIP-170. At `dc9dbb5d` the runtime is 18,164 bytes, 6,412 under the
+    limit (the `task-verifier`'s build), and 18,420 is the init code.
+  - "The fixes of H-1 and H-3" and its reviewer pass give 18,464 bytes, 6,112 under the limit.
+    The runtime is 18,208 bytes, 6,368 under it (`forge build --sizes`), and 18,464 is the init
+    code.
+  - The growth, 44 bytes, holds for both. ADR 0169, still proposed, now gives the runtime.
+- **`beforeHook`'s `@dev`**, comments only. The line `c441340a` left at 126 columns is rewrapped,
+  and the refusal it describes names J-1's case, as `_consumeCheckedLink`'s `@dev` does since
+  `9bf5eeac`.
+- **The index and the plan** mark ADR 0169 as proposed and give J-1's case. The plan's "Open"
+  lists the record with J-1's guard, and the rules on events (H-2).
+
+### Runs, on this build
+
+| Check | Result |
+| --- | --- |
+| `forge build --deny warnings` | no warning |
+| `forge build --sizes` | `QuestVoteEnforcer`: runtime 18,208 bytes, 6,368 under EIP-170; init code 18,464 |
+| `forge test`, no RPC | 357 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100%: lines 250/250, statements 328/328, branches 63/63, functions 45/45 |
+| `storage-layout/check.sh` | matches |
+| The 13579 fork suites, suite by suite, local fork at block 10,307,089 | 117 pass, 1 skipped (L-3) |
+| `MainnetLaunch.fork.t.sol`, local fork of 1155 at block 12,897,732 | 40 pass, 2 skipped; the same with `LAUNCH_PAUSE_V2=true` |
+| `RaiseUpgradeDelay.fork.t.sol` | 4 pass |
+| The deployed mode: the script's deployment of this build on a private fork of that fork, from anvil's first account, at block 12,897,733 and nonces 3 to 5 | 41 pass, 1 skipped (the graph exists), with and without `LAUNCH_PAUSE_V2`; the `safeTxHash` unchanged, `0x08c0…67e1` and `0x7ffd…0728` |
+
+A private fork created again at the same block needs `--no-storage-caching` for the deployed
+mode. Forge's RPC cache, keyed by the chain and the block, serves the earlier fork's code at the
+implementation's address, and the code check then fails on the metadata hash alone. That is what
+the first run of this build did.
+
+### Open
+
+- [ ] The `contract-reviewer`'s pass of `c82c1001` to this commit.
+- [ ] The lead developer's decisions on ADR 0169 and J-1's guard, and H-2.

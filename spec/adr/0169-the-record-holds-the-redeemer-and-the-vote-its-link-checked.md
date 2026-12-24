@@ -80,6 +80,7 @@ use of the outer chain, and no link flags it.
 - The member's value type changes at offset 14, the slot and its size unchanged.
   `storage-layout/QuestVoteEnforcerStorage.json` is regenerated, which is possible while no proxy
   runs v3.
-- The deployment costs 9,490 more gas and the runtime grows by 44 bytes, to 18,464: each enforced
-  link hashes its redeemer and execution once, and the manager link once more.
+- The deployment costs 9,490 more gas, and the runtime grows by 44 bytes, to 18,208, 6,368 under
+  EIP-170's limit: each enforced link hashes its redeemer and execution once, and the manager link
+  once more.
 - Slither reports one more informational `assembly` result, for `_checkedVote`.
