@@ -3070,6 +3070,26 @@ contract QuestVoteEnforcerTest is Test {
         _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, redeemer);
     }
 
+    /// Finding J-3 (ADR 0169): the record holds the vote's call data, so a manager link that casts
+    /// the same stake for the same redeemer on another entry of the quest finds none.
+    function test_RevertWhen_TheRecordIsForTheSameStakeOnAnotherEntry() public {
+        _toWindow();
+        _hookChild(HASH, dm);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryB), _deposit(wallet, tripleB, STAKE), va, delegate);
+    }
+
+    /// Finding J-3 (ADR 0169): the record holds every word of the execution, its last one included,
+    /// so the same vote with another minimum of shares finds none.
+    function testFuzz_RevertWhen_TheRecordIsForAnotherMinimumOfShares(uint256 minShares) public {
+        vm.assume(minShares != 0);
+        _toWindow();
+        _hookChild(HASH, dm);
+        bytes memory exec = _exec(STAKE, abi.encodeCall(IMultiVault.deposit, (wallet, tripleA, CURVE_ID, minShares)));
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), exec, va, delegate);
+    }
+
     /// `afterHook` writes under its caller only: any other account clears nothing the
     /// DelegationManager recorded, and emits nothing (ADR 0167).
     function testFuzz_AfterHook_ByAnotherCallerClearsNoRecord(address caller, address delegator) public {

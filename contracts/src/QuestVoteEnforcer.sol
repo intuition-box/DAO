@@ -283,9 +283,11 @@ contract QuestVoteEnforcer is
     error ManagerLinkNotFromVotingAccount(address delegator, address votingAccount);
     /// @notice The delegate's manager link this link names was disabled (spec ADR 0039).
     error DelegateLinkDisabled(bytes32 delegateLink);
-    /// @notice A delegated vote goes through a manager link while no delegation its delegation
-    ///         account signed ran this enforcer earlier in the redemption, so no delegation would be
-    ///         marked used in the session (spec ADR 0167, finding I-1).
+    /// @notice A delegated vote goes through a manager link with no record of a delegation its
+    ///         delegation account signed that ran this enforcer earlier in the redemption, for the
+    ///         same redeemer and vote: none ran it, one ran it for another redeemer or vote, or a
+    ///         chain redeemed inside the redemption used, replaced or cleared its record (spec ADRs
+    ///         0167, 0169, findings I-1 and H-1).
     /// @param delegationAccount The owner's delegation account, the manager link's `manager`.
     error DelegationWithoutEnforcer(address delegationAccount);
     /// @notice Only the Timelock upgrades the enforcer (spec ADR 0110).
@@ -786,8 +788,9 @@ contract QuestVoteEnforcer is
     /// @dev A delegation `_delegationAccount` signed ran `beforeHook` earlier in this redemption, for
     ///      the same redeemer and vote, and left its record; the record is used up, so a second chain
     ///      in the same call needs its own (spec ADR 0167). A chain redeemed from a hook inside
-    ///      another has the hook's contract as its redeemer, or casts another vote, so the outer
-    ///      chain's record does not serve it (spec ADR 0169, finding H-1).
+    ///      another has as its redeemer the hook's contract, or an account the hook makes redeem, so
+    ///      the outer chain's record serves it only when that account is the outer chain's redeemer
+    ///      and casts the vote the outer chain's link checked (spec ADR 0169, findings H-1 and J-1).
     function _consumeCheckedLink(address _delegationAccount) private {
         mapping(address delegator => bytes32 vote) storage checked_ = _getStorage().checkedLink[msg.sender];
         if (checked_[_delegationAccount] != _checkedVote()) revert DelegationWithoutEnforcer(_delegationAccount);

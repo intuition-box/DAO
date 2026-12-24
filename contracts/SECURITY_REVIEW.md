@@ -4667,3 +4667,48 @@ optional. Before the Safe signs, the section above's conditions stand: the deplo
 the reviewed commit on a fork taken after the deployment and before the Safe's batch, the
 `safeTxHash` it prints at the Safe's nonce matches Den's and the signing device's, and the user
 confirms the write in the session, as every mainnet write needs.
+
+## The fixes of J-2 and J-3 (2026-12-24, spec ADR 0169)
+
+**Commit:** on `feat/graph-domains` after `c82c1001` (pull request #110)
+**Author:** Claude, for the lead developer; ADR 0169 is proposed, the lead developer decides
+
+J-2 and J-3 are fixed. J-1 is written into ADR 0169, still proposed: the cycle the repeat needs,
+its bound, the four signatures it takes, and the guard on `beforeAllHook`, `beforeHook` and
+`afterAllHook` that would close it. The ADR leaves the guard out for now, since J-1 needs the
+owner's own keys outside the app, and those keys already spend the voting account's budget through
+delegations that carry the enforcer; the lead developer decides.
+
+### Changes
+
+- `src/QuestVoteEnforcer.sol`, comments only. `DelegationWithoutEnforcer`'s `@notice` names its
+  causes since ADR 0169: no enforced link of the account ran, one ran for another redeemer or vote,
+  or a chain redeemed inside the redemption used, replaced or cleared its record.
+  `_consumeCheckedLink`'s `@dev` names the account a hook makes redeem, and the one case the outer
+  chain's record serves (J-1).
+- `test/QuestVoteEnforcer.t.sol`: `test_RevertWhen_TheRecordIsForTheSameStakeOnAnotherEntry`, the
+  same stake and redeemer on another entry of the quest, and
+  `testFuzz_RevertWhen_TheRecordIsForAnotherMinimumOfShares`, the same vote with another last word.
+  Both pass on the fix. On copies, the reviewer's M3 (the redeemer, the target and the value, no
+  call data) fails both, and M4 (the execution's last word dropped) fails the second.
+- `spec/adr/0169-the-record-holds-the-redeemer-and-the-vote-its-link-checked.md`: J-1 in the
+  consequences, and the guard among the alternatives, with the reviewer's correction of its reason.
+
+### Runs, on this build
+
+| Check | Result |
+| --- | --- |
+| `forge build --deny warnings` | no warning |
+| `forge test`, no RPC | 357 pass, 0 fail, 6 skipped (the fork suites) |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100%: lines 250/250, statements 328/328, branches 63/63, functions 45/45 |
+| `storage-layout/check.sh` | matches |
+| The 13579 fork suites, suite by suite, local fork at block 10,307,089 | 117 pass, 1 skipped: `DelegationManager` 38 and 1 skipped (L-3), `QuestVoteEnforcer` 51, `DeployQuestVoteEnforcer` 20, `MultiVault` 8. Run together with `RaiseUpgradeDelay`, a suite of 1155 that skips without its RPC, as in the two sections above: 117 pass, 2 skipped |
+| `MainnetLaunch.fork.t.sol`, local fork of 1155 at block 12,897,732 | 40 pass, 2 skipped; the same with `LAUNCH_PAUSE_V2=true` |
+| `RaiseUpgradeDelay.fork.t.sol` | 4 pass |
+| The deployed mode: the script's deployment of this build on a private fork of that fork, from anvil's first account, at block 12,897,733 and nonces 3 to 5 | 41 pass, 1 skipped (the graph exists), with and without `LAUNCH_PAUSE_V2`; the `safeTxHash` unchanged, `0x08c0…67e1` and `0x7ffd…0728` |
+| Slither | not run again: `src/` changes in comments only |
+
+### Open
+
+- [ ] The lead developer's decisions on ADR 0169 and on J-1's guard.
+- [ ] H-2, for the lead developer: name ADR 0167's exception in the "Events" rules.

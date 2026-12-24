@@ -4,7 +4,8 @@
 **Date:** 2026-12-24
 **Amends:** 0167 (a delegated link records its delegator)
 **Follows:** 0167, finding H-1 of the reviewer's pass of the fixes of G-1 to G-5, I-1 and
-`is domain of` (`contracts/SECURITY_REVIEW.md`)
+`is domain of`, and findings J-1 to J-3 of the reviewer's pass of the fixes of H-1 and H-3
+(`contracts/SECURITY_REVIEW.md`)
 **Details:** `contracts/src/QuestVoteEnforcer.sol` (`checkedLink`, `_useDelegation`,
 `_consumeCheckedLink`, `_checkedVote`), `contracts/test/fork/DelegationManager.fork.t.sol`,
 `contracts/test/mocks/NestingEnforcerMock.sol`
@@ -45,16 +46,37 @@ use of the outer chain, and no link flags it.
   relay repeats z's vote through max's manager link, unflagged
   (`test_Fork_RevertWhen_AChainRedeemedInsideACycleRepeatsItsVote` fails with the execution
   alone).
-- **A reentrancy guard in the enforcer:** a hook sees one link, not the chain, so it cannot tell
-  the first link of a redemption from a nested one; solc 0.8.23 has no transient storage.
+- **A guard against nested redemptions,** which the reviewer's pass of this fix describes: the
+  DelegationManager calls every caveat's `beforeAllHook` before the first `beforeHook` of a call,
+  and every `afterAllHook` after the last `afterHook`. The enforcer could set a flag under its
+  DelegationManager in `beforeHook`, clear it in `afterAllHook`, and refuse a `beforeAllHook` that
+  arrives while it is set. That would close J-1 below, and refuse every redemption through the
+  enforcer nested inside another, which the app never makes, at a storage write and its deletion
+  per redemption, since solc 0.8.23 has no transient storage. It is left out for now: J-1 needs
+  the owner's own keys outside the app, and those keys already spend the voting account's budget
+  through delegations that carry the enforcer. The guard would also add one more state shared by
+  the hooks of a call, on the path of every vote. A later upgrade can add it.
 
 ## Consequences
 
-- A chain redeemed from a hook has the hook's contract, or whoever it calls, as its redeemer, so
-  it finds no record of the outer chain's. Only the outer chain's redeemer itself could redeem
-  it, which takes that redeemer's own signature or code; the nested vote could then only repeat
-  the very vote an enforced link of the account checked in the outer chain. The app names only
-  delegation accounts as delegates and signs no caveat but the enforcer and the timestamp.
+- A chain redeemed from a hook has as its redeemer the hook's contract, or an account the hook
+  makes redeem, so it finds no record of the outer chain's.
+- One case remains (finding J-1, informational). The outer chain's redeemer itself redeems from
+  the hook, through a root delegation of its own delegation account, with the same execution.
+  Each such redemption spends the record, and the outer manager link needs a later write, so the
+  case pays off only in a chain that passes the owner's delegation account twice. For example:
+  max delegates to z, z relays the voice back to max with a hook, max relays it on to z, and
+  max's account has also signed z's account a delegation with no caveat. One redemption by z then
+  casts its vote twice on one quest from max's voting account, where the flags allow one.
+  - The bound: on one quest, one vote per enforced link of the account in the redemption, each
+    the vote that link checked for that redeemer, so within its caps, domain and window. The
+    shares land on the owner's wallet, and a voice weighs 1 whatever the amounts, so a repeat
+    adds TRUST, not weight.
+  - It takes four signatures the app never makes. The owner's delegation account signs two: the
+    delegation with no caveat, and a relay of a voice whose chain carries a hook, which the app's
+    chain checks refuse. z signs the other two: the hooked relay and the root delegation.
+  - In this case alone, ADR 0167's consequence that a delegation the account signs without the
+    enforcer casts no delegated vote does not hold.
 - The member's value type changes at offset 14, the slot and its size unchanged.
   `storage-layout/QuestVoteEnforcerStorage.json` is regenerated, which is possible while no proxy
   runs v3.
