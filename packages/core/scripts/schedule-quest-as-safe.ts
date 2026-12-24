@@ -19,6 +19,9 @@
  * Safe's earlier schedule comes from the indexer and is checked on chain;
  * other admins' schedules are not looked for, since the Safe is the only one.
  * The quest's reward is not part of the batch: the enforcer does not read it.
+ * The link above the claim, `(Intuition.box Quest, is domain of, DAO)`, is not
+ * part of it either, the launch batch backs it (ADR 0163): the script warns
+ * when the enforcer reads that link and the Safe holds none of it.
  *
  * Dry: it prints the calls, and with `--out` writes them in the Safe
  * Transaction Builder's format; it sends nothing. With `--simulate` and the
@@ -49,6 +52,7 @@ import {
   INTUITION_NETWORKS,
   setNetworkResolver,
 } from "../src/intuition/network";
+import { readDaoLink } from "../src/quests/dao-link";
 import { safeScheduleCalls } from "../src/quests/safe-schedule";
 import {
   findHeldScheduleTriples,
@@ -236,9 +240,19 @@ const redeemShares = await Promise.all(
     }),
   })),
 );
-const [isClaimCreated, claimShares] = await Promise.all([
+const [isClaimCreated, claimShares, daoLink] = await Promise.all([
   isCreated(claimId),
   sharesOf(claimId),
+  readDaoLink(client, {
+    enforcer: ENFORCER,
+    multivault: MV,
+    daoId,
+    collectionId,
+    safe: SAFE,
+    curveId,
+  }).catch((error: unknown) =>
+    fail(`the link from the quests to the DAO: ${messageOf(error)}`),
+  ),
 ]);
 const calls = safeScheduleCalls({
   multivault: MV,
@@ -280,6 +294,10 @@ else if (closesAt < now)
 if (isPaused)
   console.log(
     "  warning: the enforcer is paused: no delegated vote counts until the Safe unpauses it",
+  );
+if (daoLink.kind === "not-held")
+  console.log(
+    `  warning: the Safe holds no shares on (Intuition.box Quest, is domain of, DAO) ${daoLink.id}: the enforcer refuses every vote (LinkNotHeld) until the Safe backs it, and this batch does not`,
   );
 console.log(
   `  the Safe's earlier schedule triples of the quest: ${previous.length} per the indexer, ${plan.redeem.length} still held on chain`,

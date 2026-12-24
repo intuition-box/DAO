@@ -51,5 +51,8 @@ them needs its own.
   claim is missing.
 - The files for quests 1 and 2 are prepared after the launch batch lands (step 3 of the launch).
   Prepared before, each carries a second deposit on its claim, and Den's hash check one more call.
+- The batch does not back the link above the claim, `(Intuition.box Quest, is domain of, DAO)`, which
+  the launch batch backs (ADR 0163). The script warns when the enforcer reads that link and the
+  Safe holds no shares on it, since every vote then reverts `LinkNotHeld` (review of #113).
 - The rest of ADR 0142 stands: the ids read from the enforcer, one schedule per quest, dry, then
   simulated, then signed.
