@@ -20,8 +20,8 @@ import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
 ///         contracts, the accounts of a wallet (voting account, delegation account, browser key),
 ///         the manager link and the delegations its key signs, the args of a vote, and the
 ///         redemption by the delegation account, called directly or through a user operation. A
-///         suite sets the network's vault, its collection, the enforcer and the admin whose
-///         schedule the args name.
+///         suite sets the network's vault, its collection, its DAO, the enforcer and the admin
+///         whose schedule and links the args name.
 abstract contract DelegationFork is Test {
     // Delegation Framework v1.3.0 canonical addresses (CLAUDE.local.md, plan "Accounts").
     IDelegationManager internal constant MANAGER = IDelegationManager(0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3);
@@ -76,9 +76,11 @@ abstract contract DelegationFork is Test {
     /// Each wallet's signed manager link, ABI-encoded (a Delegation cannot be copied to storage).
     mapping(address wallet => bytes link) internal managerLinkOf;
 
-    /// The network's MultiVault and its quests level (spec ADR 0123).
+    /// The network's MultiVault, its quests level (spec ADR 0123) and the DAO, where the path of
+    /// every vote ends (spec ADR 0154).
     IMultiVault internal vault;
     bytes32 internal collection;
+    bytes32 internal dao;
     QuestVoteEnforcer internal enforcer;
     uint256 internal curveId;
     /// The session of the quests the suite schedules, and the admin whose dates the args name.
@@ -191,13 +193,23 @@ abstract contract DelegationFork is Test {
         vault.deposit{value: 0.01 ether}(holder, triple, curveId, 0);
     }
 
+    /// `(child, predicate, parent)`, created if missing, then a FOR deposit by `holder`: a link of
+    /// the tree counts only while a listed admin holds it (spec ADR 0150).
+    function _linkBy(address holder, bytes32 child, bytes32 predicate, bytes32 parent) internal returns (bytes32 link) {
+        link = _triple(holder, child, predicate, parent);
+        vm.prank(holder);
+        vault.deposit{value: 0.01 ether}(holder, link, curveId, 0);
+    }
+
     ////////////////////////////// Delegations //////////////////////////////
 
     function _qve(address wallet, bytes32 domainId, uint256 cap) internal view returns (Caveat memory) {
         return Caveat({enforcer: address(enforcer), terms: abi.encode(wallet, domainId, cap), args: ""});
     }
 
-    function _managerQve(address wallet, address dm) internal view returns (Caveat memory) {
+    /// The manager link's enforcer caveat on the quests' level; a suite on a chain whose manager
+    /// links name the DAO overrides it (spec ADR 0152).
+    function _managerQve(address wallet, address dm) internal view virtual returns (Caveat memory) {
         return Caveat({enforcer: address(enforcer), terms: abi.encode(wallet, collection, MANAGER_CAP, dm), args: ""});
     }
 
@@ -344,22 +356,27 @@ abstract contract DelegationFork is Test {
         return _argsBy(questId, startsOn, endsOn, admin);
     }
 
-    /// The args of a vote on entry 1 whose witnesses are `holder`'s `startsOn` and `endsOn`.
+    /// The args of a vote on entry 1 whose witnesses are `holder`'s `startsOn` and `endsOn`, on
+    /// the path from the quest up to the DAO through the quests, both of whose links the admin
+    /// holds (spec ADR 0154). No external call, so a test may build them after `expectRevert`.
     function _argsBy(bytes32 questId, uint256 startsOn, uint256 endsOn, address holder)
         internal
         view
         returns (bytes memory)
     {
-        bytes32[] memory entries = new bytes32[](1);
-        entries[0] = entry1;
-        return abi.encode(
-            QuestVoteEnforcer.Args({
-                questId: questId,
-                entryIds: entries,
-                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(startsOn)), admin: holder}),
-                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(endsOn)), admin: holder})
-            })
-        );
+        QuestVoteEnforcer.Args memory a;
+        a.sessionId = questId;
+        a.entryIds = new bytes32[](1);
+        a.entryIds[0] = entry1;
+        a.startsOn = QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(startsOn)), admin: holder});
+        a.endsOn = QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(endsOn)), admin: holder});
+        a.path = new bytes32[](2);
+        a.path[0] = collection;
+        a.path[1] = dao;
+        a.hopAdmins = new address[](2);
+        a.hopAdmins[0] = admin;
+        a.hopAdmins[1] = admin;
+        return abi.encode(a);
     }
 
     /// Attaches `args` to every QuestVoteEnforcer caveat of the chain (args are outside the signed hash).

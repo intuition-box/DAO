@@ -29,7 +29,8 @@ import {EnforcerProxy} from "./utils/EnforcerProxy.sol";
 ///         proxy (ADR 0110). The test drives the hook as the DelegationManager does
 ///         (`msg.sender` = the manager, `_delegationHash` = the link's hash); chain-level behaviour
 ///         (relays, revocation, expiry, the vault itself) is in the fork suite. Spec:
-///         `spec/plan/quest-delegation.md`, ADRs 0002, 0004, 0005, 0008, 0110.
+///         `spec/plan/quest-delegation.md`, `spec/plan/graph-domains.md`, ADRs 0002, 0004, 0005,
+///         0008, 0110, 0150, 0151, 0153.
 contract QuestVoteEnforcerTest is Test {
     MockMultiVault internal vault;
     QuestVoteEnforcer internal implementation;
@@ -63,8 +64,10 @@ contract QuestVoteEnforcerTest is Test {
     bytes32 internal constant OTHER_HASH = keccak256("other delegation hash");
 
     bytes32 internal bestOf = keccak256("best of");
-    /// `(quest, is subdomain of, collection)` makes a quest one of the quests (ADR 0134).
+    /// `(child, is subdomain of, parent)` links the tree below a domain (ADRs 0134, 0150).
     bytes32 internal subdomainOf = keccak256("is subdomain of");
+    /// `(domain, is domain of, DAO)` hangs a domain from the DAO (ADRs 0134, 0150).
+    bytes32 internal isDomainOf = keccak256("is domain of");
     /// The DAO level, the triple `(DAO, of, intuition.box)` (ADR 0112); the mock treats it as opaque.
     bytes32 internal dao = keccak256("(DAO, of, intuition.box)");
     bytes32 internal collection = keccak256("Intuition.box Quest");
@@ -74,6 +77,9 @@ contract QuestVoteEnforcerTest is Test {
     bytes32 internal otherQuest = keccak256("other quest fixture");
     bytes32 internal outsideQuest = keccak256("quest outside the collection");
     bytes32 internal topic = keccak256("topic domain fixture");
+    /// A domain the Safe adds after the deployment, and one of its scheduled domains (ADR 0150).
+    bytes32 internal budget = keccak256("Budget fixture");
+    bytes32 internal round = keccak256("budget round fixture");
     bytes32 internal entryA = keccak256("entry A fixture");
     bytes32 internal entryB = keccak256("entry B fixture");
 
@@ -88,17 +94,23 @@ contract QuestVoteEnforcerTest is Test {
         // `initialize` requires the DAO and the collection to be created terms.
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
+        // `initialize` requires the `is domain of` atom to be created (ADRs 0150, 0166).
+        vault.setTermCreated(isDomainOf, true);
         // `initialize` requires code at the DelegationManager (ADR 0122); a lone STOP answers
         // nothing, so every read of it in this suite is mocked.
         vm.etch(manager, hex"00");
         implementation = new QuestVoteEnforcer();
         enforcer = _proxy(_config(), enforcerOwner, _admins1(admin));
 
-        // `quest` and `otherQuest` are in the collection; `outsideQuest` is not. `quest` is also a
-        // subdomain of `topic`.
-        vault.setTermCreated(vault.calculateTripleId(quest, subdomainOf, collection), true);
-        vault.setTermCreated(vault.calculateTripleId(otherQuest, subdomainOf, collection), true);
-        vault.setTermCreated(vault.calculateTripleId(quest, subdomainOf, topic), true);
+        // The tree (ADRs 0134, 0150): the quests hang from the DAO, `quest` and `otherQuest` from
+        // the quests, each link held by the admin; `outsideQuest` hangs from nothing. Someone made
+        // `quest` a subdomain of `topic`, a link no admin holds.
+        _link(collection, isDomainOf, dao, admin);
+        _link(quest, subdomainOf, collection, admin);
+        _link(otherQuest, subdomainOf, collection, admin);
+        bytes32 byAnyone = vault.calculateTripleId(quest, subdomainOf, topic);
+        vault.setTermCreated(byAnyone, true);
+        vault.setVaultType(byAnyone, 1);
         tripleA = vault.calculateTripleId(entryA, bestOf, quest);
         tripleB = vault.calculateTripleId(entryB, bestOf, quest);
         counterA = vault.getCounterIdFromTripleId(tripleA);
@@ -119,6 +131,7 @@ contract QuestVoteEnforcerTest is Test {
             collectionId: collection,
             bestOfId: bestOf,
             subdomainOfId: subdomainOf,
+            isDomainOfId: isDomainOf,
             startsOnId: startsOn,
             endsOnId: endsOn,
             delegateOpens: OPENS,
@@ -164,6 +177,15 @@ contract QuestVoteEnforcerTest is Test {
         _date(questId, endsOn, end, holder);
     }
 
+    /// Creates the link `(child, predicate, parent)` as a positive triple `holder` holds shares on, on
+    /// the default curve (ADR 0150).
+    function _link(bytes32 child, bytes32 predicate, bytes32 parent, address holder) internal returns (bytes32 link) {
+        link = vault.calculateTripleId(child, predicate, parent);
+        vault.setTermCreated(link, true);
+        vault.setVaultType(link, 1);
+        vault.setShares(holder, link, CURVE_ID, 1);
+    }
+
     function _terms() internal view returns (bytes memory) {
         return abi.encode(wallet, collection, CAP);
     }
@@ -203,13 +225,76 @@ contract QuestVoteEnforcerTest is Test {
         return QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(timestamp)), admin: holder});
     }
 
+    /// Args with every field given (ADRs 0150, 0151).
+    function _argsRaw(
+        bytes32 sessionId,
+        bytes32[] memory entries,
+        QuestVoteEnforcer.ScheduleWitness memory s,
+        QuestVoteEnforcer.ScheduleWitness memory e,
+        bytes32[] memory path,
+        address[] memory hopAdmins,
+        bytes32[][] memory proofs
+    ) internal pure returns (bytes memory) {
+        return abi.encode(
+            QuestVoteEnforcer.Args({
+                sessionId: sessionId,
+                entryIds: entries,
+                startsOn: s,
+                endsOn: e,
+                path: path,
+                hopAdmins: hopAdmins,
+                proofs: proofs
+            })
+        );
+    }
+
+    /// Args whose path names the fixture admin at each hop, with no proof.
+    function _argsPath(
+        bytes32 sessionId,
+        bytes32[] memory entries,
+        QuestVoteEnforcer.ScheduleWitness memory s,
+        QuestVoteEnforcer.ScheduleWitness memory e,
+        bytes32[] memory path
+    ) internal view returns (bytes memory) {
+        return _argsRaw(sessionId, entries, s, e, path, _hopAdmins(path.length), new bytes32[][](0));
+    }
+
+    /// Args with the path from a quest up to the DAO (ADR 0154).
     function _argsFull(
         bytes32 questId,
         bytes32[] memory entries,
         QuestVoteEnforcer.ScheduleWitness memory s,
         QuestVoteEnforcer.ScheduleWitness memory e
-    ) internal pure returns (bytes memory) {
-        return abi.encode(QuestVoteEnforcer.Args({questId: questId, entryIds: entries, startsOn: s, endsOn: e}));
+    ) internal view returns (bytes memory) {
+        return _argsPath(questId, entries, s, e, _questPath());
+    }
+
+    /// The path from a quest of the fixture tree up to the DAO: the quests, then the DAO (ADR 0154).
+    function _questPath() internal view returns (bytes32[] memory) {
+        return _two(collection, dao);
+    }
+
+    /// A path of two domains, nearest first.
+    function _two(bytes32 first, bytes32 second) internal pure returns (bytes32[] memory path) {
+        path = new bytes32[](2);
+        path[0] = first;
+        path[1] = second;
+    }
+
+    /// A path of three domains, nearest first.
+    function _three(bytes32 first, bytes32 second, bytes32 third) internal pure returns (bytes32[] memory path) {
+        path = new bytes32[](3);
+        path[0] = first;
+        path[1] = second;
+        path[2] = third;
+    }
+
+    /// `count` hop admins, each the fixture admin.
+    function _hopAdmins(uint256 count) internal view returns (address[] memory list) {
+        list = new address[](count);
+        for (uint256 i; i < count; ++i) {
+            list[i] = admin;
+        }
     }
 
     function _one(bytes32 entry) internal pure returns (bytes32[] memory entries) {
@@ -224,7 +309,7 @@ contract QuestVoteEnforcerTest is Test {
 
     /// Args for one entry of `questId` with no schedule witness at all: an own vote reads none
     /// (spec ADR 0033); a delegated vote is refused on them.
-    function _argsWithoutSchedule(bytes32 questId, bytes32 entry) internal pure returns (bytes memory) {
+    function _argsWithoutSchedule(bytes32 questId, bytes32 entry) internal view returns (bytes memory) {
         QuestVoteEnforcer.ScheduleWitness memory none;
         return _argsFull(questId, _one(entry), none, none);
     }
@@ -328,6 +413,7 @@ contract QuestVoteEnforcerTest is Test {
         assertEq(enforcer.COLLECTION_ID(), collection);
         assertEq(enforcer.BEST_OF_ID(), bestOf);
         assertEq(enforcer.SUBDOMAIN_OF_ID(), subdomainOf);
+        assertEq(enforcer.IS_DOMAIN_OF_ID(), isDomainOf);
         assertEq(enforcer.STARTS_ON_ID(), startsOn);
         assertEq(enforcer.ENDS_ON_ID(), endsOn);
         assertEq(enforcer.DELEGATE_OPENS(), OPENS);
@@ -346,6 +432,7 @@ contract QuestVoteEnforcerTest is Test {
         assertEq(address(implementation.MULTI_VAULT()), address(0));
         assertEq(address(implementation.DELEGATION_MANAGER()), address(0));
         assertEq(implementation.DAO_ID(), bytes32(0));
+        assertEq(implementation.IS_DOMAIN_OF_ID(), bytes32(0));
         assertEq(implementation.owner(), address(0));
         assertEq(implementation.timelock(), address(0));
         assertEq(implementation.pauser(), address(0));
@@ -452,6 +539,24 @@ contract QuestVoteEnforcerTest is Test {
         QuestVoteEnforcer.Config memory c = _config();
         c.subdomainOfId = bytes32(0);
         _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
+    }
+
+    /// `is domain of` comes with the other settings: a proxy cannot start without the predicate the
+    /// tree's top links use (ADRs 0150, 0166).
+    function test_RevertWhen_InitializeIsDomainOfIsZero() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.isDomainOfId = bytes32(0);
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
+    }
+
+    function testFuzz_RevertWhen_InitializeIsDomainOfIsAnyUncreatedTerm(bytes32 isDomainOfId) public {
+        vm.assume(isDomainOfId != bytes32(0) && !vault.isTermCreated(isDomainOfId));
+        QuestVoteEnforcer.Config memory c = _config();
+        c.isDomainOfId = isDomainOfId;
+        _expectDeployRevert(
+            _initData(c, enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, isDomainOfId)
+        );
     }
 
     function test_RevertWhen_InitializeStartsOnIsZero() public {
@@ -783,15 +888,98 @@ contract QuestVoteEnforcerTest is Test {
         QuestVoteEnforcer.Terms memory t = enforcer.getTermsInfo(_terms());
         assertEq(t.wallet, wallet);
         assertEq(t.domainId, collection);
-        assertEq(t.capPerQuest, CAP);
+        assertEq(t.capPerSession, CAP);
         assertEq(t.manager, address(0), "a 96-byte link is not a manager link");
+    }
+
+    /// Terms with every field (ADRs 0151, 0153).
+    function _treeTerms(bytes32 domainId, uint256 maxDepth, bytes32 root) internal view returns (bytes memory) {
+        return abi.encode(
+            QuestVoteEnforcer.Terms({
+                wallet: wallet,
+                domainId: domainId,
+                capPerSession: CAP,
+                manager: address(0),
+                delegateLink: bytes32(0),
+                maxDepth: maxDepth,
+                snapshotRoot: root
+            })
+        );
+    }
+
+    function test_GetTermsInfo_DecodesTreeTerms() public view {
+        bytes32 root = keccak256("root");
+        bytes memory terms =
+            abi.encode(wallet, dao, CAP, dm, LINK, uint256(3), root);
+        assertEq(terms.length, enforcer.TREE_TERMS_LENGTH());
+        QuestVoteEnforcer.Terms memory t = enforcer.getTermsInfo(terms);
+        assertEq(t.wallet, wallet);
+        assertEq(t.domainId, dao);
+        assertEq(t.capPerSession, CAP);
+        assertEq(t.manager, dm);
+        assertEq(t.delegateLink, LINK);
+        assertEq(t.maxDepth, 3);
+        assertEq(t.snapshotRoot, root);
+    }
+
+    /// Terms signed before the domain tree read with the default depth and no root (ADR 0153).
+    function test_GetTermsInfo_ReadsTheShorterLengthsWithTheDefaultDepthAndNoRoot() public view {
+        bytes[3] memory shorter =
+            [_terms(), _managerTerms(collection, CAP), abi.encode(wallet, collection, CAP, address(0), LINK)];
+        for (uint256 i; i < shorter.length; ++i) {
+            QuestVoteEnforcer.Terms memory t = enforcer.getTermsInfo(shorter[i]);
+            assertEq(t.maxDepth, enforcer.DEFAULT_MAX_DEPTH());
+            assertEq(t.maxDepth, 5);
+            assertEq(t.snapshotRoot, bytes32(0));
+        }
+    }
+
+    function testFuzz_GetTermsInfo_RoundTripsTreeTerms(
+        address w,
+        bytes32 domainId,
+        uint256 cap,
+        address m,
+        bytes32 link,
+        uint256 depthSeed,
+        bytes32 root
+    ) public view {
+        uint256 depth = bound(depthSeed, 0, enforcer.MAX_PATH_HOPS());
+        QuestVoteEnforcer.Terms memory t =
+            enforcer.getTermsInfo(abi.encode(w, domainId, cap, m, link, depth, root));
+        assertEq(t.wallet, w);
+        assertEq(t.domainId, domainId);
+        assertEq(t.capPerSession, cap);
+        assertEq(t.manager, m);
+        assertEq(t.delegateLink, link);
+        assertEq(t.maxDepth, depth);
+        assertEq(t.snapshotRoot, root);
+    }
+
+    /// No link reaches deeper than `MAX_PATH_HOPS`, whatever it signs (ADR 0153).
+    function testFuzz_RevertWhen_TermsSignADepthAboveTheMost(uint256 depth) public {
+        depth = bound(depth, enforcer.MAX_PATH_HOPS() + 1, type(uint256).max);
+        bytes memory terms = _treeTerms(collection, depth, bytes32(0));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidMaxDepth.selector, depth, 8));
+        enforcer.getTermsInfo(terms);
+    }
+
+    function test_RevertWhen_TermsHaveLengthBetweenALinkCheckedDelegationAndTreeTerms() public {
+        bytes memory terms = abi.encodePacked(_linkedTerms(LINK), bytes32(0), bytes31(0));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTermsLength.selector, 223));
+        enforcer.getTermsInfo(terms);
+    }
+
+    function test_RevertWhen_TermsAreLongerThanTreeTerms() public {
+        bytes memory terms = abi.encodePacked(_treeTerms(collection, 5, bytes32(0)), bytes1(0));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTermsLength.selector, 225));
+        enforcer.getTermsInfo(terms);
     }
 
     function test_GetTermsInfo_DecodesManagerTerms() public view {
         QuestVoteEnforcer.Terms memory t = enforcer.getTermsInfo(_managerTerms(collection, CAP));
         assertEq(t.wallet, wallet);
         assertEq(t.domainId, collection);
-        assertEq(t.capPerQuest, CAP);
+        assertEq(t.capPerSession, CAP);
         assertEq(t.manager, dm);
     }
 
@@ -801,7 +989,7 @@ contract QuestVoteEnforcerTest is Test {
         enforcer.getTermsInfo(terms);
     }
 
-    function test_RevertWhen_TermsAreLongerThanALinkCheckedDelegation() public {
+    function test_RevertWhen_TermsHaveLengthBetweenALinkCheckedDelegationAndTreeTermsAt192() public {
         bytes memory terms = abi.encodePacked(_linkedTerms(LINK), bytes32(0));
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTermsLength.selector, 192));
         enforcer.getTermsInfo(terms);
@@ -819,7 +1007,7 @@ contract QuestVoteEnforcerTest is Test {
         QuestVoteEnforcer.Terms memory t = enforcer.getTermsInfo(_linkedTerms(LINK));
         assertEq(t.wallet, wallet);
         assertEq(t.domainId, collection);
-        assertEq(t.capPerQuest, CAP);
+        assertEq(t.capPerSession, CAP);
         assertEq(t.manager, address(0));
         assertEq(t.delegateLink, LINK);
     }
@@ -913,7 +1101,14 @@ contract QuestVoteEnforcerTest is Test {
 
     function test_GetArgsInfo_DecodesArgs() public view {
         QuestVoteEnforcer.Args memory a = enforcer.getArgsInfo(_args(quest, entryA));
-        assertEq(a.questId, quest);
+        assertEq(a.sessionId, quest);
+        assertEq(a.path.length, 2);
+        assertEq(a.path[0], collection);
+        assertEq(a.path[1], dao);
+        assertEq(a.hopAdmins.length, 2);
+        assertEq(a.hopAdmins[0], admin);
+        assertEq(a.hopAdmins[1], admin);
+        assertEq(a.proofs.length, 0);
         assertEq(a.entryIds.length, 1);
         assertEq(a.entryIds[0], entryA);
         assertEq(a.startsOn.timestamp, bytes(vm.toString(START)));
@@ -1133,7 +1328,7 @@ contract QuestVoteEnforcerTest is Test {
     function test_RevertWhen_TermIsNotTheEntryTriple() public {
         _toWindow();
         bytes memory exec = _deposit(wallet, tripleB, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, tripleB, entryA, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnEntry.selector, tripleB, entryA, quest));
         _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
@@ -1143,7 +1338,7 @@ contract QuestVoteEnforcerTest is Test {
         bytes32 term = vault.calculateTripleId(entryA, subdomainOf, quest);
         vault.setTermCreated(term, true);
         bytes memory exec = _deposit(wallet, term, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, term, entryA, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnEntry.selector, term, entryA, quest));
         _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
@@ -1151,50 +1346,69 @@ contract QuestVoteEnforcerTest is Test {
         vm.assume(termId != tripleA && termId != counterA);
         _toWindow();
         bytes memory exec = _deposit(wallet, termId, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, termId, entryA, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnEntry.selector, termId, entryA, quest));
         _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
-    ////////////////////////////// Check 3: collection and domain (ADRs 0004, 0008, 0112) //////////////////////////////
+    ////////////////////////////// Check 3: the path (ADRs 0134, 0150, 0154) //////////////////////////////
 
-    /// `outsideQuest` with an admin-held schedule, so its collection is all a vote on it lacks.
+    /// `outsideQuest` with an admin-held schedule, so a link up the tree is all a vote on it lacks.
     function _scheduleOutsideQuest() internal returns (bytes32 term) {
         _schedule(outsideQuest, START, END, admin);
         term = vault.calculateTripleId(entryA, bestOf, outsideQuest);
     }
 
-    function test_RevertWhen_QuestIsNotInTheCollection() public {
-        _toWindow();
-        bytes memory exec = _deposit(wallet, _scheduleOutsideQuest(), STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, outsideQuest));
-        _hook(_termsWith(outsideQuest, CAP), _args(outsideQuest, entryA), exec, delegate);
+    /// A domain added after the deployment, as the Safe adds one (ADR 0150): `budget` hangs from the
+    /// DAO and `round` from `budget`, both links and the round's schedule held by the admin. Returns
+    /// the term id of `(entryA, best of, round)`.
+    function _addBudget() internal returns (bytes32 term) {
+        _link(budget, isDomainOf, dao, admin);
+        _link(round, subdomainOf, budget, admin);
+        _schedule(round, START, END, admin);
+        term = vault.calculateTripleId(entryA, bestOf, round);
     }
 
-    /// A proposal, `(quest, best of, collection)` alone, is not one of the quests: it becomes one
-    /// when an admin schedules it and the app creates `(quest, is subdomain of, collection)`
-    /// (ADR 0134). Its schedule alone opens nothing.
-    function test_Delegate_AProposalVotesOnlyOnceItIsASubdomainOfTheQuests() public {
-        _toWindow();
-        bytes32 proposal = keccak256("proposal fixture");
+    /// The path from `round` up to the DAO.
+    function _budgetPath() internal view returns (bytes32[] memory) {
+        return _two(budget, dao);
+    }
+
+    /// The args of a vote on `round` with its schedule and the path to the DAO.
+    function _roundArgs() internal view returns (bytes memory) {
+        return _argsPath(round, _one(entryA), _witness(START, admin), _witness(END, admin), _budgetPath());
+    }
+
+    function _list(address account) internal pure returns (address[] memory list) {
+        list = new address[](1);
+        list[0] = account;
+    }
+
+    /// A proposal, `(proposal, best of, collection)` alone, with an admin-held schedule: it hangs
+    /// from nothing (ADR 0134). Returns the term id of `(entryA, best of, proposal)`.
+    function _scheduleProposal() internal returns (bytes32 proposal, bytes32 term) {
+        proposal = keccak256("proposal fixture");
         vault.setTermCreated(vault.calculateTripleId(proposal, bestOf, collection), true);
         _schedule(proposal, START, END, admin);
-        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, proposal), STAKE);
-        bytes memory args = _args(proposal, entryA);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, proposal));
-        _hook(_terms(), args, exec, delegate);
-
-        vault.setTermCreated(vault.calculateTripleId(proposal, subdomainOf, collection), true);
-        _hook(_terms(), args, exec, delegate);
-        assertTrue(enforcer.isUsed(manager, HASH, proposal));
+        term = vault.calculateTripleId(entryA, bestOf, proposal);
     }
 
-    /// The owner's own vote meets the same rule: no vote through the enforcer reaches a proposal.
-    function test_RevertWhen_OwnVoteIsOnAProposal() public {
-        bytes32 proposal = keccak256("proposal fixture");
-        vault.setTermCreated(vault.calculateTripleId(proposal, bestOf, collection), true);
-        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, proposal), STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, proposal));
-        _hookLink(_managerTerms(collection, CAP), _argsWithoutSchedule(proposal, entryA), exec, va, dm);
+    /// Every link checks the path from the session up to the DAO: `is subdomain of` to the quests,
+    /// then `is domain of` to the DAO (ADR 0154).
+    function test_Path_RunsFromTheSessionUpToTheDao() public {
+        _toWindow();
+        vm.expectCall(address(vault), abi.encodeCall(IMultiVault.calculateTripleId, (quest, subdomainOf, collection)));
+        vm.expectCall(address(vault), abi.encodeCall(IMultiVault.calculateTripleId, (collection, isDomainOf, dao)));
+        _delegateVote();
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// A link on the session itself still checks the path to the DAO, unlike Mission 10's
+    /// `GraphDomainScope` (ADR 0154).
+    function test_Path_ALinkOnTheSessionChecksThePathToTheDao() public {
+        _toWindow();
+        vm.expectCall(address(vault), abi.encodeCall(IMultiVault.calculateTripleId, (collection, isDomainOf, dao)));
+        _hook(_termsWith(quest, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
     }
 
     /// A manager link scoped to one quest: the owner's own votes there. The delegated twin is
@@ -1203,81 +1417,580 @@ contract QuestVoteEnforcerTest is Test {
         _hookLink(_managerTerms(quest, CAP), _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
     }
 
-    /// The DAO level still needs the quest in the collection: it widens nothing past it.
-    function test_RevertWhen_DaoDomainVotesOnAQuestOutsideTheCollection() public {
+    /// The link's domain may be anywhere on the path: the session, the quests or the DAO.
+    function test_Path_TheLinksDomainIsFoundAnywhereOnIt() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        _hookAs(manager, keccak256("on the session"), _termsWith(quest, CAP), _args(quest, entryA), exec, delegate);
+        _hookAs(manager, keccak256("on the quests"), _termsWith(collection, CAP), _args(quest, entryA), exec, delegate);
+        _hookAs(manager, keccak256("on the DAO"), _termsWith(dao, CAP), _args(quest, entryA), exec, delegate);
+    }
+
+    /// A domain the Safe adds after the deployment votes at once, with no upgrade and no new
+    /// signature (ADR 0150): the same delegation on the DAO, refused before, passes after.
+    function test_Path_ADomainAddedAfterTheDeploymentVotesAtOnce() public {
+        _toWindow();
+        bytes memory terms = _termsWith(dao, CAP);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, round), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, round, subdomainOf, budget));
+        _hook(terms, _roundArgs(), exec, delegate);
+
+        _addBudget();
+        _hook(terms, _roundArgs(), exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, round));
+        assertFalse(enforcer.isUsed(manager, HASH, quest), "the flag is per scheduled domain");
+    }
+
+    /// The budget's path does not cross the quests, and no path through the quests reaches a round.
+    function test_RevertWhen_TheQuestsDelegationVotesInTheBudget() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, _addBudget(), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, collection));
+        _hook(_terms(), _roundArgs(), exec, delegate);
+
+        bytes memory throughTheQuests =
+            _argsPath(round, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath());
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, round, subdomainOf, collection));
+        _hook(_terms(), throughTheQuests, exec, delegate);
+    }
+
+    /// Each hop names its own listed admin.
+    function test_Path_EachHopNamesItsOwnAdmin() public {
+        _toWindow();
+        vm.prank(enforcerOwner);
+        enforcer.setAdmin(otherAdmin, true);
+        bytes32 top = vault.calculateTripleId(collection, isDomainOf, dao);
+        vault.setShares(admin, top, CURVE_ID, 0);
+        vault.setShares(otherAdmin, top, CURVE_ID, 1);
+        address[] memory admins = new address[](2);
+        admins[0] = admin;
+        admins[1] = otherAdmin;
+        bytes memory args = _argsRaw(
+            quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), admins, new bytes32[][](0)
+        );
+        _hook(_termsWith(dao, CAP), args, _deposit(wallet, tripleA, STAKE), delegate);
+
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, top, admin));
+        _hook(_termsWith(dao, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    function test_RevertWhen_QuestHangsFromNoDomain() public {
         _toWindow();
         bytes memory exec = _deposit(wallet, _scheduleOutsideQuest(), STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, outsideQuest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, outsideQuest, subdomainOf, collection));
+        _hook(_terms(), _args(outsideQuest, entryA), exec, delegate);
+    }
+
+    /// A proposal becomes a scheduled domain of the quests once an admin schedules it and holds
+    /// `(proposal, is subdomain of, collection)` (ADRs 0134, 0150). The link alone, which anyone can
+    /// create, opens nothing.
+    function test_Delegate_AProposalVotesOnlyOnceAnAdminHoldsItsLink() public {
+        _toWindow();
+        (bytes32 proposal, bytes32 term) = _scheduleProposal();
+        bytes memory exec = _deposit(wallet, term, STAKE);
+        bytes memory args = _args(proposal, entryA);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, proposal, subdomainOf, collection));
+        _hook(_terms(), args, exec, delegate);
+
+        bytes32 link = vault.calculateTripleId(proposal, subdomainOf, collection);
+        vault.setTermCreated(link, true);
+        vault.setVaultType(link, 1);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, link, admin));
+        _hook(_terms(), args, exec, delegate);
+
+        vault.setShares(admin, link, CURVE_ID, 1);
+        _hook(_terms(), args, exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, proposal));
+    }
+
+    /// The case ADR 0154 closes: a link naming a proposal itself, with the proposal's own dates,
+    /// does not vote on it while no admin's link hangs it from the DAO.
+    function test_RevertWhen_ALinkNamingAProposalVotesOnIt() public {
+        _toWindow();
+        (bytes32 proposal, bytes32 term) = _scheduleProposal();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, proposal, subdomainOf, collection));
+        _hook(_termsWith(proposal, CAP), _args(proposal, entryA), _deposit(wallet, term, STAKE), delegate);
+    }
+
+    /// The owner's own vote meets the same rule, whatever its manager link names: no vote through
+    /// the enforcer reaches a proposal.
+    function test_RevertWhen_OwnVoteIsOnAProposal() public {
+        (bytes32 proposal, bytes32 term) = _scheduleProposal();
+        bytes memory exec = _deposit(wallet, term, STAKE);
+        bytes memory args = _argsWithoutSchedule(proposal, entryA);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, proposal, subdomainOf, collection));
+        _hookLink(_managerTerms(collection, CAP), args, exec, va, dm);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, proposal, subdomainOf, collection));
+        _hookLink(_managerTerms(proposal, CAP), args, exec, va, dm);
+    }
+
+    /// The DAO reaches no further than the admins' links: a quest hanging from nothing is outside it.
+    function test_RevertWhen_DaoDomainVotesOnAQuestHangingFromNothing() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, _scheduleOutsideQuest(), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, outsideQuest, subdomainOf, collection));
         _hook(_termsWith(dao, CAP), _args(outsideQuest, entryA), exec, delegate);
     }
 
-    /// Only the DAO's own term id is the DAO level: its counter-triple is another term.
+    /// The DAO scheduled as a session is its own root: its path is empty.
+    function test_Path_IsEmptyWhenTheSessionIsTheDao() public {
+        _toWindow();
+        _schedule(dao, START, END, admin);
+        bytes memory args =
+            _argsPath(dao, _one(entryA), _witness(START, admin), _witness(END, admin), new bytes32[](0));
+        _hook(_termsWith(dao, CAP), args, _deposit(wallet, vault.calculateTripleId(entryA, bestOf, dao), STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, dao));
+    }
+
+    /// A path that stops below the DAO is refused, even when it reaches the link's domain.
+    function test_RevertWhen_PathStopsBelowTheDao() public {
+        _toWindow();
+        bytes32[] memory toTheQuests = new bytes32[](1);
+        toTheQuests[0] = collection;
+        bytes memory args = _argsPath(quest, _one(entryA), _witness(START, admin), _witness(END, admin), toTheQuests);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.PathEndMismatch.selector, collection, dao));
+        _hook(_terms(), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// An empty path ends at the session, which is not the DAO: a link on the session still gives the
+    /// path (ADR 0154).
+    function test_RevertWhen_PathIsEmptyAndTheSessionIsNotTheDao() public {
+        _toWindow();
+        bytes memory args =
+            _argsPath(quest, _one(entryA), _witness(START, admin), _witness(END, admin), new bytes32[](0));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.PathEndMismatch.selector, quest, dao));
+        _hook(_termsWith(quest, CAP), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    function testFuzz_RevertWhen_PathEndsAnywhereButTheDao(bytes32 end) public {
+        vm.assume(end != dao);
+        _toWindow();
+        bytes memory args = _argsPath(quest, _one(entryA), _witness(START, admin), _witness(END, admin), _two(collection, end));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.PathEndMismatch.selector, end, dao));
+        _hook(_terms(), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// A path longer than `MAX_PATH_HOPS` is refused before any link is read.
+    function testFuzz_RevertWhen_PathIsLongerThanTheMost(uint256 hopsSeed) public {
+        uint256 hops = bound(hopsSeed, enforcer.MAX_PATH_HOPS() + 1, 64);
+        _toWindow();
+        bytes memory args = _argsPath(quest, _one(entryA), _witness(START, admin), _witness(END, admin), new bytes32[](hops));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.PathTooLong.selector, hops, enforcer.MAX_PATH_HOPS()));
+        _hook(_termsWith(dao, CAP), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// A link whose domain is off the path covers nothing on it.
+    function test_RevertWhen_TheLinksDomainIsNotOnThePath() public {
+        _toWindow();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, topic));
+        _hook(_termsWith(topic, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    function testFuzz_RevertWhen_TheLinksDomainIsAnyTermOffThePath(bytes32 domainId) public {
+        vm.assume(domainId != quest && domainId != collection && domainId != dao);
+        _toWindow();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, domainId));
+        _hook(_termsWith(domainId, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// Only the DAO's own term id is the root: its counter-triple is another term, on no path.
     function test_RevertWhen_DomainIsTheDaosCounterTriple() public {
         _toWindow();
         bytes32 counter = vault.getCounterIdFromTripleId(dao);
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, counter));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, counter));
         _hook(_termsWith(counter, CAP), _args(quest, entryA), exec, delegate);
+
+        bytes memory toTheCounter =
+            _argsPath(quest, _one(entryA), _witness(START, admin), _witness(END, admin), _two(collection, counter));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.PathEndMismatch.selector, counter, dao));
+        _hook(_termsWith(counter, CAP), toTheCounter, exec, delegate);
     }
 
-    /// The `intuition.box` atom is not the DAO level, which is the triple `(DAO, of, intuition.box)`.
-    function test_RevertWhen_DomainIsTheIntuitionBoxAtom() public {
+    /// A hop to the DAO is `is domain of` (ADR 0134): `is subdomain of` to the DAO, even held by an
+    /// admin, is no link of the tree.
+    function test_RevertWhen_TheHopToTheDaoIsASubdomainLink() public {
         _toWindow();
-        bytes32 atom = vault.calculateAtomId("intuition.box");
-        vault.setTermCreated(atom, true);
-        bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, atom));
-        _hook(_termsWith(atom, CAP), _args(quest, entryA), exec, delegate);
+        _link(budget, subdomainOf, dao, admin);
+        _link(round, subdomainOf, budget, admin);
+        _schedule(round, START, END, admin);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, round), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, budget, isDomainOf, dao));
+        _hook(_termsWith(dao, CAP), _roundArgs(), exec, delegate);
     }
 
-    /// The predicate between the levels is not read (ADR 0112): a triple anyone can create that
-    /// links the collection to the DAO is no level of its own.
-    function test_RevertWhen_DomainIsATripleLinkingTheCollectionToTheDao() public {
+    /// Below a domain a hop is `is subdomain of`: `is domain of` there, even held by an admin, is no
+    /// link of the tree.
+    function test_RevertWhen_AHopBelowADomainIsADomainLink() public {
         _toWindow();
-        bytes32 link = vault.calculateTripleId(collection, keccak256("of"), dao);
-        vault.setTermCreated(link, true);
-        bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
-        _hook(_termsWith(link, CAP), _args(quest, entryA), exec, delegate);
+        _link(budget, isDomainOf, dao, admin);
+        _link(round, isDomainOf, budget, admin);
+        _schedule(round, START, END, admin);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, round), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, round, subdomainOf, budget));
+        _hook(_termsWith(dao, CAP), _roundArgs(), exec, delegate);
     }
 
-    /// Nor is a triple anyone can create that links the quest to the DAO.
-    function test_RevertWhen_DomainIsATripleLinkingTheQuestToTheDao() public {
+    /// The vault must report the link as a positive triple, as for a schedule triple.
+    function test_RevertWhen_LinkIsNotAPositiveTriple() public {
         _toWindow();
-        bytes32 link = vault.calculateTripleId(quest, bestOf, dao);
-        vault.setTermCreated(link, true);
-        bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
-        _hook(_termsWith(link, CAP), _args(quest, entryA), exec, delegate);
+        bytes32 link = vault.calculateTripleId(quest, subdomainOf, collection);
+        vault.setVaultType(link, 2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotATriple.selector, link));
+        _delegateVote();
     }
 
-    /// Three levels only (ADR 0112): any other domain, created or not, is refused.
-    function testFuzz_RevertWhen_DomainIsNeitherTheDaoNorTheCollectionNorTheQuest(bytes32 domain, bool created)
-        public
+    /// Anyone can create a link: one no admin holds shapes nothing (ADR 0150).
+    function test_RevertWhen_NoAdminHoldsTheLink() public {
+        _toWindow();
+        _link(topic, isDomainOf, dao, admin);
+        bytes32 link = vault.calculateTripleId(quest, subdomainOf, topic);
+        bytes memory args = _argsPath(quest, _one(entryA), _witness(START, admin), _witness(END, admin), _two(topic, dao));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, link, admin));
+        _hook(_termsWith(topic, CAP), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// A stranger holding the link counts for nothing: the hop's admin must be listed.
+    function test_RevertWhen_HopAdminIsNotListed() public {
+        _toWindow();
+        _link(topic, isDomainOf, dao, admin);
+        bytes32 link = vault.calculateTripleId(quest, subdomainOf, topic);
+        vault.setShares(stranger, link, CURVE_ID, 1);
+        address[] memory admins = new address[](2);
+        admins[0] = stranger;
+        admins[1] = admin;
+        bytes memory args = _argsRaw(
+            quest, _one(entryA), _witness(START, admin), _witness(END, admin), _two(topic, dao), admins, new bytes32[][](0)
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, stranger));
+        _hook(_termsWith(topic, CAP), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// Delisting an admin withdraws their links from the next vote on (ADR 0133).
+    function test_RevertWhen_TheLinksAdminWasRemoved() public {
+        _toWindow();
+        vm.prank(enforcerOwner);
+        enforcer.setAdmin(otherAdmin, true);
+        _link(quest, subdomainOf, topic, otherAdmin);
+        _link(topic, isDomainOf, dao, admin);
+        address[] memory admins = new address[](2);
+        admins[0] = otherAdmin;
+        admins[1] = admin;
+        bytes memory args = _argsRaw(
+            quest, _one(entryA), _witness(START, admin), _witness(END, admin), _two(topic, dao), admins, new bytes32[][](0)
+        );
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        _hook(_termsWith(topic, CAP), args, exec, delegate);
+
+        vm.prank(enforcerOwner);
+        enforcer.setAdmin(otherAdmin, false);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, otherAdmin));
+        _hookAs(manager, OTHER_HASH, _termsWith(topic, CAP), args, exec, delegate);
+    }
+
+    /// Shares on another curve than the default do not hold the link (ADR 0128).
+    function test_RevertWhen_LinkIsHeldOnAnotherCurveOnly() public {
+        _toWindow();
+        bytes32 link = vault.calculateTripleId(quest, subdomainOf, collection);
+        vault.setShares(admin, link, CURVE_ID, 0);
+        vault.setShares(admin, link, CURVE_ID + 1, 1);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, link, admin));
+        _delegateVote();
+    }
+
+    /// The link to the DAO counts for a link on the session too: unheld, it stops every vote under
+    /// it (ADR 0154).
+    function test_RevertWhen_TheLinkToTheDaoIsNoLongerHeld() public {
+        _toWindow();
+        bytes32 top = vault.calculateTripleId(collection, isDomainOf, dao);
+        vault.setShares(admin, top, CURVE_ID, 0);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, top, admin));
+        _hook(_termsWith(quest, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, top, admin));
+        _hookLink(_managerTerms(quest, CAP), _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
+    }
+
+    function test_RevertWhen_HopAdminsAreFewerThanTheHops() public {
+        _toWindow();
+        bytes memory args = _argsRaw(
+            quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _list(admin), new bytes32[][](0)
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.HopAdminsMismatch.selector, 1, 2));
+        _hook(_termsWith(dao, CAP), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    function test_RevertWhen_HopAdminsAreMoreThanTheHops() public {
+        _toWindow();
+        bytes memory args = _argsRaw(
+            quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(3), new bytes32[][](0)
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.HopAdminsMismatch.selector, 3, 2));
+        _hook(_terms(), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    ////////////////////////////// The depth (ADR 0153) //////////////////////////////
+
+    /// A fresh session `levels` admin-held links below the quests, scheduled by the admin, and its
+    /// path up to the DAO: `levels + 1` hops. Returns the session and its path.
+    function _deepTree(uint256 levels) internal returns (bytes32 session, bytes32[] memory path) {
+        session = keccak256(abi.encode("deep session", levels));
+        path = new bytes32[](levels + 1);
+        bytes32 child = session;
+        for (uint256 i; i < levels; ++i) {
+            bytes32 parent = i == levels - 1 ? collection : keccak256(abi.encode("deep domain", levels, i));
+            _link(child, subdomainOf, parent, admin);
+            path[i] = parent;
+            child = parent;
+        }
+        path[levels] = dao;
+        _schedule(session, START, END, admin);
+    }
+
+    /// Hooks a vote on `session` by `path` under `terms`, expecting `reason` when it is not empty.
+    function _deepVote(bytes memory terms, bytes32 session, bytes32[] memory path, bytes memory reason) internal {
+        bytes memory args = _argsPath(session, _one(entryA), _witness(START, admin), _witness(END, admin), path);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, session), STAKE);
+        if (reason.length != 0) vm.expectRevert(reason);
+        _hook(terms, args, exec, delegate);
+    }
+
+    /// Depth 0 covers the domain only (Mission 10's "that domain only").
+    function test_Depth_ZeroCoversTheDomainOnly() public {
+        _toWindow();
+        _hook(_treeTerms(quest, 0, bytes32(0)), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.SessionTooDeep.selector, 1, 0));
+        _hook(_treeTerms(collection, 0, bytes32(0)), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// A link signed before the domain tree reaches 5 levels below its domain, not 6 (ADR 0153).
+    function test_Depth_ShorterTermsReachFiveLevels() public {
+        _toWindow();
+        (bytes32 five, bytes32[] memory toFive) = _deepTree(5);
+        _deepVote(_terms(), five, toFive, "");
+        (bytes32 six, bytes32[] memory toSix) = _deepTree(6);
+        _deepVote(_terms(), six, toSix, abi.encodeWithSelector(QuestVoteEnforcer.SessionTooDeep.selector, 6, 5));
+    }
+
+    /// A manager link signed before the domain tree reaches 5 levels for the owner's own votes: on the
+    /// DAO, as on 1155 (ADR 0152), a session 6 levels below it is out of reach.
+    function test_Depth_ShorterManagerTermsReachFiveLevelsForTheOwnVote() public {
+        (bytes32 four, bytes32[] memory toFour) = _deepTree(4);
+        (bytes32 five, bytes32[] memory toFive) = _deepTree(5);
+        QuestVoteEnforcer.ScheduleWitness memory none;
+        _hookLink(
+            _managerTerms(dao, CAP),
+            _argsPath(four, _one(entryA), none, none, toFour),
+            _deposit(wallet, vault.calculateTripleId(entryA, bestOf, four), STAKE),
+            va,
+            dm
+        );
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, five), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.SessionTooDeep.selector, 6, 5));
+        _hookLink(_managerTerms(dao, CAP), _argsPath(five, _one(entryA), none, none, toFive), exec, va, dm);
+    }
+
+    /// A manager link with every field takes the most, `MAX_PATH_HOPS`, and reaches a session 8 levels
+    /// below the DAO (ADR 0153).
+    function test_Depth_TheMostReachesEightLevels() public {
+        (bytes32 seven, bytes32[] memory toSeven) = _deepTree(7);
+        assertEq(toSeven.length, enforcer.MAX_PATH_HOPS());
+        QuestVoteEnforcer.ScheduleWitness memory none;
+        bytes memory args = _argsPath(seven, _one(entryA), none, none, toSeven);
+        bytes memory terms = abi.encode(wallet, dao, CAP, dm, bytes32(0), enforcer.MAX_PATH_HOPS(), bytes32(0));
+        _hookLink(terms, args, _deposit(wallet, vault.calculateTripleId(entryA, bestOf, seven), STAKE), va, dm);
+    }
+
+    /// A vote passes exactly when the session lies within the signed depth below the link's domain.
+    function testFuzz_Depth_AVotePassesExactlyWithinTheDepth(uint256 depthSeed, uint256 levelsSeed) public {
+        uint256 depth = bound(depthSeed, 0, 8);
+        uint256 levels = bound(levelsSeed, 1, 7);
+        _toWindow();
+        (bytes32 session, bytes32[] memory path) = _deepTree(levels);
+        bytes memory reason =
+            levels > depth ? abi.encodeWithSelector(QuestVoteEnforcer.SessionTooDeep.selector, levels, depth) : bytes("");
+        _deepVote(_treeTerms(collection, depth, bytes32(0)), session, path, reason);
+    }
+
+    ////////////////////////////// The snapshot root (ADRs 0151, 0154) //////////////////////////////
+
+    /// A leaf: the link's id hashed twice, as OpenZeppelin's `StandardMerkleTree` hashes one `bytes32`.
+    function _leaf(bytes32 link) internal pure returns (bytes32) {
+        return keccak256(bytes.concat(keccak256(abi.encode(link))));
+    }
+
+    /// OpenZeppelin's `MerkleProof` pair: sorted, then hashed.
+    function _pair(bytes32 a, bytes32 b) internal pure returns (bytes32) {
+        return a < b ? keccak256(abi.encode(a, b)) : keccak256(abi.encode(b, a));
+    }
+
+    function _proof(bytes32 a, bytes32 b) internal pure returns (bytes32[] memory proof) {
+        proof = new bytes32[](2);
+        proof[0] = a;
+        proof[1] = b;
+    }
+
+    /// The tree under the DAO as the app snapshots it at signing: the three links the admin holds,
+    /// quest and otherQuest to the quests, the quests to the DAO. Root `((l1, l2), l3)`.
+    function _snapshot()
+        internal
+        view
+        returns (bytes32 root, bytes32 l1, bytes32 l2, bytes32 l3)
     {
-        vm.assume(domain != dao && domain != collection && domain != quest);
-        _toWindow();
-        vault.setTermCreated(domain, created);
-        bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, domain));
-        _hook(_termsWith(domain, CAP), _args(quest, entryA), exec, delegate);
+        l1 = _leaf(vault.calculateTripleId(quest, subdomainOf, collection));
+        l2 = _leaf(vault.calculateTripleId(collection, isDomainOf, dao));
+        l3 = _leaf(vault.calculateTripleId(otherQuest, subdomainOf, collection));
+        root = _pair(_pair(l1, l2), l3);
     }
 
-    /// Depth 3 and below are not open (ADRs 0031, 0112): a domain other than the DAO, the
-    /// collection or the quest is refused even when `(quest, is subdomain of, domain)` exists,
-    /// which anyone can create (ADR 0134).
-    function test_RevertWhen_DomainIsATopicHoldingTheQuest() public {
-        _toWindow();
-        bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, topic));
-        _hook(_termsWith(topic, CAP), _args(quest, entryA), exec, delegate);
+    /// The args of a vote on `quest` up to the DAO, with each hop's proof under `_snapshot()`.
+    function _snapshotArgs() internal view returns (bytes memory) {
+        (, bytes32 l1, bytes32 l2, bytes32 l3) = _snapshot();
+        bytes32[][] memory proofs = new bytes32[][](2);
+        proofs[0] = _proof(l2, l3);
+        proofs[1] = _proof(l1, l3);
+        return _argsRaw(quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(2), proofs);
     }
 
-    function test_RevertWhen_QuestIsOutsideTheDomain() public {
+    function test_Snapshot_APathOfLinksInTheRootPasses() public {
         _toWindow();
+        (bytes32 root,,,) = _snapshot();
+        _hook(_treeTerms(dao, 5, root), _snapshotArgs(), _deposit(wallet, tripleA, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// The test the Mission 11 brief asks for (ADR 0151): a domain added after the signature
+    /// counts for nothing under the snapshot, and is covered at once on the live tree.
+    function test_RevertWhen_ADomainAddedAfterTheSnapshotIsVotedIn() public {
+        _toWindow();
+        (bytes32 root,,,) = _snapshot();
+        bytes32 term = _addBudget();
+        bytes32[][] memory proofs = new bytes32[][](2);
+        proofs[0] = new bytes32[](0);
+        proofs[1] = new bytes32[](0);
+        bytes memory args = _argsRaw(
+            round, _one(entryA), _witness(START, admin), _witness(END, admin), _budgetPath(), _hopAdmins(2), proofs
+        );
+        bytes memory exec = _deposit(wallet, term, STAKE);
+        bytes32 added = vault.calculateTripleId(round, subdomainOf, budget);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotInSnapshot.selector, added, root));
+        _hook(_treeTerms(dao, 5, root), args, exec, delegate);
+
+        _hook(_treeTerms(dao, 5, bytes32(0)), args, exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, round));
+    }
+
+    /// The hop into the delegation's domain is proven too, not only the hops further down: a quest
+    /// filed under the quests after the signature counts for nothing under the snapshot, and is
+    /// covered at once on the live tree (ADR 0151, finding D-2).
+    function test_RevertWhen_AQuestFiledAfterTheSnapshotIsVotedIn() public {
+        _toWindow();
+        bytes32 l1 = _leaf(vault.calculateTripleId(quest, subdomainOf, collection));
+        bytes32 l3 = _leaf(vault.calculateTripleId(otherQuest, subdomainOf, collection));
+        bytes32 root = _pair(l1, l3);
+        bytes32 filed = keccak256("quest filed after the snapshot");
+        bytes32 added = _link(filed, subdomainOf, collection, admin);
+        _schedule(filed, START, END, admin);
+        bytes32[][] memory proofs = new bytes32[][](1);
+        proofs[0] = new bytes32[](1);
+        proofs[0][0] = l3;
+        bytes memory args =
+            _argsRaw(filed, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(2), proofs);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, filed), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotInSnapshot.selector, added, root));
+        _hook(_treeTerms(collection, 5, root), args, exec, delegate);
+
+        _hook(_treeTerms(collection, 5, bytes32(0)), args, exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, filed));
+    }
+
+    /// The hops above the link's domain place it in the tree and are read on the live tree only: a
+    /// delegation on the quests snapshots the links under the quests, not the link to the DAO
+    /// (ADR 0154).
+    function test_Snapshot_TheHopsAboveTheDomainCountOnTheLiveTree() public {
+        _toWindow();
+        bytes32 l1 = _leaf(vault.calculateTripleId(quest, subdomainOf, collection));
+        bytes32 l3 = _leaf(vault.calculateTripleId(otherQuest, subdomainOf, collection));
+        bytes32 root = _pair(l1, l3);
+        bytes32[][] memory proofs = new bytes32[][](1);
+        proofs[0] = new bytes32[](1);
+        proofs[0][0] = l3;
+        bytes memory args =
+            _argsRaw(quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(2), proofs);
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, otherQuest));
-        _hook(_termsWith(otherQuest, CAP), _args(quest, entryA), exec, delegate);
+        _hook(_treeTerms(collection, 5, root), args, exec, delegate);
+
+        bytes32 top = vault.calculateTripleId(collection, isDomainOf, dao);
+        vault.setShares(admin, top, CURVE_ID, 0);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, top, admin));
+        _hookAs(manager, OTHER_HASH, _treeTerms(collection, 5, root), args, exec, delegate);
+    }
+
+    /// A proof that does not lead to the root fails, even for a link inside it.
+    function test_RevertWhen_AProofIsWrong() public {
+        _toWindow();
+        (bytes32 root, bytes32 l1,, bytes32 l3) = _snapshot();
+        bytes32[][] memory proofs = new bytes32[][](2);
+        proofs[0] = _proof(l3, l1);
+        proofs[1] = _proof(l1, l3);
+        bytes memory args =
+            _argsRaw(quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(2), proofs);
+        bytes32 first = vault.calculateTripleId(quest, subdomainOf, collection);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotInSnapshot.selector, first, root));
+        _hook(_treeTerms(dao, 5, root), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    function test_RevertWhen_ProofsAreFewerThanTheHopsBelowTheDomain() public {
+        _toWindow();
+        (bytes32 root,,,) = _snapshot();
+        bytes memory args = _argsRaw(
+            quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(2), new bytes32[][](1)
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ProofsMismatch.selector, 1, 2));
+        _hook(_treeTerms(dao, 5, root), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// One proof per hop below the domain, no more: a proof for the hop above it is refused.
+    function test_RevertWhen_ProofsCoverAHopAboveTheDomain() public {
+        _toWindow();
+        (bytes32 root,,,) = _snapshot();
+        bytes memory args = _argsRaw(
+            quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(2), new bytes32[][](2)
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ProofsMismatch.selector, 2, 1));
+        _hook(_treeTerms(collection, 5, root), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// The snapshot adds to the live checks: a link of the root no admin holds any more stops counting.
+    function test_RevertWhen_ALinkOfTheSnapshotIsNoLongerHeld() public {
+        _toWindow();
+        (bytes32 root,,,) = _snapshot();
+        bytes32 top = vault.calculateTripleId(collection, isDomainOf, dao);
+        vault.setShares(admin, top, CURVE_ID, 0);
+        bytes memory args = _snapshotArgs();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, top, admin));
+        _hook(_treeTerms(dao, 5, root), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// On the live tree the proofs are not read.
+    function test_Snapshot_ProofsAreReadOnlyUnderARoot() public {
+        _toWindow();
+        bytes32[][] memory junk = new bytes32[][](3);
+        bytes memory args =
+            _argsRaw(quest, _one(entryA), _witness(START, admin), _witness(END, admin), _questPath(), _hopAdmins(2), junk);
+        _hook(_treeTerms(dao, 5, bytes32(0)), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// The owner's own vote meets its manager link's root too.
+    function test_RevertWhen_OwnVoteLeavesTheManagerLinksSnapshot() public {
+        (bytes32 root,,,) = _snapshot();
+        bytes32 term = _addBudget();
+        bytes32[][] memory proofs = new bytes32[][](2);
+        QuestVoteEnforcer.ScheduleWitness memory none;
+        bytes memory args = _argsRaw(round, _one(entryA), none, none, _budgetPath(), _hopAdmins(2), proofs);
+        bytes memory terms = abi.encode(wallet, dao, CAP, dm, bytes32(0), uint256(8), root);
+        bytes32 added = vault.calculateTripleId(round, subdomainOf, budget);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotInSnapshot.selector, added, root));
+        _hookLink(terms, args, _deposit(wallet, term, STAKE), va, dm);
     }
 
     ////////////////////////////// The wallet as redeemer: delegated (ADR 0129) //////////////////////////////
@@ -1636,15 +2349,43 @@ contract QuestVoteEnforcerTest is Test {
     function test_RevertWhen_TheDefaultCurveMovesAndTheScheduleStaysOnTheOldOne() public {
         _toWindow();
         vault.setDefaultCurveId(2);
+        _holdTheQuestsLinksOn(2);
         bytes32 starts = vault.calculateTripleId(quest, startsOn, vault.calculateAtomId(bytes(vm.toString(START))));
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleNotHeld.selector, starts, admin));
         _hook(_terms(), _args(quest, entryA), _depositOn(tripleA, 2), delegate);
+    }
+
+    /// The admin holds the path of `quest` on `curveId` only.
+    function _holdTheQuestsLinksOn(uint256 curveId) internal {
+        bytes32 below = vault.calculateTripleId(quest, subdomainOf, collection);
+        bytes32 top = vault.calculateTripleId(collection, isDomainOf, dao);
+        vault.setShares(admin, below, CURVE_ID, 0);
+        vault.setShares(admin, top, CURVE_ID, 0);
+        vault.setShares(admin, below, curveId, 1);
+        vault.setShares(admin, top, curveId, 1);
+    }
+
+    /// The tree's links count on the default curve of the moment, as the schedules do: once
+    /// governance moves the default, the links on the old one stop every vote, own votes included,
+    /// until the admins hold them on the new one (ADR 0154).
+    function test_RevertWhen_TheDefaultCurveMovesAndTheLinksStayOnTheOldOne() public {
+        _toWindow();
+        vault.setDefaultCurveId(2);
+        bytes32 below = vault.calculateTripleId(quest, subdomainOf, collection);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, below, admin));
+        _hook(_terms(), _args(quest, entryA), _depositOn(tripleA, 2), delegate);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, below, admin));
+        _hookLink(_managerTerms(dao, CAP), _argsWithoutSchedule(quest, entryA), _depositOn(tripleA, 2), va, dm);
+
+        _holdTheQuestsLinksOn(2);
+        _hookLink(_managerTerms(dao, CAP), _argsWithoutSchedule(quest, entryA), _depositOn(tripleA, 2), va, dm);
     }
 
     /// The same vote counts once the admin holds both dates on the new default only.
     function test_Delegate_VotesOnceTheScheduleIsHeldOnTheNewDefaultCurve() public {
         _toWindow();
         vault.setDefaultCurveId(2);
+        _holdTheQuestsLinksOn(2);
         bytes32 starts = vault.calculateTripleId(quest, startsOn, vault.calculateAtomId(bytes(vm.toString(START))));
         bytes32 ends = vault.calculateTripleId(quest, endsOn, vault.calculateAtomId(bytes(vm.toString(END))));
         vault.setShares(admin, starts, CURVE_ID, 0);
@@ -1825,7 +2566,7 @@ contract QuestVoteEnforcerTest is Test {
     /// An end earlier than DELEGATE_CLOSES reverts with the window error, never an underflow panic.
     function test_RevertWhen_EndIsBeforeTheClosingOffset() public {
         bytes32 early = keccak256("early quest");
-        vault.setTermCreated(vault.calculateTripleId(early, subdomainOf, collection), true);
+        _link(early, subdomainOf, collection, admin);
         bytes32 term = vault.calculateTripleId(entryA, bestOf, early);
         _schedule(early, 0, CLOSES - 1, admin);
         vm.warp(OPENS);
@@ -1861,7 +2602,7 @@ contract QuestVoteEnforcerTest is Test {
     /// Schedules a fresh quest of the collection with `[start, end]` held by the admin.
     function _freshQuest(uint256 start, uint256 end) internal returns (bytes32 q, bytes32 term) {
         q = keccak256(abi.encode("window quest", start, end));
-        vault.setTermCreated(vault.calculateTripleId(q, subdomainOf, collection), true);
+        _link(q, subdomainOf, collection, admin);
         term = vault.calculateTripleId(entryA, bestOf, q);
         _schedule(q, start, end, admin);
     }
@@ -2054,23 +2795,41 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_termsWith(dao, CAP), _args(quest, entryA), exec, delegate);
     }
 
+    /// `otherQuest` hangs from nothing under `quest`: its path to the DAO does not cross `quest`, and
+    /// no path through `quest` reaches it.
     function test_RevertWhen_DelegateVotesOutsideTheDomain() public {
         _toWindow();
         bytes32 term = vault.calculateTripleId(entryA, bestOf, otherQuest);
         bytes memory exec = _deposit(wallet, term, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, otherQuest, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _hook(_termsWith(quest, CAP), _args(otherQuest, entryA), exec, delegate);
+
+        bytes memory throughQuest = _argsPath(
+            otherQuest, _one(entryA), _witness(START, admin), _witness(END, admin), _three(quest, collection, dao)
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, otherQuest, subdomainOf, quest));
+        _hook(_termsWith(quest, CAP), throughQuest, exec, delegate);
     }
 
-    /// The domain escape (ADR 0031): anyone can create `(otherQuest, best of, quest)`; a delegation
-    /// scoped to `quest` (depth 1) still refuses a vote on `otherQuest`.
+    /// The domain escape (ADR 0031): anyone can create `(otherQuest, is subdomain of, quest)`; a
+    /// delegation scoped to `quest` counts it only once an admin holds it (ADR 0150).
     function test_RevertWhen_DelegateLinksAnotherQuestUnderTheDomain() public {
         _toWindow();
-        vault.setTermCreated(vault.calculateTripleId(otherQuest, bestOf, quest), true);
+        bytes32 link = vault.calculateTripleId(otherQuest, subdomainOf, quest);
+        vault.setTermCreated(link, true);
+        vault.setVaultType(link, 1);
+        vault.setShares(stranger, link, CURVE_ID, 1);
         bytes32 term = vault.calculateTripleId(entryA, bestOf, otherQuest);
         bytes memory exec = _deposit(wallet, term, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, otherQuest, quest));
-        _hook(_termsWith(quest, CAP), _args(otherQuest, entryA), exec, delegate);
+        bytes memory args = _argsPath(
+            otherQuest, _one(entryA), _witness(START, admin), _witness(END, admin), _three(quest, collection, dao)
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, link, admin));
+        _hook(_termsWith(quest, CAP), args, exec, delegate);
+
+        vault.setShares(admin, link, CURVE_ID, 1);
+        _hook(_termsWith(quest, CAP), args, exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, otherQuest));
     }
 
 
@@ -2183,6 +2942,7 @@ contract QuestVoteEnforcerTest is Test {
     /// default is refused and the new one passes.
     function test_OwnVote_FollowsALiveDefaultCurveChange() public {
         vault.setDefaultCurveId(2);
+        _holdTheQuestsLinksOn(2);
         bytes memory terms = _managerTerms(collection, CAP);
         bytes memory args = _argsWithoutSchedule(quest, entryA);
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
@@ -2209,28 +2969,173 @@ contract QuestVoteEnforcerTest is Test {
         _hookLink(_managerTerms(dao, CAP), _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
     }
 
+    /// The own vote needs its path too: the manager link's domain bounds every voice.
     function test_RevertWhen_OwnVoteIsOutsideTheDomain() public {
         bytes memory terms = _managerTerms(otherQuest, CAP);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, otherQuest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, otherQuest));
         _hookLink(terms, _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
+    }
+
+    /// A manager link on the DAO reaches a domain the Safe adds later, for the owner's own votes too
+    /// (ADRs 0150, 0152).
+    function test_OwnVote_ReachesADomainAddedAfterTheDeployment() public {
+        bytes32 term = _addBudget();
+        QuestVoteEnforcer.ScheduleWitness memory none;
+        bytes memory args = _argsPath(round, _one(entryA), none, none, _budgetPath());
+        _hookLink(_managerTerms(dao, CAP), args, _deposit(wallet, term, STAKE), va, dm);
     }
 
     function test_RevertWhen_OwnVoteIsOnATermOutsideTheQuest() public {
         bytes32 term = keccak256("not an entry");
         bytes memory terms = _managerTerms(collection, CAP);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, term, entryA, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnEntry.selector, term, entryA, quest));
         _hookLink(terms, _argsWithoutSchedule(quest, entryA), _deposit(wallet, term, STAKE), va, dm);
     }
 
     /// A delegate's vote through the manager link: every check but the use flag (spec ADR 0033).
+    /// Each passes after an enforced delegation the owner's delegation account signed ran first in
+    /// its redemption, as the DelegationManager runs the hooks leaf to root (ADR 0167).
     function test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent() public {
         _toWindow();
         bytes memory terms = _managerTerms(collection, CAP);
+        _hookChild(keccak256("child 1"), dm);
         vm.recordLogs();
         _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+        assertEq(vm.getRecordedLogs().length, 0, "manager link emitted");
+        _hookChildFor(keccak256("child 2"), dm, stranger);
+        vm.recordLogs();
         _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, stranger);
         assertEq(vm.getRecordedLogs().length, 0, "manager link emitted");
         assertFalse(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// Finding I-1 (ADR 0167): no link below the manager link ran the enforcer, so no delegation
+    /// would be marked used.
+    function test_RevertWhen_ManagerLinkDelegatedVoteHasNoEnforcedLinkBelow() public {
+        _toWindow();
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// Finding I-1: the record of one enforced link serves one manager link.
+    function test_RevertWhen_TheRecordOfAnEnforcedLinkIsUsedTwice() public {
+        _toWindow();
+        bytes memory terms = _managerTerms(collection, CAP);
+        _hookChild(HASH, dm);
+        _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+        _expectUnenforced();
+        _hookLink(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// Finding I-1: an enforced link another account signed does not count, a delegate's relay
+    /// included.
+    function test_RevertWhen_TheEnforcedLinkIsNotTheDelegationAccountsOwn() public {
+        _toWindow();
+        _hookChild(HASH, stranger);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// Finding I-1: `afterHook` clears a record no manager link consumed, so it cannot serve a
+    /// later redemption.
+    function test_RevertWhen_TheRecordWasClearedByAfterHook() public {
+        _toWindow();
+        _hookChild(HASH, dm);
+        vm.prank(manager);
+        enforcer.afterHook(_terms(), "", singleMode, "", HASH, dm, delegate);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// Finding H-1 (ADR 0169): the record holds the vote its link checked, so a manager link that
+    /// casts another vote in the same redemption, as a chain redeemed from inside another would,
+    /// finds none.
+    function testFuzz_RevertWhen_TheRecordIsForAnotherVote(uint256 stake) public {
+        stake = bound(stake, 1, CAP);
+        vm.assume(stake != STAKE);
+        _toWindow();
+        _hookChild(HASH, dm);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, stake), va, delegate);
+    }
+
+    /// Finding H-1 (ADR 0169): the record holds the redeemer of the redemption that wrote it, so a
+    /// manager link another account redeems, as the contract that starts a nested redemption
+    /// does, finds none.
+    function testFuzz_RevertWhen_TheRecordIsForAnotherRedeemer(address redeemer) public {
+        vm.assume(redeemer != delegate && redeemer != dm);
+        _toWindow();
+        _hookChild(HASH, dm);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, redeemer);
+    }
+
+    /// Finding J-3 (ADR 0169): the record holds the vote's call data, so a manager link that casts
+    /// the same stake for the same redeemer on another entry of the quest finds none.
+    function test_RevertWhen_TheRecordIsForTheSameStakeOnAnotherEntry() public {
+        _toWindow();
+        _hookChild(HASH, dm);
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryB), _deposit(wallet, tripleB, STAKE), va, delegate);
+    }
+
+    /// Finding J-3 (ADR 0169): the record holds every word of the execution, its last one included,
+    /// so the same vote with another minimum of shares finds none.
+    function testFuzz_RevertWhen_TheRecordIsForAnotherMinimumOfShares(uint256 minShares) public {
+        vm.assume(minShares != 0);
+        _toWindow();
+        _hookChild(HASH, dm);
+        bytes memory exec = _exec(STAKE, abi.encodeCall(IMultiVault.deposit, (wallet, tripleA, CURVE_ID, minShares)));
+        _expectUnenforced();
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), exec, va, delegate);
+    }
+
+    /// `afterHook` writes under its caller only: any other account clears nothing the
+    /// DelegationManager recorded, and emits nothing (ADR 0167).
+    function testFuzz_AfterHook_ByAnotherCallerClearsNoRecord(address caller, address delegator) public {
+        vm.assume(caller != manager);
+        _toWindow();
+        _hookChild(HASH, dm);
+        vm.recordLogs();
+        vm.prank(caller);
+        enforcer.afterHook(_terms(), "", singleMode, "", HASH, delegator, delegate);
+        assertEq(vm.getRecordedLogs().length, 0, "afterHook emitted");
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// The DelegationManager's `afterHook` clears the record of its own delegator only.
+    function testFuzz_AfterHook_ClearsOnlyTheRecordOfItsDelegator(address delegator) public {
+        vm.assume(delegator != dm);
+        _toWindow();
+        _hookChild(HASH, dm);
+        vm.prank(manager);
+        enforcer.afterHook(_terms(), "", singleMode, "", HASH, delegator, delegate);
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, delegate);
+    }
+
+    /// An own vote needs no enforced link below: the manager link redeemed by the delegation account
+    /// it names checks no record (ADRs 0033, 0167).
+    function test_OwnVote_NeedsNoEnforcedLinkBelow() public {
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
+    }
+
+    /// A delegation the owner's delegation account signed, run as the DelegationManager runs the
+    /// link below a manager link, for `delegate`.
+    function _hookChild(bytes32 delegationHash, address delegator) internal {
+        _hookChildFor(delegationHash, delegator, delegate);
+    }
+
+    /// `_hookChild` in a redemption `redeemer` started: every hook of one chain receives the same
+    /// redeemer and execution.
+    function _hookChildFor(bytes32 delegationHash, address delegator, address redeemer) internal {
+        bytes memory args = _args(quest, entryA);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.prank(manager);
+        enforcer.beforeHook(_terms(), args, singleMode, exec, delegationHash, delegator, redeemer);
+    }
+
+    function _expectUnenforced() internal {
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, dm));
     }
 
     function test_RevertWhen_ManagerLinkDelegatedVoteExceedsTheCap() public {

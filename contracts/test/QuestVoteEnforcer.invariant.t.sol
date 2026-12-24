@@ -169,13 +169,13 @@ contract QuestVoteEnforcerHandler is Test {
 
     /// @notice An own vote: the wallet's delegation manager redeems the manager link alone, on any
     ///         quest, for any value up to ten caps, a deposit or a redemption, on the default
-    ///         curve or another, at any time. Its rules (spec ADRs 0033, 0128) accept it exactly
-    ///         when the enforcer is unpaused and it deposits on the default curve; it never sets a
-    ///         flag.
+    ///         curve or another, at any time. Its rules (spec ADRs 0033, 0128, 0154) accept it
+    ///         exactly when the enforcer is unpaused, it deposits on the default curve and the
+    ///         admin holding the quest's path to the DAO is listed; it never sets a flag.
     function ownVote(uint256 questSeed, uint256 value, uint256 kindSeed) external {
         uint256 q = questSeed % 2;
         (bool redeem, uint256 curve) = _kind(kindSeed);
-        bool expected = !enforcer.paused() && !redeem && curve == CURVE_ID;
+        bool expected = !enforcer.paused() && !redeem && curve == CURVE_ID && enforcer.isAdmin(admin);
         bool accepted = _ownVoteHook(q, _exec(q, bound(value, 0, 10 * CAP), kindSeed));
         // Counted rather than asserted: a failed assertion in a handler is one more revert to the
         // fuzzer (`fail_on_revert` is off), and the invariant below reads the count.
@@ -264,15 +264,26 @@ contract QuestVoteEnforcerHandler is Test {
         }
     }
 
-    function _args(bytes32 questId) internal view returns (bytes memory) {
+    /// The args of a vote on `sessionId`, with its path up to the DAO, each hop the admin's
+    /// (spec ADR 0154).
+    function _args(bytes32 sessionId) internal view returns (bytes memory) {
         bytes32[] memory entries = new bytes32[](1);
         entries[0] = entry;
+        bytes32[] memory path = new bytes32[](2);
+        path[0] = enforcer.COLLECTION_ID();
+        path[1] = enforcer.DAO_ID();
+        address[] memory hopAdmins = new address[](2);
+        hopAdmins[0] = admin;
+        hopAdmins[1] = admin;
         return abi.encode(
             QuestVoteEnforcer.Args({
-                questId: questId,
+                sessionId: sessionId,
                 entryIds: entries,
                 startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(start)), admin: admin}),
-                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(end)), admin: admin})
+                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(end)), admin: admin}),
+                path: path,
+                hopAdmins: hopAdmins,
+                proofs: new bytes32[][](0)
             })
         );
     }
@@ -294,6 +305,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         MockMultiVault vault = new MockMultiVault();
         bytes32 bestOf = keccak256("best of");
         bytes32 subdomainOf = keccak256("is subdomain of");
+        bytes32 isDomainOf = keccak256("is domain of");
         bytes32 dao = keccak256("(DAO, of, intuition.box)");
         bytes32 collection = keccak256("Intuition.box Quest");
         bytes32 startsOn = keccak256("starts_on");
@@ -304,6 +316,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         admins[0] = admin;
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
+        vault.setTermCreated(isDomainOf, true);
         vm.etch(manager, hex"00");
         QuestVoteEnforcer enforcer = EnforcerProxy.deploy(
             new QuestVoteEnforcer(),
@@ -314,6 +327,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
                 collectionId: collection,
                 bestOfId: bestOf,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: startsOn,
                 endsOnId: endsOn,
                 delegateOpens: OPENS,
@@ -325,9 +339,12 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
             admins
         );
 
+        // The tree (spec ADRs 0134, 0150): the admin holds the quests' link to the DAO and each
+        // quest's link to the quests.
+        _link(vault, collection, isDomainOf, dao, admin);
         bytes32[2] memory quests = [keccak256("quest 1"), keccak256("quest 2")];
         for (uint256 i; i < 2; ++i) {
-            vault.setTermCreated(vault.calculateTripleId(quests[i], subdomainOf, collection), true);
+            _link(vault, quests[i], subdomainOf, collection, admin);
             _date(vault, quests[i], startsOn, START, admin);
             _date(vault, quests[i], endsOn, END, admin);
         }
@@ -347,6 +364,13 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
             END
         );
         targetContract(address(handler));
+    }
+
+    function _link(MockMultiVault vault, bytes32 child, bytes32 predicate, bytes32 parent, address holder) internal {
+        bytes32 link = vault.calculateTripleId(child, predicate, parent);
+        vault.setTermCreated(link, true);
+        vault.setVaultType(link, 1);
+        vault.setShares(holder, link, 1, 1);
     }
 
     function _date(MockMultiVault vault, bytes32 quest, bytes32 predicate, uint256 timestamp, address holder)
@@ -397,8 +421,9 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertEq(handler.delegatedWithUnlistedAdmin(), 0);
     }
 
-    /// An own vote passes at any time, above the cap and whatever admin is listed, exactly when the
-    /// enforcer is unpaused and it deposits on the default curve (spec ADRs 0033, 0128).
+    /// An own vote passes at any time and above the cap, exactly when the enforcer is unpaused, it
+    /// deposits on the default curve and the admin holding its path is listed (spec ADRs 0033,
+    /// 0128, 0154).
     function invariant_AnOwnVoteFollowsItsRules() public view {
         assertEq(handler.ownVoteMismatches(), 0);
     }

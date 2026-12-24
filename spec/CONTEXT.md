@@ -56,23 +56,29 @@ _Avoid_: challenge, hackathon, bounty.
 **Proposal**: a quest on the Intuition.box Quest list that no admin has scheduled yet.
 _Avoid_: draft, candidate quest.
 
+**Scheduled domain**: a domain whose `starts_on` and `ends_on` timestamp atoms an admin holds
+shares on; its dates open and close its session, and its entries are the votes (ADR 0150). A
+scheduled quest is one.
+_Avoid_: active domain, round (in the code).
+
 **Scheduled quest**: a quest whose `starts_on` and `ends_on` timestamp atoms an admin holds
-shares on; its dates open and close its session.
+shares on; its dates open and close its session. It is a scheduled domain of the quests.
 _Avoid_: active quest, live quest.
 
 **Admin**: a wallet in `VITE_QUEST_ADMINS`, also listed in `QuestVoteEnforcer`; it schedules
 quests, sets rewards and approves members.
 _Avoid_: verifier, moderator.
 
-**Session**: the period between a scheduled quest's start and end, during which votes on it
-count.
+**Session**: the period between a scheduled domain's start and end, a quest's or any other's,
+during which votes on it count (ADR 0150).
 _Avoid_: round, phase.
 
-**Delegation window**: from a quest's start + 3 days to its end − 1 day, when delegates may vote.
+**Delegation window**: from a session's start + 3 days to its end − 1 day, when delegates may
+vote.
 _Avoid_: phase 2, delegate phase.
 
-**Entry**: a deliverable submitted to a quest with an `(entry, best of, quest)` claim; anyone may
-submit one.
+**Entry**: a deliverable submitted to a quest, or an item of any scheduled domain, with an
+`(entry, best of, scheduled domain)` claim; anyone may submit one.
 _Avoid_: submission, project.
 
 ## People
@@ -164,13 +170,23 @@ _Avoid_: session key, embedded wallet.
 **Relay**: a delegation a delegate signs with its wallet to pass on a voice it carries.
 _Avoid_: sub-delegation (fine in prose), redelegation.
 
-**Domain**: what a delegation covers, at one of three levels: the DAO (the triple
-`(DAO, of, intuition.box)`: every DAO vote, quests for now), the quests collection (the
-`Intuition.box Quest` atom: every quest), or one quest (ADRs 0031, 0112).
+**Domain**: a node of the DAO's tree, read from the graph: the DAO itself (the triple
+`(DAO, of, intuition.box)`, the root), a domain hanging from it by `is domain of` (the quests,
+later the others), or a subdomain below by `is subdomain of` at any depth (each quest is one).
+Only the links an admin holds count. A delegation covers its domain and every domain under it,
+within its depth (ADRs 0134, 0150). It names a domain hanging from the DAO or one below it, never
+the DAO, which only the manager link names (ADR 0155).
 _Avoid_: scope (fine in prose), topic.
 
+**Path**: the domains above a vote's session, nearest first, up to the DAO. Each step up is a
+hop, the link between two domains, and names the listed admin who holds it on the default curve.
+The redeemer gives the path, and every link of the chain checks it whole (ADRs 0150, 0154). The
+enforcer on the quests reads past it (ADR 0157).
+_Avoid_: route, branch, chain (a chain is the delegations', leaf to root).
+
 **Timelock**: the OpenZeppelin `TimelockController` through which alone `QuestVoteEnforcer` is
-upgraded; an upgrade the Safe queues runs 7 days later at the earliest (ADR 0110).
+upgraded; an upgrade the Safe queues runs once the Timelock's delay has passed: 0 at the launch,
+7 days once the Safe raises it (ADRs 0110, 0132).
 _Avoid_: upgrader, proxy admin, governor.
 
 **Pauser**: the account that can pause and unpause every vote made through `QuestVoteEnforcer`

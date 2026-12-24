@@ -12,6 +12,7 @@ import {MultiSigDeleGator} from "@delegation-framework/MultiSigDeleGator.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
 import {EnforcerProxy} from "../utils/EnforcerProxy.sol";
+import {NestingEnforcerMock} from "../mocks/NestingEnforcerMock.sol";
 import {PermissiveEnforcerMock} from "../mocks/PermissiveEnforcerMock.sol";
 import {DelegationFork} from "./DelegationFork.sol";
 
@@ -29,11 +30,10 @@ contract DelegationManagerForkTest is DelegationFork {
     bytes32 internal constant TESTNET_COLLECTION = 0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659;
     uint256 internal constant OWNERS = 8;
 
-    // Testnet has no DAO triple, so the fork creates one (fork state only).
-    bytes32 internal dao;
-    // Nor an `is subdomain of` atom until the graph script creates it (spec ADR 0134): a fixture
-    // atom stands in.
+    // Testnet has no `is subdomain of` nor `is domain of` atom until the graph script creates them
+    // (spec ADRs 0134, 0154): fixture atoms stand in.
     bytes32 internal subdomainOf;
+    bytes32 internal isDomainOf;
     bytes32 internal quest;
     bytes32 internal quest2;
     bytes32 internal triple1;
@@ -59,6 +59,7 @@ contract DelegationManagerForkTest is DelegationFork {
 
         address fixtures = makeAddr("fixtureCreator");
         vm.deal(fixtures, 100 ether);
+        // Testnet has no DAO triple, so the fork creates one (fork state only).
         dao = _triple(
             fixtures,
             _atom(fixtures, "delegation-manager-fork-fixture: DAO"),
@@ -66,6 +67,7 @@ contract DelegationManagerForkTest is DelegationFork {
             _atom(fixtures, "delegation-manager-fork-fixture: intuition.box")
         );
         subdomainOf = _atom(fixtures, "delegation-manager-fork-fixture: is subdomain of");
+        isDomainOf = _atom(fixtures, "delegation-manager-fork-fixture: is domain of");
 
         admin = makeAddr("questAdmin1");
         address[] memory admins = new address[](1);
@@ -79,6 +81,7 @@ contract DelegationManagerForkTest is DelegationFork {
                 collectionId: collection,
                 bestOfId: BEST_OF,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: STARTS_ON,
                 endsOnId: ENDS_ON,
                 delegateOpens: OPENS,
@@ -95,12 +98,13 @@ contract DelegationManagerForkTest is DelegationFork {
         quest = _atom(fixtures, "delegation-manager-fork-fixture: quest");
         quest2 = _atom(fixtures, "delegation-manager-fork-fixture: quest 2");
         entry1 = _atom(fixtures, "delegation-manager-fork-fixture: entry 1");
-        // Each quest was a proposal, then an admin scheduled it and it became one of the quests
-        // (spec ADR 0134).
+        // Each quest was a proposal, then an admin scheduled it and it became one of the quests,
+        // which hang from the DAO, by links the admin holds (spec ADRs 0134, 0150, 0154).
         _triple(fixtures, quest, BEST_OF, collection);
         _triple(fixtures, quest2, BEST_OF, collection);
-        _triple(fixtures, quest, subdomainOf, collection);
-        _triple(fixtures, quest2, subdomainOf, collection);
+        _linkBy(admin, collection, isDomainOf, dao);
+        _linkBy(admin, quest, subdomainOf, collection);
+        _linkBy(admin, quest2, subdomainOf, collection);
         triple1 = _triple(fixtures, entry1, BEST_OF, quest);
         quest2Triple = _triple(fixtures, entry1, BEST_OF, quest2);
 
@@ -370,7 +374,7 @@ contract DelegationManagerForkTest is DelegationFork {
     function test_Fork_RevertWhen_QuestScopedDelegationVotesElsewhere() public {
         Delegation memory d = _delegate(max, saulo.dm, quest, CAP, 1);
         bytes[] memory ctx = _asList(_context(_chain2(d, _link(max)), _args(quest2)));
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _redeemAs(saulo.dm, ctx, _asList(_depositExec(max.wallet, quest2Triple, VOTE)));
     }
 
@@ -703,17 +707,109 @@ contract DelegationManagerForkTest is DelegationFork {
     /// I-1 (the secure workflow pass, `contracts/audits/`): the manager link sets no flag (spec ADR
     /// 0033), so "once per quest" rests on the enforcer each delegation carries. A delegation the
     /// delegation account signs without it (an agent signer, spec ADR 0105, a client bug, a stolen
-    /// browser key) votes again on one quest. Property: one delegated execution per delegation and
-    /// quest. The app and the chain verification always add the enforcer; a flag on the manager
-    /// link would close it.
-    function test_Fork_OpenFinding_I1_OneDelegatedVotePerQuestEvenWithoutTheCaveatOnTheDelegation() public {
-        vm.skip(true, "I-1: once per quest rests on the enforcer each delegation carries");
+    /// browser key) casts no delegated vote: the manager link requires the link below it to have
+    /// run the enforcer in the same redemption (spec ADR 0167).
+    function test_Fork_RevertWhen_ADelegationBelowTheManagerLinkCarriesNoEnforcer() public {
         Delegation memory bare =
             _sign(max.keyPk, _delegation(max.dm, saulo.dm, _hash(_link(max)), new Caveat[](0), 104));
         bytes memory ctx = _context(_chain2(bare, _link(max)), _args(quest));
         bytes memory exec = _depositExec(max.wallet, triple1, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, max.dm));
         _redeemAs(saulo.dm, _asList(ctx), _asList(exec));
-        vm.expectPartialRevert(QuestVoteEnforcer.DelegationAlreadyUsed.selector);
+    }
+
+    /// I-1, two chains in one call: the record the enforced chain leaves is used up by its own
+    /// manager link, so the bare chain after it in the same redemption is still refused (spec ADR
+    /// 0167).
+    function test_Fork_RevertWhen_ABareChainRidesAnEnforcedOneInTheSameCall() public {
+        Delegation memory enforced = _delegate(max, saulo.dm, collection, CAP, 105);
+        Delegation memory bare =
+            _sign(max.keyPk, _delegation(max.dm, saulo.dm, _hash(_link(max)), new Caveat[](0), 106));
+        bytes memory exec = _depositExec(max.wallet, triple1, VOTE);
+        bytes[] memory ctxs = new bytes[](2);
+        ctxs[0] = _context(_chain2(enforced, _link(max)), _args(quest));
+        ctxs[1] = _context(_chain2(bare, _link(max)), _args(quest));
+        bytes[] memory execs = new bytes[](2);
+        execs[0] = exec;
+        execs[1] = exec;
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, max.dm));
+        _redeemAs(saulo.dm, ctxs, execs);
+    }
+
+    /// H-1 (the reviewer's pass of the I-1 fix): `redeemDelegations` takes no reentrancy guard, so a
+    /// caveat's hook can redeem a second chain while the first one's records live. A hook saulo
+    /// signs on his voice redeems, inside max's relay of it, a bare delegation of max's delegation
+    /// account over max's manager link, on another quest. The record of max's relay holds the
+    /// relay's redeemer and vote (spec ADR 0169), so the bare chain finds none it matches, and the
+    /// whole redemption reverts.
+    function test_Fork_RevertWhen_AChainRedeemedInsideAnotherSpendsItsRecord() public {
+        NestingEnforcerMock nester = new NestingEnforcerMock(MANAGER);
+        Caveat[] memory cav = new Caveat[](2);
+        cav[0] = _qve(saulo.wallet, collection, CAP);
+        cav[1] = Caveat({enforcer: address(nester), terms: "", args: ""});
+        Delegation memory voice = _sign(saulo.keyPk, _delegation(saulo.dm, max.dm, _hash(_link(saulo)), cav, 201));
+        Delegation memory relay = _relay(max, voice, saulo.dm, collection, CAP, 202);
+        Delegation memory bare =
+            _sign(max.keyPk, _delegation(max.dm, address(nester), _hash(_link(max)), new Caveat[](0), 203));
+        nester.arm(_context(_chain2(bare, _link(max)), _args(quest2)), _depositExec(max.wallet, quest2Triple, VOTE));
+        bytes memory ctx = _context(_chain3(relay, voice, _link(saulo)), _args(quest));
+        bytes memory exec = _depositExec(saulo.wallet, triple1, VOTE);
+        uint256 budget = max.va.balance;
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, max.dm));
         _redeemAs(saulo.dm, _asList(ctx), _asList(exec));
+        assertEq(max.va.balance, budget, "max's voting account paid a vote");
+        assertFalse(enforcer.isUsed(address(MANAGER), _hash(relay), quest), "the relay is flagged");
+    }
+
+    /// H-1 with the hook on max's own relay, over a voice the app signs: the nested chain's vote is
+    /// for max's wallet, the relay's for saulo's, so the record does not match (spec ADR 0169).
+    function test_Fork_RevertWhen_AChainRedeemedInsideTheAccountsOwnRelaySpendsItsRecord() public {
+        NestingEnforcerMock nester = new NestingEnforcerMock(MANAGER);
+        Delegation memory voice = _delegate(saulo, max.dm, collection, CAP, 301);
+        Caveat[] memory cav = new Caveat[](2);
+        cav[0] = _qve(saulo.wallet, collection, CAP);
+        cav[1] = Caveat({enforcer: address(nester), terms: "", args: ""});
+        Delegation memory relay = _sign(max.keyPk, _delegation(max.dm, saulo.dm, _hash(voice), cav, 302));
+        Delegation memory bare =
+            _sign(max.keyPk, _delegation(max.dm, address(nester), _hash(_link(max)), new Caveat[](0), 303));
+        nester.arm(_context(_chain2(bare, _link(max)), _args(quest2)), _depositExec(max.wallet, quest2Triple, VOTE));
+        bytes memory ctx = _context(_chain3(relay, voice, _link(saulo)), _args(quest));
+        bytes memory exec = _depositExec(saulo.wallet, triple1, VOTE);
+        uint256 budget = max.va.balance;
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, max.dm));
+        _redeemAs(saulo.dm, _asList(ctx), _asList(exec));
+        assertEq(max.va.balance, budget, "max's voting account paid a vote");
+    }
+
+    /// H-1, the vote repeated: max's voice goes to saulo, back to max and on to z, so the chain holds
+    /// two enforced links of max's delegation account. Unarmed, it votes once. Armed, saulo's hook
+    /// redeems a bare chain casting the very vote z casts: the record of max's relay to z holds z's
+    /// delegation account as the redeemer, and the bare chain's redeemer is the hook (spec ADR 0169).
+    function test_Fork_RevertWhen_AChainRedeemedInsideACycleRepeatsItsVote() public {
+        NestingEnforcerMock nester = new NestingEnforcerMock(MANAGER);
+        Delegation memory toSaulo = _delegate(max, saulo.dm, collection, CAP, 401);
+        Caveat[] memory cav = new Caveat[](2);
+        cav[0] = _qve(max.wallet, collection, CAP);
+        cav[1] = Caveat({enforcer: address(nester), terms: "", args: ""});
+        Delegation memory backToMax = _sign(saulo.keyPk, _delegation(saulo.dm, max.dm, _hash(toSaulo), cav, 402));
+        Delegation memory toZ = _relay(max, backToMax, z.dm, collection, CAP, 403);
+        Delegation memory bare =
+            _sign(max.keyPk, _delegation(max.dm, address(nester), _hash(_link(max)), new Caveat[](0), 404));
+        Delegation[] memory chain = new Delegation[](4);
+        chain[0] = toZ;
+        chain[1] = backToMax;
+        chain[2] = toSaulo;
+        chain[3] = _link(max);
+        uint256 budget = max.va.balance;
+
+        _redeemAs(z.dm, _asList(_context(chain, _args(quest2))), _asList(_depositExec(max.wallet, quest2Triple, VOTE)));
+        assertEq(max.va.balance, budget - VOTE, "the cycle's chain did not vote once");
+
+        bytes memory exec = _depositExec(max.wallet, triple1, VOTE);
+        nester.arm(_context(_chain2(bare, _link(max)), _args(quest)), exec);
+        bytes memory ctx = _context(chain, _args(quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationWithoutEnforcer.selector, max.dm));
+        _redeemAs(z.dm, _asList(ctx), _asList(exec));
+        assertEq(max.va.balance, budget - VOTE, "max's voting account paid the repeated vote");
     }
 }

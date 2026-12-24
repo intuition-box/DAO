@@ -4,6 +4,7 @@ pragma solidity >=0.8.23 <0.9.0;
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
+import {ModeCode} from "@delegation-framework/utils/Types.sol";
 
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
@@ -25,7 +26,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
     bytes32 internal constant PAUSABLE = 0xcd5ed15c6e187e77e9aee88184c21f4f2182ab5827cb3b7e07fbedcd63f03300;
     bytes32 internal constant INITIALIZABLE = 0xf0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a00;
     /// The number of slots `QuestVoteEnforcerStorage` takes from `NAMESPACE`.
-    uint256 internal constant MEMBER_SLOTS = 13;
+    uint256 internal constant MEMBER_SLOTS = 15;
 
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -45,6 +46,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
         vault = new MockMultiVault();
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
+        vault.setTermCreated(keccak256("is domain of"), true);
         address[] memory admins = new address[](1);
         admins[0] = admin;
         vm.etch(delegationManager, hex"00");
@@ -58,6 +60,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
                 collectionId: collection,
                 bestOfId: keccak256("best of"),
                 subdomainOfId: keccak256("is subdomain of"),
+                isDomainOfId: keccak256("is domain of"),
                 startsOnId: keccak256("starts_on"),
                 endsOnId: keccak256("ends_on"),
                 delegateOpens: OPENS,
@@ -127,6 +130,29 @@ contract QuestVoteEnforcerLayoutTest is Test {
     /// The `is subdomain of` setting (spec ADR 0134) is appended after `delegationManager`, at offset 12.
     function test_Layout_SubdomainOfIsAppendedAtOffset12() public view {
         assertEq(_at(12), keccak256("is subdomain of"), "subdomainOfId");
+    }
+
+    /// The `is domain of` setting (spec ADR 0150) is appended after `subdomainOfId`, at offset 13, and
+    /// `initialize` sets it with the other settings (spec ADR 0166).
+    function test_Layout_IsDomainOfIsAppendedAtOffset13() public view {
+        assertEq(_at(13), keccak256("is domain of"), "isDomainOfId");
+    }
+
+    /// `checkedLink` (spec ADR 0167) is the nested mapping at offset 14, keyed by the
+    /// DelegationManager then the delegator: the record written at its slot is the one `afterHook`
+    /// clears, and nothing else.
+    function test_Layout_CheckedLinkIsTheNestedMappingAtOffset14() public {
+        address delegator = makeAddr("delegationAccount");
+        bytes32 byManager = keccak256(abi.encode(delegationManager, bytes32(uint256(NAMESPACE) + 14)));
+        bytes32 slot = keccak256(abi.encode(delegator, byManager));
+        vm.store(address(enforcer), slot, bytes32(uint256(1)));
+        bytes32 other = keccak256(abi.encode(makeAddr("otherDelegator"), byManager));
+        vm.store(address(enforcer), other, bytes32(uint256(1)));
+        vm.prank(delegationManager);
+        enforcer.afterHook("", "", ModeCode.wrap(bytes32(0)), "", bytes32(0), delegator, address(0));
+        assertEq(vm.load(address(enforcer), slot), bytes32(0), "the record is not cleared");
+        assertEq(vm.load(address(enforcer), other), bytes32(uint256(1)), "another record is cleared");
+        assertEq(_at(14), bytes32(0), "the mapping's own slot holds a value");
     }
 
     /// The OpenZeppelin parents keep their state in their own namespaces.

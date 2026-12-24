@@ -78,10 +78,11 @@ contract QuestVoteEnforcerForkTest is Test {
     uint256 internal end;
 
     // Test-only fixture atoms (fork state only); never deployment values. Testnet has no DAO
-    // triple, so the fork creates one, nor an `is subdomain of` atom until the graph script
-    // creates it (spec ADR 0134).
+    // triple, so the fork creates one, nor an `is subdomain of` or `is domain of` atom until the
+    // graph script creates them (spec ADRs 0134, 0154).
     bytes32 internal dao;
     bytes32 internal subdomainOf;
+    bytes32 internal isDomainOf;
     bytes32 internal quest;
     bytes32 internal quest2;
     bytes32 internal entry1;
@@ -140,6 +141,7 @@ contract QuestVoteEnforcerForkTest is Test {
             _atom(fixtures, "quest-vote-enforcer-fork-fixture: intuition.box")
         );
         subdomainOf = _atom(fixtures, "quest-vote-enforcer-fork-fixture: is subdomain of");
+        isDomainOf = _atom(fixtures, "quest-vote-enforcer-fork-fixture: is domain of");
 
         // The enforcer as the deploy script builds it on testnet, with the Timelock at the 7 days
         // the Safe raises it to (spec ADR 0132): the Safe proposes and executes through it, is the
@@ -160,6 +162,7 @@ contract QuestVoteEnforcerForkTest is Test {
                 collectionId: COLLECTION,
                 bestOfId: BEST_OF,
                 subdomainOfId: subdomainOf,
+                isDomainOfId: isDomainOf,
                 startsOnId: STARTS_ON,
                 endsOnId: ENDS_ON,
                 delegateOpens: OPENS,
@@ -173,16 +176,18 @@ contract QuestVoteEnforcerForkTest is Test {
         vm.label(address(enforcer), "QuestVoteEnforcerProxy");
         vm.deal(admin, 10 ether);
 
-        // Two quests of the collection, each a proposal an admin scheduled (spec ADR 0134), two
-        // entries on `quest`, one on `quest2`.
+        // Two quests of the collection, each a proposal an admin scheduled (spec ADR 0134), hanging
+        // from the DAO by links the admin holds (spec ADRs 0150, 0154); two entries on `quest`,
+        // one on `quest2`.
         quest = _atom(fixtures, "quest-vote-enforcer-fork-fixture: quest");
         quest2 = _atom(fixtures, "quest-vote-enforcer-fork-fixture: quest 2");
         entry1 = _atom(fixtures, "quest-vote-enforcer-fork-fixture: entry 1");
         entry2 = _atom(fixtures, "quest-vote-enforcer-fork-fixture: entry 2");
         _triple(fixtures, quest, BEST_OF, COLLECTION);
         _triple(fixtures, quest2, BEST_OF, COLLECTION);
-        _triple(fixtures, quest, subdomainOf, COLLECTION);
-        _triple(fixtures, quest2, subdomainOf, COLLECTION);
+        _linkBy(admin, COLLECTION, isDomainOf, dao);
+        _linkBy(admin, quest, subdomainOf, COLLECTION);
+        _linkBy(admin, quest2, subdomainOf, COLLECTION);
         triple1 = _triple(fixtures, entry1, BEST_OF, quest);
         triple2 = _triple(fixtures, entry2, BEST_OF, quest);
         quest2Triple = _triple(fixtures, entry1, BEST_OF, quest2);
@@ -248,6 +253,15 @@ contract QuestVoteEnforcerForkTest is Test {
     function _scheduleBy(address holder, bytes32 questId, uint256 s, uint256 e) internal {
         _dateBy(holder, questId, STARTS_ON, s);
         _dateBy(holder, questId, ENDS_ON, e);
+    }
+
+    /// `(child, predicate, parent)` created by `holder` if missing, then a FOR deposit by `holder`:
+    /// a link of the tree counts only while a listed admin holds it (spec ADR 0150).
+    function _linkBy(address holder, bytes32 child, bytes32 predicate, bytes32 parent) internal returns (bytes32 link) {
+        vm.deal(holder, holder.balance + 1 ether);
+        link = _triple(holder, child, predicate, parent);
+        vm.prank(holder);
+        VAULT.deposit{value: 0.01 ether}(holder, link, curveId, 0);
     }
 
     function _votingAccount(address owner) internal returns (address account) {
@@ -347,17 +361,43 @@ contract QuestVoteEnforcerForkTest is Test {
 
     ////////////////////////////// Args and executions //////////////////////////////
 
+    /// The args of a vote on `entry` of `questId`, scheduled `start .. end` by the admin, on the
+    /// path from a quest up to the DAO through the quests, both of whose links the admin holds
+    /// (spec ADR 0154). No external call, so a test may build them after `expectRevert`.
+    function _argsOf(bytes32 questId, bytes32 entry) internal view returns (QuestVoteEnforcer.Args memory a) {
+        a.sessionId = questId;
+        a.entryIds = new bytes32[](1);
+        a.entryIds[0] = entry;
+        a.startsOn = QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(start)), admin: admin});
+        a.endsOn = QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(end)), admin: admin});
+        a.path = _two(COLLECTION, dao);
+        a.hopAdmins = new address[](2);
+        a.hopAdmins[0] = admin;
+        a.hopAdmins[1] = admin;
+    }
+
     function _args(bytes32 questId, bytes32 entry) internal view returns (bytes memory) {
-        bytes32[] memory entries = new bytes32[](1);
-        entries[0] = entry;
-        return abi.encode(
-            QuestVoteEnforcer.Args({
-                questId: questId,
-                entryIds: entries,
-                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(start)), admin: admin}),
-                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(end)), admin: admin})
-            })
-        );
+        return abi.encode(_argsOf(questId, entry));
+    }
+
+    function _two(bytes32 a, bytes32 b) internal pure returns (bytes32[] memory list) {
+        list = new bytes32[](2);
+        list[0] = a;
+        list[1] = b;
+    }
+
+    function _three(bytes32 a, bytes32 b, bytes32 c) internal pure returns (bytes32[] memory list) {
+        list = new bytes32[](3);
+        list[0] = a;
+        list[1] = b;
+        list[2] = c;
+    }
+
+    function _adminsOf(address a, address b, address c) internal pure returns (address[] memory list) {
+        list = new address[](3);
+        list[0] = a;
+        list[1] = b;
+        list[2] = c;
     }
 
     /// Attaches `args` to every QuestVoteEnforcer caveat of the chain (args are outside the signed hash).
@@ -450,6 +490,8 @@ contract QuestVoteEnforcerForkTest is Test {
         bytes32 startTriple = VAULT.calculateTripleId(quest, STARTS_ON, VAULT.calculateAtomId(bytes(vm.toString(start))));
         assertEq(VAULT.getVaultType(startTriple), 1);
         assertGt(VAULT.getShares(admin, startTriple, curveId), 0);
+        assertEq(enforcer.IS_DOMAIN_OF_ID(), isDomainOf, "the tree's top predicate is not set");
+        assertGt(VAULT.getShares(admin, VAULT.calculateTripleId(COLLECTION, isDomainOf, dao), curveId), 0);
     }
 
     ////////////////////////////// The wallet as redeemer: delegated (ADR 0129) //////////////////////////////
@@ -555,20 +597,35 @@ contract QuestVoteEnforcerForkTest is Test {
         _toWindow();
         Delegation[] memory chain = _chain1(_aToCQuestOnly());
         bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _redeem(walletC, chain, quest2, entry1, exec);
     }
 
-    /// The domain escape (ADR 0031): the delegate creates `(quest2, best of, quest)` on the real
-    /// vault, and its quest-scoped voice still cannot vote on quest2.
+    /// The domain escape (ADRs 0031, 0154): the delegate creates `(quest2, best of, quest)` and
+    /// `(quest2, is subdomain of, quest)` on the real vault and holds the second; its quest-scoped
+    /// voice still cannot vote on quest2. Quest is on no path up from quest2 that a listed admin
+    /// holds: off the quests' path, then the delegate's own link, named as its own or the admin's.
     function test_Fork_RevertWhen_QuestDelegationLinksAnotherQuest() public {
         _toWindow();
         vm.deal(walletC, walletC.balance + 1 ether);
         _triple(walletC, quest2, BEST_OF, quest);
+        bytes32 escape = _linkBy(walletC, quest2, subdomainOf, quest);
         Delegation[] memory chain = _chain1(_aToCQuestOnly());
         bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _redeem(walletC, chain, quest2, entry1, exec);
+
+        QuestVoteEnforcer.Args memory a = _argsOf(quest2, entry1);
+        a.path = _three(quest, COLLECTION, dao);
+        a.hopAdmins = _adminsOf(walletC, admin, admin);
+        bytes memory context = _context(_chain1(_aToCQuestOnly()), abi.encode(a));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, walletC));
+        _redeemMany(walletC, _asList(context), _asList(exec));
+
+        a.hopAdmins[0] = admin;
+        context = _context(_chain1(_aToCQuestOnly()), abi.encode(a));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, escape, admin));
+        _redeemMany(walletC, _asList(context), _asList(exec));
     }
 
     /// The same escape through a relay narrowed to one quest.
@@ -578,7 +635,7 @@ contract QuestVoteEnforcerForkTest is Test {
         _triple(walletC, quest2, BEST_OF, quest);
         Delegation[] memory chain = _chain2(_relayBToCForA(), _aToB());
         bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _redeem(walletC, chain, quest2, entry1, exec);
     }
 
@@ -608,7 +665,8 @@ contract QuestVoteEnforcerForkTest is Test {
         _redeem(walletB, chain, quest, entry2, exec);
     }
 
-    /// The DAO level covers the collection's quests only.
+    /// The DAO level covers only what hangs from it (spec ADR 0154): a quest no link files under
+    /// the quests is not under the DAO.
     function test_Fork_RevertWhen_DaoDelegationVotesOnAQuestOutsideTheCollection() public {
         _toWindow();
         address fixtures = makeAddr("fixtureCreator");
@@ -616,14 +674,17 @@ contract QuestVoteEnforcerForkTest is Test {
         bytes32 term = _triple(fixtures, entry1, BEST_OF, outside);
         Delegation[] memory chain = _chain1(_aToBDao());
         bytes memory exec = _depositExec(walletA, term, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, outside));
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, outside, subdomainOf, COLLECTION)
+        );
         _redeem(walletB, chain, outside, entry1, exec);
     }
 
-    /// A proposal is not one of the quests until it is filed under them (spec ADR 0134): with
-    /// `(quest, best of, collection)` and an admin's schedule alone the vote is refused; once
-    /// `(quest, is subdomain of, collection)` exists, the same chain votes.
-    function test_Fork_AProposalVotesOnlyOnceItIsASubdomainOfTheQuests() public {
+    /// A proposal is not one of the quests until an admin files it under them (spec ADRs 0134,
+    /// 0150): with `(quest, best of, collection)` and an admin's schedule alone the vote is
+    /// refused; `(quest, is subdomain of, collection)` created by anyone is not enough either; once
+    /// the admin holds it, the same chain votes.
+    function test_Fork_AProposalVotesOnlyOnceAnAdminFilesItUnderTheQuests() public {
         _toWindow();
         address fixtures = makeAddr("fixtureCreator");
         bytes32 proposal = _atom(fixtures, "quest-vote-enforcer-fork-fixture: proposal");
@@ -632,10 +693,16 @@ contract QuestVoteEnforcerForkTest is Test {
         bytes32 term = _triple(fixtures, entry1, BEST_OF, proposal);
         Delegation[] memory chain = _chain1(_aToB());
         bytes memory exec = _depositExec(walletA, term, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, proposal));
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.LinkMissing.selector, proposal, subdomainOf, COLLECTION)
+        );
         _redeem(walletB, chain, proposal, entry1, exec);
 
-        _triple(fixtures, proposal, subdomainOf, COLLECTION);
+        bytes32 link = _triple(fixtures, proposal, subdomainOf, COLLECTION);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.LinkNotHeld.selector, link, admin));
+        _redeem(walletB, chain, proposal, entry1, exec);
+
+        _linkBy(admin, proposal, subdomainOf, COLLECTION);
         uint256 before = VAULT.getShares(walletA, term, curveId);
         _redeem(walletB, chain, proposal, entry1, exec);
         assertGt(VAULT.getShares(walletA, term, curveId), before, "the scheduled quest did not vote");
@@ -656,7 +723,7 @@ contract QuestVoteEnforcerForkTest is Test {
         assertGt(VAULT.getShares(walletA, triple1, curveId), 0);
         Delegation[] memory chain = _chain2(_relayBToCForADao(quest), _aToBDao());
         bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _redeem(walletC, chain, quest2, entry1, exec);
     }
 
@@ -669,7 +736,7 @@ contract QuestVoteEnforcerForkTest is Test {
             _sign(pkC, _delegation(walletC, walletB, _hash(root), _only(_qve(walletA, dao, CAP)), 7));
         Delegation[] memory chain = _chain2(relay, root);
         bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _redeem(walletB, chain, quest2, entry1, exec);
     }
 
@@ -682,8 +749,42 @@ contract QuestVoteEnforcerForkTest is Test {
             _sign(pkA, _delegation(vaA, walletB, ROOT_AUTHORITY, _only(_qve(walletA, link, CAP)), 8));
         Delegation[] memory chain = _chain1(d);
         bytes memory exec = _depositExec(walletA, triple1, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, link));
         _redeem(walletB, chain, quest, entry1, exec);
+    }
+
+    ////////////////////////////// A domain added after the deployment (ADRs 0150, 0154) //////////////////////////////
+
+    /// An admin adds a domain beside the quests once the enforcer is deployed, on the real vault:
+    /// the domain under the DAO, a scheduled domain under it with the admin's dates, and an entry.
+    /// A DAO delegation signed before votes there by the quests' rules, once; a delegation on the
+    /// quests is refused there.
+    function test_Fork_ADomainAddedAfterTheDeploymentVotesByTheSameRules() public {
+        address fixtures = makeAddr("fixtureCreator");
+        bytes32 domain = _atom(fixtures, "quest-vote-enforcer-fork-fixture: a domain beside the quests");
+        bytes32 session = _atom(fixtures, "quest-vote-enforcer-fork-fixture: a scheduled domain under it");
+        Delegation memory daoVoice = _aToBDao();
+        _linkBy(admin, domain, isDomainOf, dao);
+        _linkBy(admin, session, subdomainOf, domain);
+        _scheduleBy(admin, session, start, end);
+        bytes32 term = _triple(fixtures, entry1, BEST_OF, session);
+        _toWindow();
+
+        QuestVoteEnforcer.Args memory a = _argsOf(session, entry1);
+        a.path = _two(domain, dao);
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit QuestVoteEnforcer.DelegationUsed(address(MANAGER), _hash(daoVoice), session, walletA, walletB);
+        _redeemMany(walletB, _asList(_context(_chain1(daoVoice), abi.encode(a))), _asList(_depositExec(walletA, term, VOTE)));
+        assertGt(VAULT.getShares(walletA, term, curveId), 0, "the vote in the new domain did not land");
+
+        bytes memory again = _context(_chain1(_aToBDao()), abi.encode(a));
+        bytes memory exec = _depositExec(walletA, term, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, _hash(daoVoice), session));
+        _redeemMany(walletB, _asList(again), _asList(exec));
+
+        bytes memory onTheQuests = _context(_chain1(_aToB()), abi.encode(a));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, COLLECTION));
+        _redeemMany(walletB, _asList(onTheQuests), _asList(exec));
     }
 
     ////////////////////////////// Upgrade and pause (ADR 0110) //////////////////////////////
@@ -717,7 +818,7 @@ contract QuestVoteEnforcerForkTest is Test {
     function test_Fork_Upgrade_ADelegationSignedBeforeVotesAfter() public {
         address fixtures = makeAddr("fixtureCreator");
         bytes32 longQuest = _atom(fixtures, "quest-vote-enforcer-fork-fixture: long quest");
-        _triple(fixtures, longQuest, subdomainOf, COLLECTION);
+        _linkBy(admin, longQuest, subdomainOf, COLLECTION);
         bytes32 longTriple1 = _triple(fixtures, entry1, BEST_OF, longQuest);
         bytes32 longTriple2 = _triple(fixtures, entry2, BEST_OF, longQuest);
         // Started 3 days ago, ends in 14: the window stays open for 13 days.
@@ -751,17 +852,9 @@ contract QuestVoteEnforcerForkTest is Test {
         uint256 questEnd,
         bytes memory exec
     ) internal {
-        bytes32[] memory entries = new bytes32[](1);
-        entries[0] = entry;
-        bytes memory args = abi.encode(
-            QuestVoteEnforcer.Args({
-                questId: questId,
-                entryIds: entries,
-                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(start)), admin: admin}),
-                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(questEnd)), admin: admin})
-            })
-        );
-        _redeemMany(redeemer, _asList(_context(chain, args)), _asList(exec));
+        QuestVoteEnforcer.Args memory a = _argsOf(questId, entry);
+        a.endsOn = QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(questEnd)), admin: admin});
+        _redeemMany(redeemer, _asList(_context(chain, abi.encode(a))), _asList(exec));
     }
 
     /// The Safe's pause stops every vote through the enforcer at once, a delegate's and the
@@ -819,7 +912,7 @@ contract QuestVoteEnforcerForkTest is Test {
         _toWindow();
         Delegation[] memory chain = _chain2(_relayBToCForA(), _aToB());
         bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DomainNotOnPath.selector, quest));
         _redeem(walletC, chain, quest2, entry1, exec);
     }
 
@@ -974,16 +1067,10 @@ contract QuestVoteEnforcerForkTest is Test {
         view
         returns (bytes memory)
     {
-        bytes32[] memory entries = new bytes32[](1);
-        entries[0] = entry1;
-        return abi.encode(
-            QuestVoteEnforcer.Args({
-                questId: quest,
-                entryIds: entries,
-                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(s)), admin: startsOnAdmin}),
-                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(e)), admin: endsOnAdmin})
-            })
-        );
+        QuestVoteEnforcer.Args memory a = _argsOf(quest, entry1);
+        a.startsOn = QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(s)), admin: startsOnAdmin});
+        a.endsOn = QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(e)), admin: endsOnAdmin});
+        return abi.encode(a);
     }
 
     /// A schedule written and held by someone who is not a listed admin does not count.
@@ -1046,7 +1133,7 @@ contract QuestVoteEnforcerForkTest is Test {
     /// on it, so it does not count (ADR 0002: an admin holds it): scheduling must stake.
     function test_Fork_RevertWhen_AdminCreatedTheScheduleWithoutStaking() public {
         bytes32 quest3 = _atom(admin, "quest-vote-enforcer-fork-fixture: quest 3");
-        _triple(admin, quest3, subdomainOf, COLLECTION);
+        _linkBy(admin, quest3, subdomainOf, COLLECTION);
         bytes32 term = _triple(admin, entry1, BEST_OF, quest3);
         bytes32 startAtom = _atom(admin, vm.toString(start));
         bytes32 startTriple = _triple(admin, quest3, STARTS_ON, startAtom);
@@ -1059,15 +1146,40 @@ contract QuestVoteEnforcerForkTest is Test {
         _redeem(walletB, chain, quest3, entry1, exec);
     }
 
-    /// Delisting the admin withdraws its schedules from the next vote on.
+    /// Delisting the admin withdraws its schedules from the next vote on: the quest's links are
+    /// a second admin's, so the vote meets the schedule's admin.
     function test_Fork_RevertWhen_ScheduleAdminIsDelisted() public {
+        address admin2 = makeAddr("questAdmin2");
+        vm.prank(safe);
+        enforcer.setAdmin(admin2, true);
+        _linkBy(admin2, COLLECTION, isDomainOf, dao);
+        _linkBy(admin2, quest, subdomainOf, COLLECTION);
         vm.prank(safe);
         enforcer.setAdmin(admin, false);
         _toWindow();
-        Delegation[] memory chain = _chain1(_aToB());
+        QuestVoteEnforcer.Args memory a = _argsOf(quest, entry1);
+        a.hopAdmins[0] = admin2;
+        a.hopAdmins[1] = admin2;
+        bytes memory context = _context(_chain1(_aToB()), abi.encode(a));
         bytes memory exec = _depositExec(walletA, triple1, VOTE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, admin));
-        _redeem(walletB, chain, quest, entry1, exec);
+        _redeemMany(walletB, _asList(context), _asList(exec));
+    }
+
+    /// Delisting the admin withdraws its links from the next vote on (spec ADR 0150): the quest's
+    /// schedule is a second admin's, so the vote meets the links' admin.
+    function test_Fork_RevertWhen_LinkAdminIsDelisted() public {
+        address admin2 = makeAddr("questAdmin2");
+        vm.prank(safe);
+        enforcer.setAdmin(admin2, true);
+        _scheduleBy(admin2, quest, start, end);
+        vm.prank(safe);
+        enforcer.setAdmin(admin, false);
+        _toWindow();
+        bytes memory context = _context(_chain1(_aToB()), _argsBy(start, admin2, end, admin2));
+        bytes memory exec = _depositExec(walletA, triple1, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, admin));
+        _redeemMany(walletB, _asList(context), _asList(exec));
     }
 
     ////////////////////////////// Expiry, revocation, foreign accounts //////////////////////////////

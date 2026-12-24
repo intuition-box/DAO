@@ -21,6 +21,8 @@ contract DeployQuestVoteEnforcerTest is Test {
     bytes32 internal constant COLLECTION = 0x70e9055f0120aafbcea9d002f814de8b2bfdd45440a7b1c4497e8f0d39cb9f6c;
     bytes32 internal constant BEST_OF = 0xda00c8b305eda3350956f78c2d14b6cd7d794cadac6d2bb23d4d425abf002313;
     bytes32 internal constant SUBDOMAIN_OF = 0x8231a9d7296bb8d87902636a5e32730edabcb8c0855bed88577b1a8f18702eea;
+    /// `is domain of`, the tree's top predicate, read on 1155 on 2026-12-23 (spec ADRs 0150, 0166).
+    bytes32 internal constant IS_DOMAIN_OF = 0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83;
     bytes32 internal constant STARTS_ON = 0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c;
     bytes32 internal constant ENDS_ON = 0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6;
     /// The quests level on 13579 (spec ADR 0008): the wrong collection of finding L-2.
@@ -59,6 +61,7 @@ contract DeployQuestVoteEnforcerTest is Test {
         assertEq(c.collectionId, COLLECTION);
         assertEq(c.bestOfId, BEST_OF);
         assertEq(c.subdomainOfId, SUBDOMAIN_OF);
+        assertEq(c.isDomainOfId, IS_DOMAIN_OF);
         assertEq(c.startsOnId, STARTS_ON);
         assertEq(c.endsOnId, ENDS_ON);
         assertEq(c.delegateOpens, 3 days);
@@ -116,6 +119,14 @@ contract DeployQuestVoteEnforcerTest is Test {
         QuestVoteEnforcer.Config memory c = script.mainnetConfig();
         c.subdomainOfId = keccak256("another is subdomain of");
         _expectRefused("SUBDOMAIN_OF_TERM_ID", c, SAFE, _safeAlone());
+    }
+
+    /// The two predicates of the tree swapped: each is an atom on 1155, so only the pin tells them
+    /// apart (spec ADR 0166).
+    function test_RevertWhen_IsDomainOfIsNotTheMainnetAtom() public {
+        QuestVoteEnforcer.Config memory c = script.mainnetConfig();
+        c.isDomainOfId = c.subdomainOfId;
+        _expectRefused("IS_DOMAIN_OF_TERM_ID", c, SAFE, _safeAlone());
     }
 
     /// The two dates swapped: each id is an atom on 1155, so only the pin tells them apart.
