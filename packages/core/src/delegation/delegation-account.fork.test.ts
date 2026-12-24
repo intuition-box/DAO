@@ -76,6 +76,7 @@ import {
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
+import { readVotePath } from "./domain-tree";
 import { planFollow, runFollow } from "./follow";
 import { FRAMEWORK } from "./framework";
 import { deriveManagers } from "./manager-attribution";
@@ -161,6 +162,13 @@ const QUESTS = {
   },
 } as const satisfies Record<string, { id: Hex; entryA: Hex }>;
 const SCHEDULE_ADMIN: Address = "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74";
+
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
+const votePathOf = (
+  client: PublicClient,
+  config: QuestVoteEnforcerConfig,
+  questId: Hex,
+) => readVotePath(client, { config, questId, admins: [SCHEDULE_ADMIN] });
 const STARTS_ON = "1796169600";
 const ENDS_ON = "1797033599";
 
@@ -528,6 +536,7 @@ describe.skipIf(!RPC)(
         slippageBps: SLIPPAGE_BPS,
         deposits: [{ termId, assets: VOTE }],
         questId,
+        votePath: await votePathOf(client, config, questId),
         entryOf: await entryOf([termId]),
         window,
         now: await now(),
@@ -554,6 +563,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId,
+          votePath: await votePathOf(client, config, questId),
           entryOf: await entryOf([termId]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,
@@ -709,6 +719,7 @@ describe.skipIf(!RPC)(
         {
           wallet: a.address,
           questId: QUESTS.E2E.id,
+          votePath: await votePathOf(client, config, QUESTS.E2E.id),
           entryOf: await entryOf([term]),
           slippageBps: SLIPPAGE_BPS,
           entries: [{ termId: term, side: "for", amount: VOTE }],

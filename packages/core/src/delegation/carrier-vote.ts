@@ -24,6 +24,7 @@ import {
   type OwnVoteEntry,
   type WalletReason,
 } from "./own-vote";
+import type { DomainPath } from "./quest-vote-enforcer";
 import { redeemThroughManager, type RedemptionResult } from "./redemption";
 import type { SignedDelegation } from "./signing";
 import { floatCovers, type Submitter } from "./user-operation";
@@ -118,6 +119,8 @@ export type CarrierVoteInput = {
   /** Unix seconds, ideally the latest block's. */
   now: bigint;
   carried: readonly CarriedChain[];
+  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0154). */
+  votePath: DomainPath;
 };
 
 /**
@@ -132,8 +135,16 @@ export async function planCarrierVote(
 ): Promise<CarrierVotePlan> {
   const { config, client } = ctx;
   const wallet = getAddress(input.wallet);
-  const { questId, entryOf, slippageBps, ownEntries, window, now, carried } =
-    input;
+  const {
+    questId,
+    entryOf,
+    slippageBps,
+    ownEntries,
+    window,
+    now,
+    carried,
+    votePath,
+  } = input;
   const lines = await readOwnLines(ctx, {
     wallet,
     questId,
@@ -159,6 +170,7 @@ export async function planCarrierVote(
         now,
         carried,
         landedBefore,
+        votePath,
       }),
     );
 
@@ -215,8 +227,9 @@ export async function planCarrierVote(
                   entryOf,
                   startsOn: window.startsOn,
                   endsOn: window.endsOn,
+                  votePath,
                 }
-              : { config, questId, entryOf },
+              : { config, questId, entryOf, votePath },
         });
   if (call) {
     const float = await floatCovers(client, {

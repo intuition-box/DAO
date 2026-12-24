@@ -37,7 +37,10 @@ import { FRAMEWORK } from "./framework";
 import {
   buildHandleOpsCall,
   buildUserOp,
+  callReserve,
   floatCovers,
+  HANDLE_OPS_OVERHEAD,
+  intrinsicGas,
   keySubmitter,
   runUserOp,
   signUserOpWithKey,
@@ -73,13 +76,17 @@ function readClient(values: { nonce?: bigint; digest?: Hex } = {}) {
 }
 
 async function builtOp(
-  overrides: { callGasLimit?: bigint; verificationGasLimit?: bigint } = {},
+  overrides: {
+    callGasLimit?: bigint;
+    verificationGasLimit?: bigint;
+    callData?: Hex;
+  } = {},
 ) {
   const { client } = readClient();
   return buildUserOp(client, {
     chainId: CHAIN_ID,
     sender: SENDER,
-    callData: CALL_DATA,
+    callData: overrides.callData ?? CALL_DATA,
     callGasLimit: overrides.callGasLimit ?? 500_000n,
     verificationGasLimit: overrides.verificationGasLimit,
   });
@@ -339,8 +346,36 @@ describe("buildHandleOpsCall", () => {
     });
     expect(decoded.functionName).toBe("handleOps");
     expect(decoded.args).toEqual([[op], SUBMITTER]);
-    // verification 300k + call 500k + pre-verification 60k + the EntryPoint's own 150k
-    expect(call.gas).toBe(1_010_000n);
+    // the data's intrinsic gas + verification 300k + the call's 500k through both holdbacks + pre-verification 60k + the EntryPoint's own 150k
+    expect(call.gas).toBe(
+      intrinsicGas(call.data) + 300_000n + 526_319n + 60_000n + 150_000n,
+    );
+  });
+
+  it("keeps a many-voice call's whole limit through the EntryPoint's two 1/64 holdbacks, so it never aborts with AA95", async () => {
+    // ten voices: 500,000 plus 1,000,000 per chain (ADR 0046), with long args
+    const callGasLimit = 10_500_000n;
+    const op = signed(
+      await builtOp({ callGasLimit, callData: `0x${"ab".repeat(20_000)}` }),
+    );
+    const { gas, data } = buildHandleOpsCall(op, SUBMITTER);
+    const beforeTheCall =
+      gas - intrinsicGas(data) - 300_000n - 60_000n - HANDLE_OPS_OVERHEAD;
+    // innerHandleOp gets 63/64 of what is left, and needs 63/64 of that to cover the limit and its 10,000
+    expect(beforeTheCall * 63n * 63n).toBeGreaterThanOrEqual(
+      (callGasLimit + 10_000n) * 64n * 64n,
+    );
+    expect(intrinsicGas(data)).toBeGreaterThan(21_000n + 16n * 20_000n);
+  });
+
+  it("counts 4 gas per zero byte of the data and 16 per other byte, on top of 21,000", () => {
+    expect(intrinsicGas("0x")).toBe(21_000n);
+    expect(intrinsicGas("0x00ff00")).toBe(21_000n + 4n + 16n + 4n);
+  });
+
+  it("reserves the call's limit and the EntryPoint's 10,000 through two 1/64 holdbacks, rounded up", () => {
+    expect(callReserve(0n)).toBe(10_320n);
+    expect(callReserve(500_000n)).toBe(526_319n);
   });
 
   it("refuses an unsigned operation", async () => {

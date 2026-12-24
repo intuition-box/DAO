@@ -71,6 +71,7 @@ import {
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
+import { readVotePath } from "./domain-tree";
 import { deriveManagers } from "./manager-attribution";
 import {
   keyAccount,
@@ -141,6 +142,13 @@ const QUESTS = {
   },
 } as const satisfies Record<string, Quest>;
 const SCHEDULE_ADMIN: Address = "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74";
+
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
+const votePathOf = (
+  client: PublicClient,
+  config: QuestVoteEnforcerConfig,
+  questId: Hex,
+) => readVotePath(client, { config, questId, admins: [SCHEDULE_ADMIN] });
 const STARTS_ON = "1796169600";
 const ENDS_ON = "1797033599";
 /** 2026-12-08 12:00:00 UTC: inside the three quests' delegation window. */
@@ -409,6 +417,7 @@ describe.skipIf(!RPC)(
         slippageBps: SLIPPAGE_BPS,
         deposits: split,
         questId: quest.id,
+        votePath: await votePathOf(client, config, quest.id),
         entryOf: await entryOf(split.map((l) => l.termId)),
         window,
         now: await now(),
@@ -476,6 +485,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([termId]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,
@@ -515,12 +525,16 @@ describe.skipIf(!RPC)(
     const hashOf = (delegation: SignedDelegation) =>
       getDelegationHashOffchain(delegation);
     const ownEntries = (entries: OwnVoteEntry[], quest: Quest) =>
-      entryOf(entries.map((e) => e.termId)).then((entry) => ({
+      Promise.all([
+        entryOf(entries.map((e) => e.termId)),
+        votePathOf(client, config, quest.id),
+      ]).then(([entry, votePath]) => ({
         wallet: max.address,
         questId: quest.id,
         entryOf: entry,
         slippageBps: SLIPPAGE_BPS,
         entries,
+        votePath,
       }));
 
     /** Max's own vote through his DA, expected to land. */
@@ -779,7 +793,7 @@ describe.skipIf(!RPC)(
           await redeem(carrier, await forcedCall(Z, chain, Z.entryB)),
         ).toMatchObject({
           ok: false,
-          reason: `QuestNotInDomain(${Z.id}, ${domainId})`,
+          reason: `DomainNotOnPath(${domainId})`,
           message: "This quest is outside the delegation’s domain.",
           hash: null,
         });

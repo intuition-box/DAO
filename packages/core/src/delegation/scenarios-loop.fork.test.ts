@@ -64,6 +64,7 @@ import {
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
+import { readVotePath } from "./domain-tree";
 import { FRAMEWORK } from "./framework";
 import { deriveManagers } from "./manager-attribution";
 import {
@@ -164,6 +165,13 @@ const SCHEDULE_ADMINS: Address[] = [
   "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74",
   "0x868fE5943fc9F1f515b72601951eFA20B693Daf0",
 ];
+
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
+const votePathOf = (
+  client: PublicClient,
+  config: QuestVoteEnforcerConfig,
+  questId: Hex,
+) => readVotePath(client, { config, questId, admins: SCHEDULE_ADMINS });
 /**
  * 2026-12-07 01:33:20 UTC: inside every quest's delegate window above
  * (start + 3 days to end - 1 day; W's closes 2026-12-07 23:59:59).
@@ -471,6 +479,7 @@ describe.skipIf(!RPC)(
         slippageBps: SLIPPAGE_BPS,
         deposits: [{ termId, assets: amount }],
         questId: quest.id,
+        votePath: await votePathOf(client, config, quest.id),
         entryOf: await entryOf([termId]),
         window: windowOf(quest),
         now: await now(),
@@ -497,6 +506,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([quest.entryA]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,
@@ -581,6 +591,7 @@ describe.skipIf(!RPC)(
         {
           wallet: owner.address,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([termId]),
           slippageBps: SLIPPAGE_BPS,
           entries: [{ termId, side: "for", amount: VOTE }],
@@ -1078,6 +1089,7 @@ describe.skipIf(!RPC)(
         {
           wallet: carrier.address,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf(terms),
           slippageBps: SLIPPAGE_BPS,
           ownEntries: terms.map((termId) => ({

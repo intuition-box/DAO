@@ -94,18 +94,38 @@ describe("revertMessage: every revert a vote or a revocation meets has a cause t
     );
   });
 
-  it("names a quest outside the delegation’s domain or the collection", () => {
-    expect(
-      revertMessage(enforcerError("QuestNotInDomain", [QUEST, HASH])),
-    ).toBe("This quest is outside the delegation’s domain.");
-    expect(revertMessage(enforcerError("QuestNotInCollection", [QUEST]))).toBe(
-      "This quest is not in the Intuition.box Quest collection.",
+  it("names a quest outside the delegation’s domain, or deeper under it than its depth (ADRs 0153, 0154)", () => {
+    expect(revertMessage(enforcerError("DomainNotOnPath", [HASH]))).toBe(
+      "This quest is outside the delegation’s domain.",
     );
+    expect(revertMessage(enforcerError("SessionTooDeep", [2n, 1n]))).toBe(
+      "This quest is 2 levels under the delegation’s domain, deeper than the 1 level it covers.",
+    );
+    expect(revertMessage(enforcerError("InvalidMaxDepth", [9n, 8n]))).toBe(
+      "This delegation covers at most 8 levels, not 9. Its signer must sign a new one.",
+    );
+  });
+
+  it("names a quest the DAO’s tree does not hold yet: not filed, or filed by no admin (ADR 0150)", () => {
+    expect(
+      revertMessage(enforcerError("LinkMissing", [QUEST, HASH, HASH])),
+    ).toBe(
+      "This quest is not filed in the DAO’s tree yet: votes through delegation accounts wait until an admin files it.",
+    );
+    expect(revertMessage(enforcerError("LinkNotHeld", [HASH, OTHER]))).toBe(
+      "No admin holds this quest’s place in the DAO’s tree: votes through delegation accounts wait until one does.",
+    );
+  });
+
+  it("names a position off the quest’s entries", () => {
+    expect(
+      revertMessage(enforcerError("NotAnEntry", [HASH, HASH, QUEST])),
+    ).toBe("One of these positions is not on an entry of this quest.");
   });
 
   it("names a schedule that does not count: no admin, not held, not a timestamp", () => {
     expect(revertMessage(enforcerError("NotAnAdmin", [OTHER]))).toBe(
-      `This quest’s schedule is held by ${OTHER}, who is not a listed admin.`,
+      `This vote relies on ${OTHER}, who is not a listed admin.`,
     );
     expect(revertMessage(enforcerError("ScheduleNotHeld", [HASH, OTHER]))).toBe(
       "This quest’s schedule is no longer held by an admin: delegated votes are closed until it is.",
@@ -247,6 +267,14 @@ describe("revertMessage: every revert a vote or a revocation meets has a cause t
     );
     expect(revertMessage(enforcerError("DelegateLinkDisabled", [HASH]))).toBe(
       "The delegate revoked the delegation account this delegation names: it must be signed again for the delegate’s new one.",
+    );
+  });
+
+  it("names a delegation signed without the enforcer below a manager link (ADR 0167)", () => {
+    expect(
+      revertMessage(enforcerError("DelegationWithoutEnforcer", [OTHER])),
+    ).toBe(
+      "This delegation was signed without the enforcer, so it casts no vote. Its signer must sign a new one.",
     );
   });
 

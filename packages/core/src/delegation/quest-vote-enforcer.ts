@@ -331,29 +331,36 @@ export function questVoteCaveat(
 /** A redeemer's witness for one schedule triple: the timestamp atom's text and the admin holding it (ADR 0008). */
 export type ScheduleWitness = { timestamp: string; admin: Address };
 
-/** `abi.encode(Args)` of `QuestVoteEnforcer.sol`. */
+/** `QuestVoteEnforcer.MAX_PATH_HOPS`: the most hops a path may have, from the session up to the DAO (ADRs 0153, 0154). */
+export const MAX_PATH_HOPS = 8;
+
+/**
+ * The path one vote walks (ADR 0154): the domains above the session, nearest
+ * first, up to the DAO, and an admin for each hop, who holds shares on its
+ * link.
+ */
+export interface DomainPath {
+  path: readonly Hex[];
+  hopAdmins: readonly Address[];
+}
+
+const WITNESS_COMPONENTS = [
+  { name: "timestamp", type: "bytes" },
+  { name: "admin", type: "address" },
+] as const;
+
+/** `abi.encode(Args)` of `QuestVoteEnforcer.sol` (ADRs 0150, 0154), the only args the app sends (ADR 0168). */
 export const ARGS_ABI = [
   {
     type: "tuple",
     components: [
-      { name: "questId", type: "bytes32" },
+      { name: "sessionId", type: "bytes32" },
       { name: "entryIds", type: "bytes32[]" },
-      {
-        name: "startsOn",
-        type: "tuple",
-        components: [
-          { name: "timestamp", type: "bytes" },
-          { name: "admin", type: "address" },
-        ],
-      },
-      {
-        name: "endsOn",
-        type: "tuple",
-        components: [
-          { name: "timestamp", type: "bytes" },
-          { name: "admin", type: "address" },
-        ],
-      },
+      { name: "startsOn", type: "tuple", components: WITNESS_COMPONENTS },
+      { name: "endsOn", type: "tuple", components: WITNESS_COMPONENTS },
+      { name: "path", type: "bytes32[]" },
+      { name: "hopAdmins", type: "address[]" },
+      { name: "proofs", type: "bytes32[][]" },
     ],
   },
 ] as const;
@@ -373,32 +380,54 @@ function encodeWitness(witness: ScheduleWitness | undefined) {
 
 /**
  * The redeemer's args for one execution: the quest, the entry behind each of
- * its term ids in order, and the schedule witnesses a delegated deposit needs.
- * One execution names 1 to `MAX_TERMS_PER_CALL` term ids; anything else would
- * revert, so it is a programming error here.
+ * its term ids in order, the schedule witnesses a delegated deposit needs, and
+ * the path up to the DAO (ADR 0154). One execution names 1 to
+ * `MAX_TERMS_PER_CALL` term ids, and a path at most `MAX_PATH_HOPS` hops with
+ * one admin each; anything else would revert, so it is a programming error
+ * here.
  */
 export function encodeQuestVoteArgs({
   questId,
   entryIds,
   startsOn,
   endsOn,
+  votePath,
 }: {
   questId: Hex;
   entryIds: readonly Hex[];
   startsOn?: ScheduleWitness;
   endsOn?: ScheduleWitness;
+  votePath: DomainPath;
 }): Hex {
   if (entryIds.length === 0 || entryIds.length > MAX_TERMS_PER_CALL) {
     throw new Error(
       `One execution names 1 to ${MAX_TERMS_PER_CALL} term ids, not ${entryIds.length}`,
     );
   }
+  const witnesses = {
+    entryIds: [...entryIds],
+    startsOn: encodeWitness(startsOn),
+    endsOn: encodeWitness(endsOn),
+  };
+  const { path, hopAdmins } = votePath;
+  if (path.length > MAX_PATH_HOPS) {
+    throw new Error(
+      `A path has at most ${MAX_PATH_HOPS} hops, not ${path.length}`,
+    );
+  }
+  if (hopAdmins.length !== path.length) {
+    throw new Error(
+      `One admin per hop: ${hopAdmins.length} for a path of ${path.length}`,
+    );
+  }
   return encodeAbiParameters(ARGS_ABI, [
     {
-      questId,
-      entryIds: [...entryIds],
-      startsOn: encodeWitness(startsOn),
-      endsOn: encodeWitness(endsOn),
+      sessionId: questId,
+      ...witnesses,
+      path: [...path],
+      hopAdmins: [...hopAdmins],
+      // the enforcer reads proofs only under a snapshot root, and no link the app signs names one (ADR 0151)
+      proofs: [],
     },
   ]);
 }
@@ -411,6 +440,7 @@ export const questVoteEnforcerAbi = parseAbi([
   "function COLLECTION_ID() view returns (bytes32)",
   "function BEST_OF_ID() view returns (bytes32)",
   "function SUBDOMAIN_OF_ID() view returns (bytes32)",
+  "function IS_DOMAIN_OF_ID() view returns (bytes32)",
   "function STARTS_ON_ID() view returns (bytes32)",
   "function ENDS_ON_ID() view returns (bytes32)",
   "function DELEGATE_OPENS() view returns (uint64)",
@@ -431,9 +461,9 @@ export const questVoteEnforcerAbi = parseAbi([
 ]);
 
 /**
- * Every error `QuestVoteEnforcer` declares, and those of its OpenZeppelin
- * parents a call from the app can meet (`Ownable2Step`, `Pausable`), for
- * readable preflight reasons.
+ * Every error `QuestVoteEnforcer` v3 declares, the only enforcer the app
+ * speaks to (ADR 0168), and those of its OpenZeppelin parents a call from the
+ * app can meet (`Ownable2Step`, `Pausable`), for readable preflight reasons.
  */
 export const questVoteEnforcerErrorsAbi = parseAbi([
   "error OwnableUnauthorizedAccount(address account)",
@@ -449,14 +479,23 @@ export const questVoteEnforcerErrorsAbi = parseAbi([
   "error RenounceDisabled()",
   "error InvalidExecutionMode(bytes32 mode)",
   "error InvalidTermsLength(uint256 length)",
+  "error InvalidMaxDepth(uint256 maxDepth, uint256 max)",
   "error InvalidTarget(address target)",
   "error InvalidMethod(bytes4 selector)",
   "error InvalidReceiver(address receiver, address wallet)",
   "error TermCountOutOfRange(uint256 count)",
   "error ArgsLengthMismatch(uint256 entries, uint256 termIds)",
-  "error NotAQuestEntry(bytes32 termId, bytes32 entryId, bytes32 questId)",
-  "error QuestNotInCollection(bytes32 questId)",
-  "error QuestNotInDomain(bytes32 questId, bytes32 domainId)",
+  "error NotAnEntry(bytes32 termId, bytes32 entryId, bytes32 sessionId)",
+  "error PathTooLong(uint256 hops, uint256 maxHops)",
+  "error PathEndMismatch(bytes32 end, bytes32 daoId)",
+  "error HopAdminsMismatch(uint256 admins, uint256 hops)",
+  "error DomainNotOnPath(bytes32 domainId)",
+  "error SessionTooDeep(uint256 depth, uint256 maxDepth)",
+  "error ProofsMismatch(uint256 proofs, uint256 depth)",
+  "error LinkMissing(bytes32 childId, bytes32 predicateId, bytes32 parentId)",
+  "error LinkNotATriple(bytes32 linkId)",
+  "error LinkNotHeld(bytes32 linkId, address admin)",
+  "error LinkNotInSnapshot(bytes32 linkId, bytes32 snapshotRoot)",
   "error DelegateCannotRedeem(address redeemer, address wallet)",
   "error CurveNotDefault(uint256 curveId, uint256 defaultCurveId)",
   "error CurveCountMismatch(uint256 curves, uint256 termIds)",
@@ -471,6 +510,7 @@ export const questVoteEnforcerErrorsAbi = parseAbi([
   "error OutsideDelegationWindow(bytes32 questId, uint256 start, uint256 end, uint256 timestamp)",
   "error DelegationAlreadyUsed(bytes32 delegationHash, bytes32 questId)",
   "error ManagerLinkNotFromVotingAccount(address delegator, address votingAccount)",
+  "error DelegationWithoutEnforcer(address delegationAccount)",
   "error DelegateLinkDisabled(bytes32 delegateLink)",
   "error NotTheTimelock(address account)",
   "error NotThePauser(address account)",

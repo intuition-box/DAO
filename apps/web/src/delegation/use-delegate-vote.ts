@@ -11,6 +11,7 @@ import {
   windowStatus,
   type WindowStatus,
 } from "@intuition-box/core/delegation/delegation-window";
+import { readVotePath } from "@intuition-box/core/delegation/domain-tree";
 import { keyAccount } from "@intuition-box/core/delegation/manager-key";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import { readOwnSplit } from "@intuition-box/core/delegation/own-split";
@@ -35,7 +36,14 @@ import {
 } from "@intuition-box/core/quests/schedule";
 import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { formatEther, isAddressEqual, type Address, type Hex } from "viem";
+import {
+  formatEther,
+  getAddress,
+  isAddress,
+  isAddressEqual,
+  type Address,
+  type Hex,
+} from "viem";
 
 import { refreshAfterTx } from "@/intuition/indexer";
 import { DEFAULT_SLIPPAGE_BPS } from "@/intuition/multivault";
@@ -183,11 +191,21 @@ export function useDelegateVote({
         };
       }
 
-      const { defaultCurveId: curveId } = await client.readContract({
-        address: config.multivault,
-        abi: multivaultV2Abi,
-        functionName: "getBondingCurveConfig",
-      });
+      const [{ defaultCurveId: curveId }, votePath] = await Promise.all([
+        client.readContract({
+          address: config.multivault,
+          abi: multivaultV2Abi,
+          functionName: "getBondingCurveConfig",
+        }),
+        // the path QuestVoteEnforcer is given on every link, read on it (ADR 0154)
+        readVotePath(client, {
+          config,
+          questId,
+          admins: QUEST_ADMINS.filter((a) => isAddress(a)).map((a) =>
+            getAddress(a),
+          ),
+        }),
+      ]);
       const own = await readOwnSplit(client, {
         multivault: config.multivault,
         wallet,
@@ -211,6 +229,7 @@ export function useDelegateVote({
         deposits,
         questId,
         entryOf,
+        votePath,
         window,
         now,
         carried,

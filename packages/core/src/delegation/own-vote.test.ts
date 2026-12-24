@@ -44,9 +44,15 @@ import {
   type OwnVoteEntry,
   type OwnVotePlan,
 } from "./own-vote";
-import { ARGS_ABI, type QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import {
+  ARGS_ABI,
+  type DomainPath,
+  type QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 import type { SignedDelegation } from "./signing";
 import {
+  callReserve,
+  HANDLE_OPS_OVERHEAD,
   userOpHash,
   type PackedUserOp,
   type Submitter,
@@ -256,6 +262,15 @@ async function world(w: World = {}) {
   return { ctx, client, dm, va, links, readContract, call };
 }
 
+/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0154). */
+const VOTE_PATH: DomainPath = {
+  path: [CONFIG.collectionId, `0x${"da".repeat(32)}`],
+  hopAdmins: [
+    "0x7777777777777777777777777777777777777777",
+    "0x7777777777777777777777777777777777777777",
+  ],
+};
+
 const plan = (ctx: OwnVoteContext, entries: OwnVoteEntry[] = ENTRIES) =>
   planOwnVote(ctx, {
     wallet: OWNER,
@@ -263,6 +278,7 @@ const plan = (ctx: OwnVoteContext, entries: OwnVoteEntry[] = ENTRIES) =>
     entryOf,
     slippageBps: 100n,
     entries,
+    votePath: VOTE_PATH,
   });
 
 const LINES = [
@@ -304,9 +320,13 @@ describe("planOwnVote: the DA casts the owner’s vote", () => {
     expect(chain).toHaveLength(1);
     expect(managerLinkHash(chain[0])).toBe(managerLinkHash(links[0]));
     expect(modes).toEqual([ExecutionMode.SingleDefault]);
-    // the own vote gives the entries and no schedule witness (ADR 0033)
+    // the own vote gives the entries, the path up to the DAO and no schedule witness (ADRs 0033, 0154)
     const [voteArgs] = decodeAbiParameters(ARGS_ABI, chain[0].caveats[0].args);
-    expect(voteArgs.questId).toBe(QUEST);
+    expect(voteArgs.sessionId).toBe(QUEST);
+    expect([voteArgs.path, voteArgs.hopAdmins]).toEqual([
+      VOTE_PATH.path,
+      VOTE_PATH.hopAdmins,
+    ]);
     expect(voteArgs.entryIds).toEqual([ENTRY_A, ENTRY_B]);
     expect([voteArgs.startsOn.timestamp, voteArgs.endsOn.timestamp]).toEqual([
       "0x",
@@ -406,12 +426,17 @@ describe("planOwnVote: the wallet votes, and the plan says why", () => {
       reason: "float-low",
       have: 1n,
     });
-    // handleOps gas (verification 300k + call 1.5M + pre-verification 60k + overhead 150k) at 10 wei
-    expect(
+    // handleOps gas at 10 wei: verification 300k, the call's 1.5M through both holdbacks, pre-verification 60k, overhead 150k, and the data's intrinsic gas
+    const need =
       result.kind === "wallet" && result.reason === "float-low"
         ? result.need
-        : null,
-    ).toBe(2_010_000n * 10n);
+        : 0n;
+    expect(need % 10n).toBe(0n);
+    const intrinsic =
+      need / 10n -
+      (300_000n + callReserve(1_500_000n) + 60_000n + HANDLE_OPS_OVERHEAD);
+    expect(intrinsic).toBeGreaterThan(21_000n);
+    expect(intrinsic).toBeLessThan(200_000n);
   });
 });
 

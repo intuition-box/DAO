@@ -80,6 +80,7 @@ import {
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
+import { readVotePath } from "./domain-tree";
 import { planFollow, runFollow } from "./follow";
 import { FRAMEWORK } from "./framework";
 import { deriveManagers } from "./manager-attribution";
@@ -176,6 +177,13 @@ const QUESTS = {
 } as const satisfies Record<string, Quest>;
 type Quest = { id: Hex; entryA: Hex };
 const SCHEDULE_ADMIN: Address = "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74";
+
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
+const votePathOf = (
+  client: PublicClient,
+  config: QuestVoteEnforcerConfig,
+  questId: Hex,
+) => readVotePath(client, { config, questId, admins: [SCHEDULE_ADMIN] });
 const STARTS_ON = "1796169600";
 const ENDS_ON = "1797033599";
 /** 2026-12-06 23:33 UTC: inside both quests' delegation windows; the fork's clock is set here (`evm_setTime`). */
@@ -525,6 +533,7 @@ describe.skipIf(!RPC)(
         slippageBps: SLIPPAGE_BPS,
         deposits: [{ termId: quest.entryA, assets: VOTE }],
         questId: quest.id,
+        votePath: await votePathOf(client, config, quest.id),
         entryOf: await entryOf([quest.entryA]),
         window,
         now: await now(),
@@ -577,6 +586,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([quest.entryA]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,
@@ -616,6 +626,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([quest.entryA]),
         },
       });
@@ -817,6 +828,7 @@ describe.skipIf(!RPC)(
       const ownInput = {
         wallet: m.address,
         questId: quest.id,
+        votePath: await votePathOf(client, config, quest.id),
         entryOf: await entryOf([quest.entryA]),
         slippageBps: SLIPPAGE_BPS,
         entries: [{ termId: quest.entryA, side: "for" as const, amount: VOTE }],
@@ -1291,6 +1303,7 @@ describe.skipIf(!RPC)(
         {
           wallet: m.address,
           questId: QUESTS.E2E.id,
+          votePath: await votePathOf(client, config, QUESTS.E2E.id),
           entryOf: await entryOf([QUESTS.E2E.entryA]),
           slippageBps: SLIPPAGE_BPS,
           entries: [{ termId: QUESTS.E2E.entryA, side: "for", amount: VOTE }],
@@ -1716,6 +1729,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([quest.entryA]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,

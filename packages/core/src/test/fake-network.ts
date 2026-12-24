@@ -55,6 +55,10 @@ import { deriveVotingAccount } from "../delegation/voting-account";
 
 export const CHAIN = 13579;
 export const PREDICATE: Hex = `0x${"d7".repeat(32)}`;
+/** The tree's settings the stand-in enforcer answers, v3's (ADRs 0150, 0166, 0168). Placeholders. */
+export const DAO: Hex = `0x${"da".repeat(32)}`;
+export const IS_DOMAIN_OF: Hex = `0x${"d0".repeat(32)}`;
+export const SUBDOMAIN_OF: Hex = `0x${"5d".repeat(32)}`;
 
 // Throwaway keys, used only to sign typed data offline in these tests.
 export const OWNER = privateKeyToAccount(
@@ -357,6 +361,13 @@ export const fakeClient = {
         return 0n;
       case "isTermCreated":
         return true;
+      // the enforcer is v3, the only one the app speaks to (ADR 0168)
+      case "IS_DOMAIN_OF_ID":
+        return IS_DOMAIN_OF;
+      case "DAO_ID":
+        return DAO;
+      case "SUBDOMAIN_OF_ID":
+        return SUBDOMAIN_OF;
       case "getAtomCost":
       case "getTripleCost":
         return 10n ** 15n;

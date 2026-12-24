@@ -9,6 +9,7 @@ import {
   readDelegationWindow,
   windowStatus,
 } from "@intuition-box/core/delegation/delegation-window";
+import { readVotePath } from "@intuition-box/core/delegation/domain-tree";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import {
   castOwnVote,
@@ -28,7 +29,7 @@ import {
   scheduleWitnessCandidates,
   type ScheduleTriple,
 } from "@intuition-box/core/quests/schedule";
-import { isAddressEqual, type Hex } from "viem";
+import { getAddress, isAddress, isAddressEqual, type Hex } from "viem";
 
 import {
   DELEGATION_CHAIN_ID,
@@ -183,16 +184,27 @@ export function useOwnVote({
         links: await managerLinks(),
         storage: keys,
       };
-      const witness = await readEntryWitness(client, {
-        multivault: config.multivault,
-        termIds: entries.map((e) => e.termId),
-      });
+      const [witness, votePath] = await Promise.all([
+        readEntryWitness(client, {
+          multivault: config.multivault,
+          termIds: entries.map((e) => e.termId),
+        }),
+        // the path QuestVoteEnforcer is given on every link, read on it (ADR 0154)
+        readVotePath(client, {
+          config,
+          questId,
+          admins: QUEST_ADMINS.filter((a) => isAddress(a)).map((a) =>
+            getAddress(a),
+          ),
+        }),
+      ]);
       if (witness.kind !== "ok")
         throw new Error("These lines are not entries of one quest");
       const base = {
         wallet,
         questId,
         entryOf: witness.entryOf,
+        votePath,
         slippageBps: DEFAULT_SLIPPAGE_BPS,
       };
 

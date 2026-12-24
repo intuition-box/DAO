@@ -171,12 +171,17 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
   const ADMIN: Address = "0x9999999999999999999999999999999999999999";
   const startsOn = { timestamp: "1796688000", admin: ADMIN };
   const endsOn = { timestamp: "1797292799", admin: ADMIN };
+  const votePath = {
+    path: [CONFIG.collectionId, `0x${"da".repeat(32)}` as const],
+    hopAdmins: [ADMIN, ADMIN],
+  };
   const quest = {
     config: CONFIG,
     questId: QUEST,
     entryOf: (termId: Hex) => ENTRY[termId],
     startsOn,
     endsOn,
+    votePath,
   };
 
   const A = getAddress("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
@@ -254,6 +259,7 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
       entryIds: termIds.map((t) => ENTRY[t]),
       startsOn,
       endsOn,
+      votePath,
     });
 
   it("sends every voice in one redeemDelegations, each chain leaf to root", () => {
@@ -291,7 +297,7 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
     ]);
   });
 
-  it("hands QuestVoteEnforcer on every link the quest, the entries and the schedule witnesses (ADR 0008)", () => {
+  it("hands QuestVoteEnforcer on every link the quest, the entries, the schedule witnesses and the path up to the DAO (ADRs 0008, 0154)", () => {
     const { chains } = decodeVote(buildVotesCall(plan).data);
     const expected = [delegatedArgs([T3]), delegatedArgs([T2, T1])];
     chains.forEach((chain, i) => {
@@ -419,12 +425,17 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
   const ADMIN: Address = "0x9999999999999999999999999999999999999999";
   const startsOn = { timestamp: "1796688000", admin: ADMIN };
   const endsOn = { timestamp: "1797292799", admin: ADMIN };
+  const votePath = {
+    path: [CONFIG.collectionId, `0x${"da".repeat(32)}` as const],
+    hopAdmins: [ADMIN, ADMIN],
+  };
   const quest = {
     config: CONFIG,
     questId: QUEST,
     entryOf: (termId: Hex) => ENTRY[termId],
     startsOn,
     endsOn,
+    votePath,
   };
   const ROOT: Hex = `0x${"ff".repeat(32)}`;
 
@@ -560,6 +571,7 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
       entryIds: termIds.map((t) => ENTRY[t]),
       startsOn,
       endsOn,
+      votePath,
     });
 
   it("own vote: the manager link alone, redeemed by the DA it names, crediting the wallet", () => {

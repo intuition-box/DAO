@@ -114,6 +114,7 @@ import {
   type DelegationWindow,
 } from "../src/delegation/delegation-window";
 import { buildDelegation, buildRelay } from "../src/delegation/delegations";
+import { readVotePath } from "../src/delegation/domain-tree";
 import { planFollow, runFollow } from "../src/delegation/follow";
 import { FRAMEWORK } from "../src/delegation/framework";
 import { deriveManagers } from "../src/delegation/manager-attribution";
@@ -163,6 +164,7 @@ import {
 import {
   questVoteEnforcerDeployment,
   readEntryWitness,
+  type DomainPath,
   type QuestVoteEnforcerConfig,
 } from "../src/delegation/quest-vote-enforcer";
 import {
@@ -406,6 +408,12 @@ if (deployment.kind !== "deployed")
   throw new Error(`QuestVoteEnforcer on ${CHAIN_ID}: ${deployment.kind}`);
 const config: QuestVoteEnforcerConfig = deployment.config;
 const { deployBlock, predicates } = deployment;
+
+/** The enforcer's admins on 13579 (`deployments/13579.json`): whichever holds a quest's schedule atoms. */
+const SCHEDULE_ADMINS = [
+  getAddress("0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74"),
+  getAddress("0x868fE5943fc9F1f515b72601951eFA20B693Daf0"),
+];
 
 const gql: GraphqlRequest = async (query, variables) => {
   const res = await fetch(GRAPHQL, {
@@ -678,6 +686,8 @@ type Quest = {
   entry: Hex;
   window: DelegationWindow & { kind: "scheduled" };
   entryOf: (t: Hex) => Hex | undefined;
+  /** The path its votes' args carry, read as the app reads it (ADR 0154). */
+  votePath: DomainPath;
 };
 
 const SCHEDULE = /* GraphQL */ `
@@ -712,16 +722,10 @@ type ScheduleRows = {
 
 /** The quest's window as the enforcer reads it: the schedule triples an enforcer admin holds, verified on chain. */
 async function readQuest(id: Hex, entry: Hex): Promise<Quest> {
-  const admins = [
-    ...new Set([
-      getAddress("0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74"),
-      getAddress("0x868fE5943fc9F1f515b72601951eFA20B693Daf0"),
-    ]),
-  ];
   const rows = (await gql(SCHEDULE, {
     questId: id,
     predicates: [config.startsOnId, config.endsOnId],
-    admins,
+    admins: SCHEDULE_ADMINS,
   })) as ScheduleRows; // the query's shape
   const candidates = (predicate: Hex): ScheduleCandidate[] =>
     rows.triples
@@ -753,7 +757,12 @@ async function readQuest(id: Hex, entry: Hex): Promise<Quest> {
   });
   if (witness.kind !== "ok")
     throw new Error(`No entry witness for ${entry}: ${witness.kind}`);
-  return { id, entry, window, entryOf: witness.entryOf };
+  const votePath = await readVotePath(client, {
+    config,
+    questId: id,
+    admins: SCHEDULE_ADMINS,
+  });
+  return { id, entry, window, entryOf: witness.entryOf, votePath };
 }
 
 const now = async () => (await client.getBlock()).timestamp;
@@ -797,6 +806,7 @@ const forcedCall = (
     quest: {
       config,
       questId: q.id,
+      votePath: q.votePath,
       entryOf: q.entryOf,
       startsOn: q.window.startsOn,
       endsOn: q.window.endsOn,
@@ -847,6 +857,7 @@ async function delegatedVote(
     slippageBps: SLIPPAGE_BPS,
     deposits: [{ termId: q.entry, assets }],
     questId: q.id,
+    votePath: q.votePath,
     entryOf: q.entryOf,
     window: q.window,
     now: await now(),
@@ -1365,6 +1376,7 @@ async function freshOwnVote(): Promise<void> {
     {
       wallet: f.wallet,
       questId: q.id,
+      votePath: q.votePath,
       entryOf: q.entryOf,
       slippageBps: SLIPPAGE_BPS,
       entries: [{ termId: q.entry, side: "for", amount: minDeposit }],
@@ -1476,6 +1488,7 @@ async function main(): Promise<void> {
           {
             wallet: o.wallet,
             questId: q.id,
+            votePath: q.votePath,
             entryOf: q.entryOf,
             slippageBps: SLIPPAGE_BPS,
             entries: [{ termId: q.entry, side: "for", amount: minDeposit }],
