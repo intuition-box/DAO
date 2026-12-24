@@ -1,8 +1,8 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
-**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0165 to 0168). It
-lands on a new proxy on 1155, before the quests open (ADRs 0158, proposed, and 0163), with no
-deployment on 13579 (ADR 0161).
+**Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0165 to 0169, of
+which 0158, 0165 and 0169 are proposed). It lands on a new proxy on 1155, before the quests open (ADRs
+0158, proposed, and 0163), with no deployment on 13579 (ADR 0161).
 
 ## Goal
 
@@ -32,7 +32,7 @@ domain the Safe adds after the deployment works at once, with no upgrade and no 
 | Which links count | those a listed admin holds shares on, at every level (ADR 0150) |
 | Depth | `maxDepth` signed in each new link: 8 for a delegation or a relay on every quest and 0 on one quest, until the delegation flow lets the member choose (ADR 0159); the most, `MAX_PATH_HOPS` (8), for a manager link; a link in v2's 160-byte layout reads as 5 (ADR 0153), whatever its domain, one quest included (ADR 0156) |
 | Graph manipulation | the live tree by default; a snapshot root fixes a delegation's domains when it is signed: the hops below its domain must be leaves of it (ADRs 0151, 0154) |
-| The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152); a delegate's vote through it needs the enforcer on the link below it, in the same redemption, for the same redeemer and vote (ADRs 0167, 0169) |
+| The manager link | names the DAO, so own votes reach every domain; on 1155 from the first signature, 2026-12-23 (ADR 0152); a delegate's vote through it needs the enforcer on the link below it, in the same redemption, for the same redeemer and vote (ADRs 0167, 0169, proposed) |
 | A delegation's domain | a domain hanging from the DAO by `is domain of`, or one below it, never the DAO itself: a domain added later gets its own delegations, each with its depth (ADR 0155) |
 | How it lands | a new implementation, Timelock and proxy from the deploy script, `is domain of` set by `initialize`, then one Safe batch that backs the links, before the quests open; the v2 proxy is retired, never upgraded (ADRs 0158, 0163, 0166) |
 | The window | unchanged: from start + 3 days to end − 1 day; a window read from the end date alone would come with a later upgrade (ADR 0160) |
@@ -95,9 +95,9 @@ each link finds its own domain on it (ADR 0154).
    `starts_on` and `ends_on` (as v2).
 8. A manager link redeemed by anyone else requires the record its delegation account's link
    left, earlier in the same redemption, for the same redeemer and execution, deletes it and
-   stops here; without one it reverts `DelegationWithoutEnforcer` (ADRs 0167, 0169). A delegation
-   or a relay is used once per `sessionId` (`used`, as v2), records under its delegator the hash
-   of its redeemer and execution (`checkedLink`) and emits `DelegationUsed`.
+   stops here; without one it reverts `DelegationWithoutEnforcer` (ADRs 0167, 0169, proposed).
+   A delegation or a relay is used once per `sessionId` (`used`, as v2), records under its
+   delegator the hash of its redeemer and execution (`checkedLink`) and emits `DelegationUsed`.
 
 `afterHook` deletes the record of its own delegator, so no record outlives its redemption (ADR
 0167).
@@ -168,8 +168,8 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
   links. Then the links the app signs on v3 vote end to end: the manager link, a delegation on
   every quest and on one quest, a relay and a carrier's vote, in and outside the window, and a
   delegation with no enforcer is refused (ADRs 0163, 0167). On a fork of 13579, a chain a
-  caveat's hook redeems inside another finds no record of the outer chain's (ADR 0169). Nothing is
-  deployed on 13579 (ADR 0161).
+  caveat's hook redeems inside another, for another redeemer or vote, finds no record of the outer
+  chain's (ADR 0169, proposed). Nothing is deployed on 13579 (ADR 0161).
 - **`packages/core`:** the path search, the terms, the proofs.
 
 ## The launch on v3 (ADRs 0158, 0161, 0163)
@@ -235,3 +235,9 @@ Until the Safe's batch lands, the Safe holds none of the tree's links, so no vot
 - **The delegation factory** of the Mission 11 brief: its design comes after the enforcer.
 - **The quest publisher on 1155:** the manifest has none, so the wallet shares each delegation
   itself (ADR 0027).
+- **The record and J-1's guard** (the lead developer, ADR 0169, proposed): the record holds the
+  redeemer and the vote. It leaves one case, a chain the outer chain's redeemer itself redeems from
+  a hook with the same vote, which needs four signatures the app never makes (finding J-1). A guard
+  on `beforeAllHook`, `beforeHook` and `afterAllHook` would close it.
+- **The rules on events** (the lead developer, finding H-2): they would name ADR 0167's exception,
+  a record written and deleted inside one redemption, with no event of its own.
