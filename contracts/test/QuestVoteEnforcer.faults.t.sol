@@ -539,15 +539,18 @@ contract QuestVoteEnforcerFaultHandler is Test {
 
     /// Runs the hook as the DelegationManager; true when it accepts. A delegated vote through the
     /// manager link stands at the root of a chain whose link below, signed by the wallet's manager,
-    /// ran its hook first: the handler writes the record that link's hook leaves, unless the
-    /// vote's fault takes the enforcer off it (spec ADR 0167). The afterHooks of both links follow,
-    /// as the DelegationManager runs them once the execution is done.
+    /// ran its hook first: the handler writes the record that link's hook leaves, the hash of the
+    /// redeemer and the vote (spec ADRs 0167, 0169), unless the vote's fault takes the enforcer off
+    /// it. The afterHooks of both links follow, as the DelegationManager runs them once the
+    /// execution is done.
     function _hook(Vote memory _vote) internal returns (bool accepted_) {
         bytes memory terms_ = _terms(_vote);
         bytes memory execution_ = _execution(_vote);
         bytes memory args_ = _args(_vote);
         if (_vote.kind == Kind.ManagerLink && !_isOwn(_vote) && !_vote.unenforced) {
-            vm.store(address(enforcer), _checkedSlot(walletManager), bytes32(uint256(1)));
+            vm.store(
+                address(enforcer), _checkedSlot(walletManager), keccak256(abi.encodePacked(_vote.redeemer, execution_))
+            );
         }
         vm.prank(address(delegationManager));
         try enforcer.beforeHook(
