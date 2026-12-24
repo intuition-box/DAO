@@ -632,18 +632,19 @@ contract QuestVoteEnforcer is
     ///      one (spec ADRs 0150, 0151, 0153, 0154); an own vote stops here; 5b. one admin's schedule
     ///      of the session (both witnesses name the same admin, spec ADR 0121) and the window; 5c. the
     ///      delegation is unused in the session, then marked used, and its redeemer and vote recorded
-    ///      under its delegator for the manager link above it. Check 4, the owner's path, is gone (spec ADR 0129): a redeemer
-    ///      equal to the wallet is delegated. External calls are view calls to the MultiVault and to
-    ///      the DelegationManager of the settings; the writes follow them. A manager link redeemed by
-    ///      the delegation manager it names is the owner's own vote: no window, cap or flag. Redeemed
-    ///      by anyone else, the wallet included, it checks as a delegated link but sets no flag: the
-    ///      delegations the manager signs carry the once-per-session rule, so it consumes the record
-    ///      of `terms.manager` that one of them left earlier in the same redemption, and refuses
-    ///      without one (spec ADR 0167, finding I-1) or with one of another redeemer or vote, as a
-    ///      chain redeemed from a hook inside another would hold (spec ADR 0169, finding H-1). The
-    ///      DelegationManager runs every `beforeHook`
-    ///      of a chain from the leaf to the root before it executes, and every `afterHook` after it,
-    ///      so the link below the manager link always runs first.
+    ///      under its delegator for the manager link above it. Check 4, the owner's path, is gone
+    ///      (spec ADR 0129): a redeemer equal to the wallet is delegated. External calls are view
+    ///      calls to the MultiVault and to the DelegationManager of the settings; the writes follow
+    ///      them. A manager link redeemed by the delegation manager it names is the owner's own vote:
+    ///      no window, cap or flag. Redeemed by anyone else, the wallet included, it checks as a
+    ///      delegated link but sets no flag: the delegations the manager signs carry the
+    ///      once-per-session rule, so it consumes the record of `terms.manager` that one of them left
+    ///      earlier in the same redemption, and refuses without one (spec ADR 0167, finding I-1) or
+    ///      with one of another redeemer or vote, as a chain redeemed from a hook inside another
+    ///      holds unless its redeemer is the outer chain's and it casts the same vote (spec ADR 0169,
+    ///      findings H-1 and J-1). The DelegationManager runs every `beforeHook` of a chain from the
+    ///      leaf to the root before it executes, and every `afterHook` after it, so the link below
+    ///      the manager link always runs first.
     /// @param _terms abi-encoded `Terms`, signed by the delegator.
     /// @param _args abi-encoded `Args` from the redeemer; untrusted.
     /// @param _mode The execution mode; only single call type, default exec type.
