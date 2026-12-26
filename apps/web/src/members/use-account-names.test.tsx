@@ -11,13 +11,22 @@ const [ZET, ANA, BOB] = ["a", "b", "c"].map((c) =>
   getAddress(`0x${c.repeat(40)}`),
 );
 const NAMES: Record<string, string> = { [ZET]: "zet.box", [ANA]: "ana.eth" };
+const IMAGES: Record<string, string | null> = {
+  [ZET]: "https://cdn.example/zet.png",
+  [ANA]: null,
+  [BOB]: "javascript:alert(1)",
+};
 
 const asked = vi.fn<(ids: string[]) => void>();
 vi.mock("@intuition-box/core/intuition/graphql", () => ({
   gqlRequest: (_query: string, { ids }: { ids: string[] }) => {
     asked(ids);
     return Promise.resolve({
-      accounts: ids.map((id) => ({ id, label: NAMES[id] ?? null })),
+      accounts: ids.map((id) => ({
+        id,
+        label: NAMES[id] ?? null,
+        image: IMAGES[id] ?? null,
+      })),
     });
   },
 }));
@@ -54,6 +63,15 @@ describe("useAccountNames", () => {
     expect(asked).toHaveBeenLastCalledWith([BOB]);
     expect(other.current.hasName(BOB)).toBe(false);
     expect(other.current.nameOf(BOB)).toMatch(/^0x/);
+  });
+
+  it("gives the profile image configured for an account, and nothing for none or a non-web link", async () => {
+    const all = read([ZET, ANA, BOB]);
+    await waitFor(() =>
+      expect(all.current.imageOf(ZET)).toBe("https://cdn.example/zet.png"),
+    );
+    expect(all.current.imageOf(ANA)).toBeNull();
+    expect(all.current.imageOf(BOB)).toBeNull();
   });
 
   it("keeps the names it knows while someone new's is read", async () => {
