@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 import { STAGE_LABEL, type Stage } from "@intuition-box/core/dao/stage";
 
+import { LOCALE } from "@/lib/locale";
+
 import { ItemProperty } from "./item-page";
 import { PersonLink } from "./person-link";
 import { StageIcon } from "./stage-icon";
@@ -71,7 +73,7 @@ export function ProposedProperties({
         <PersonLink address={by} name={name} />
       </ItemProperty>
       <ItemProperty label={`${verb} on`}>
-        {new Date(at).toLocaleDateString(undefined, {
+        {new Date(at).toLocaleDateString(LOCALE, {
           day: "numeric",
           month: "short",
           year: "numeric",

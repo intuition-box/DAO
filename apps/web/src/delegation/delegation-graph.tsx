@@ -11,6 +11,7 @@ import { NoValue } from "@intuition-box/ui/no-value";
 import { formatEther } from "viem";
 
 import { accountName, shortAddress } from "@/components/account";
+import { LOCALE } from "@/lib/locale";
 
 /**
  * The delegation graph, drawn like the explainer's liquid voting scene:
@@ -49,7 +50,7 @@ function along(x1: number, y1: number, x2: number, y2: number, t: number) {
 const clip = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n - 1)}…` : s;
 const day = (d: string | Date) =>
-  new Date(d).toLocaleDateString(undefined, {
+  new Date(d).toLocaleDateString(LOCALE, {
     month: "short",
     day: "numeric",
     year: "numeric",

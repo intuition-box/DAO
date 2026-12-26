@@ -2,6 +2,7 @@ import { Badge } from "@waveso/ui/badge";
 import { Skeleton } from "@waveso/ui/skeleton";
 
 import { SupportBar } from "@/components/support-bar";
+import { LOCALE } from "@/lib/locale";
 
 import type { MemberItem } from "./member-view";
 
@@ -48,7 +49,7 @@ export function MemberProperties({ item }: MemberPropertiesProps) {
       <SupportBar support={support} />
       <span className="hidden @2xl:inline">
         <span className="sr-only">Nominated on </span>
-        {new Date(createdAt).toLocaleDateString(undefined, {
+        {new Date(createdAt).toLocaleDateString(LOCALE, {
           day: "numeric",
           month: "short",
         })}

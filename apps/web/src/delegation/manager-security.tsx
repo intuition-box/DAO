@@ -18,6 +18,7 @@ import { AmountInput } from "@/components/amount-input";
 import { Field, SubmitButton, TxError } from "@/components/forms";
 import { StepMark } from "@/components/step-mark";
 import { useTxAction } from "@/components/use-tx-action";
+import { LOCALE } from "@/lib/locale";
 
 import { needsRecovery } from "./use-manager-security";
 import type {
@@ -30,7 +31,7 @@ import type {
 type SecurityHook = ReturnType<typeof useManagerSecurity>;
 
 const day = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, {
+  new Date(iso).toLocaleDateString(LOCALE, {
     day: "numeric",
     month: "short",
     year: "numeric",

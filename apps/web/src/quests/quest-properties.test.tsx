@@ -40,7 +40,7 @@ const quest = (q: Partial<QuestItem>): QuestItem => ({
 });
 
 const day = (iso: string, timeZone?: string) =>
-  new Date(iso).toLocaleDateString(undefined, {
+  new Date(iso).toLocaleDateString("en-US", {
     day: "numeric",
     month: "short",
     timeZone,

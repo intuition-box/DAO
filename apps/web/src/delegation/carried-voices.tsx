@@ -6,6 +6,7 @@ import { formatEther, type Hex } from "viem";
 import { shortAddress } from "@/components/account";
 import { SubmitButton, TxError } from "@/components/forms";
 import { useTxAction } from "@/components/use-tx-action";
+import { LOCALE } from "@/lib/locale";
 import { useQuestAtom } from "@/quests/use-quests";
 
 import {
@@ -20,7 +21,7 @@ const fmt = (wei: bigint) =>
     .replace(/\.?0+$/, "")} ${INTUITION.currencySymbol}`;
 
 const utc = (seconds: bigint) =>
-  new Date(Number(seconds) * 1000).toLocaleString(undefined, {
+  new Date(Number(seconds) * 1000).toLocaleString(LOCALE, {
     month: "short",
     day: "numeric",
     hour: "2-digit",

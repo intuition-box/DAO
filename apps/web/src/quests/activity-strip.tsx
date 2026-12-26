@@ -6,6 +6,8 @@ import {
   type SessionAxis,
 } from "@intuition-box/core/quests/session-axis";
 
+import { LOCALE } from "@/lib/locale";
+
 import { hourOnNarrow, PLOT_SIDES, useTimeBrush } from "./use-time-brush";
 
 const LANE = 40;
@@ -113,13 +115,13 @@ export function ActivityStrip({
   }));
 
   const dayLabel = (t: number) =>
-    new Date(t).toLocaleDateString(undefined, {
+    new Date(t).toLocaleDateString(LOCALE, {
       weekday: "short",
       day: "numeric",
       timeZone,
     });
   const hourLabel = (t: number) =>
-    new Date(t).toLocaleTimeString(undefined, {
+    new Date(t).toLocaleTimeString(LOCALE, {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
@@ -127,7 +129,7 @@ export function ActivityStrip({
     });
   const startsDay = (t: number) => (t - axis.origin) % DAY === 0;
   const moment = (t: number) =>
-    `${new Date(t).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone })}, ${hourLabel(t)}`;
+    `${new Date(t).toLocaleDateString(LOCALE, { weekday: "short", month: "short", day: "numeric", timeZone })}, ${hourLabel(t)}`;
   const when = (c: Cluster) =>
     (hourLabel(c.from) === hourLabel(c.to) && c.to - c.from < DAY
       ? moment(c.from)
@@ -295,7 +297,7 @@ export function ActivityStrip({
             className="absolute truncate text-center text-subtle tabular-nums"
             style={span(t, Math.min(t + DAY, axis.t1))}
           >
-            {new Date(t).toLocaleDateString(undefined, {
+            {new Date(t).toLocaleDateString(LOCALE, {
               day: "numeric",
               timeZone,
             })}

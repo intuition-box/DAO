@@ -8,11 +8,13 @@ import {
 } from "@waveso/ui/collapsible";
 import type { Address } from "viem";
 
+import { LOCALE } from "@/lib/locale";
+
 import { AddressLink } from "./address-link";
 import { formatUsd, formatUsdWhole, formatUtcDay } from "./format";
 
 const monthName = (month: string) =>
-  new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", {
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString(LOCALE, {
     month: "short",
     year: "numeric",
     timeZone: "UTC",

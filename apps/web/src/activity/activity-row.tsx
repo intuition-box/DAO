@@ -23,6 +23,7 @@ import { fmtTrust } from "@/components/amount";
 import { PersonLink } from "@/components/person-link";
 import { StageIcon } from "@/components/stage-icon";
 import { claimHref } from "@/dao/claim-words";
+import { LOCALE } from "@/lib/locale";
 import { timeAgo } from "@/lib/relative-time";
 import { isAdmin } from "@/quests/admins";
 import { daysInWords } from "@/quests/quest-dates";
@@ -220,7 +221,7 @@ function EndRow({
       when={
         <Link
           to={`/quests/${id}#results`}
-          title={`${end.toLocaleString()}. See the results`}
+          title={`${end.toLocaleString(LOCALE)}. See the results`}
           className={WHEN}
         >
           <Moment at={end} now={place.now} />
@@ -621,7 +622,7 @@ function Amount({ of }: { of: bigint }) {
   );
 }
 
-const CLOCK = new Intl.DateTimeFormat(undefined, {
+const CLOCK = new Intl.DateTimeFormat(LOCALE, {
   hour: "numeric",
   minute: "2-digit",
 });
@@ -651,7 +652,7 @@ function When({
       href={`${INTUITION.explorerUrl}/tx/${txHash}`}
       target="_blank"
       rel="noreferrer"
-      title={`${at.toLocaleString()}. See the transaction`}
+      title={`${at.toLocaleString(LOCALE)}. See the transaction`}
       className={WHEN}
     >
       <Moment at={at} now={now} />

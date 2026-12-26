@@ -18,6 +18,7 @@ import {
 import { ComposerForm } from "@/components/composer-form";
 import { Field } from "@/components/forms";
 import { useProtocolConfig } from "@/intuition/multivault";
+import { LOCALE } from "@/lib/locale";
 import { useAuth } from "@/lib/use-auth";
 import { useMembershipClaims, useNominate } from "@/members/members";
 import { useQuestMembers } from "@/quests/standings";
@@ -29,7 +30,7 @@ const FIELDS: DraftField[] = ["account"];
 const DEFAULT_STAKE = "0.01";
 
 const fmt = (wei: bigint) =>
-  `${Number(formatEther(wei)).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${INTUITION.currencySymbol}`;
+  `${Number(formatEther(wei)).toLocaleString(LOCALE, { maximumFractionDigits: 6 })} ${INTUITION.currencySymbol}`;
 
 /**
  * Nominate someone: publishes (account, is member of, intuition.box) and

@@ -19,6 +19,7 @@ import {
 import { useComposerHref } from "@/components/use-composer-href";
 import { BudgetLines } from "@/dao/budget-lines";
 import { getUser } from "@/lib/auth.server";
+import { LOCALE } from "@/lib/locale";
 import { pageMeta } from "@/lib/page-meta";
 import { skipQueryChanges } from "@/lib/skip-query-changes";
 import { getTreasury } from "@/treasury/treasury.server";
@@ -58,11 +59,11 @@ export const meta: Route.MetaFunction = ({ matches }) =>
   );
 
 const usd = (amount: number) =>
-  `$${amount.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  `$${amount.toLocaleString(LOCALE, { maximumFractionDigits: 0 })}`;
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 /** "2026-11" as "November 2026", the same on the server and in every browser. */
 const monthName = (month: string) =>
-  new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", {
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString(LOCALE, {
     month: "long",
     year: "numeric",
     timeZone: "UTC",

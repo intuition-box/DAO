@@ -1,11 +1,13 @@
 import type { LineSignal } from "@intuition-box/core/dao/budget";
 
+import { LOCALE } from "@/lib/locale";
+
 export interface SignalAmountProps {
   signal: Pick<LineSignal, "share" | "usd">;
 }
 
 const usd = (amount: number) =>
-  `$${amount.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  `$${amount.toLocaleString(LOCALE, { maximumFractionDigits: 0 })}`;
 
 /** The part of the monthly budget a line's support asks for (glossary, Signal), in dollars and as a share of it. */
 export function SignalAmount({ signal }: SignalAmountProps) {

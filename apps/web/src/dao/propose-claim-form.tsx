@@ -25,6 +25,7 @@ import {
 import { ComposerForm } from "@/components/composer-form";
 import { Field } from "@/components/forms";
 import { useProtocolConfig } from "@/intuition/multivault";
+import { LOCALE } from "@/lib/locale";
 
 import { claimHref } from "./claim-words";
 import { useProposeClaim } from "./dao-claims";
@@ -50,7 +51,7 @@ const FIELDS = {
 const DEFAULT_STAKE = "0.01";
 
 const fmt = (wei: bigint) =>
-  `${Number(formatEther(wei)).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${INTUITION.currencySymbol}`;
+  `${Number(formatEther(wei)).toLocaleString(LOCALE, { maximumFractionDigits: 6 })} ${INTUITION.currencySymbol}`;
 
 /** The words of each form: what it asks, an example of a good answer, and what the notice says after. */
 const WORDS: Record<

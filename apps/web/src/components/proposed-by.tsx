@@ -1,5 +1,7 @@
 import { AccountAvatar } from "@intuition-box/ui/account-avatar";
 
+import { LOCALE } from "@/lib/locale";
+
 import type { ViewItem } from "./view-items";
 
 export interface ProposedByProps {
@@ -20,7 +22,7 @@ export function ProposedBy({ item, name }: ProposedByProps) {
       </span>
       <span>
         <span className="sr-only">on </span>
-        {new Date(item.createdAt).toLocaleDateString(undefined, {
+        {new Date(item.createdAt).toLocaleDateString(LOCALE, {
           day: "numeric",
           month: "short",
         })}

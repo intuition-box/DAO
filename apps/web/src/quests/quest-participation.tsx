@@ -10,6 +10,7 @@ import { NoValue } from "@intuition-box/ui/no-value";
 import { Button } from "@waveso/ui/button";
 
 import { isStake, useActivityFeed } from "@/activity/use-activity-feed";
+import { LOCALE } from "@/lib/locale";
 import { useNow } from "@/lib/use-now";
 
 import { ActivityStrip } from "./activity-strip";
@@ -102,7 +103,7 @@ export function QuestParticipation({
     view,
   });
   const moment = (t: number) =>
-    new Date(t).toLocaleString(undefined, {
+    new Date(t).toLocaleString(LOCALE, {
       weekday: "short",
       day: "numeric",
       hour: "2-digit",
@@ -122,7 +123,7 @@ export function QuestParticipation({
     (d) => d.submitted + d.voted + d.flipped + d.withdrew,
   );
   const fullDay = (d: Date) =>
-    d.toLocaleDateString(undefined, {
+    d.toLocaleDateString(LOCALE, {
       weekday: "long",
       month: "short",
       day: "numeric",

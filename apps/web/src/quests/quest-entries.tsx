@@ -13,6 +13,7 @@ import { ButtonLink } from "@/components/button-link";
 import { useComposerHref } from "@/components/use-composer-href";
 import { ViewNote } from "@/components/view";
 import { CarriedVoices } from "@/delegation/carried-voices";
+import { LOCALE } from "@/lib/locale";
 import { useAuth } from "@/lib/use-auth";
 import { PerspectiveSelect } from "@/voting/perspective";
 import {
@@ -31,7 +32,7 @@ import { useQuestOutcome } from "./use-quest-outcome";
 
 const PLACES = ["1st", "2nd", "3rd"];
 const fmt = (n: number) =>
-  n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  n.toLocaleString(LOCALE, { maximumFractionDigits: 2 });
 
 /** What each perspective orders the entries by, before and after the close. */
 const SAYS: Record<"open" | "closed", Record<Perspective, string>> = {

@@ -1,5 +1,7 @@
 import type { QuestDates } from "@intuition-box/core/dao/activity";
 
+import { LOCALE } from "@/lib/locale";
+
 interface DayStyle {
   /** "UTC" when the dates are timestamps: they are read as UTC days (ADR 0010). */
   timeZone?: "UTC";
@@ -8,7 +10,7 @@ interface DayStyle {
 }
 
 const formatDay = (date: Date, style: DayStyle = {}): string =>
-  date.toLocaleDateString(undefined, {
+  date.toLocaleDateString(LOCALE, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -17,7 +19,7 @@ const formatDay = (date: Date, style: DayStyle = {}): string =>
 
 /** One of a quest's days in a sentence, "December 27", for a date that is near. */
 export const nearDay = (date: Date, style: DayStyle = {}): string =>
-  date.toLocaleDateString(undefined, {
+  date.toLocaleDateString(LOCALE, {
     day: "numeric",
     month: "long",
     ...style,
@@ -30,14 +32,14 @@ export function formatDays(
   style: DayStyle = {},
 ): { first: string; last: string } {
   const yearOf = (date: Date) =>
-    date.toLocaleDateString(undefined, {
+    date.toLocaleDateString(LOCALE, {
       year: "numeric",
       timeZone: style.timeZone,
     });
   return {
     first:
       yearOf(start) === yearOf(end)
-        ? start.toLocaleDateString(undefined, {
+        ? start.toLocaleDateString(LOCALE, {
             day: "numeric",
             month: "short",
             ...style,

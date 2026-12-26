@@ -5,6 +5,7 @@ import {
 import { Skeleton } from "@waveso/ui/skeleton";
 
 import { ViewNote } from "@/components/view";
+import { LOCALE } from "@/lib/locale";
 
 import type { QuestReward } from "./reward";
 import { useQuestOutcome } from "./use-quest-outcome";
@@ -13,7 +14,7 @@ const PLACES = ["1st", "2nd", "3rd"];
 const BARS = ["bg-primary", "bg-primary/60", "bg-primary/30"];
 
 const fmt = (n: number) =>
-  n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  n.toLocaleString(LOCALE, { maximumFractionDigits: 2 });
 
 export interface QuestResultsProps {
   questId: string;
