@@ -20,7 +20,7 @@ export const shouldRevalidate = skipQueryChanges;
 export const meta: Route.MetaFunction = ({ matches }) =>
   itemMeta(
     "Value",
-    "What it means, who proposed it, and the stakes that say whether intuition.box should hold it.",
+    "What it means, who proposed it, and the stakes that say whether Intuition Box should hold it.",
     matches,
   );
 

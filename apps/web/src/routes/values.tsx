@@ -16,7 +16,7 @@ export const shouldRevalidate = skipQueryChanges;
 export const meta: Route.MetaFunction = ({ matches }) =>
   pageMeta(
     "Values",
-    "What intuition.box stands for: the values its members propose and back with a stake, on the Intuition graph.",
+    "What Intuition Box stands for: the values its members propose and back with a stake, on the Intuition graph.",
     matches,
   );
 

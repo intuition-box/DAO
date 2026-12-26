@@ -246,7 +246,7 @@ describe("A quest's page", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: atom.label }),
     ).toBeTruthy();
-    expect(document.title).toBe("Give actionable feedback · intuition.box DAO");
+    expect(document.title).toBe("Give actionable feedback · Intuition Box DAO");
     expect(
       screen.getByRole("link", { name: "Read the brief" }).getAttribute("href"),
     ).toBe("https://example.com/brief");

@@ -43,12 +43,12 @@ export async function loader({ params }: Route.LoaderArgs) {
 export const meta: Route.MetaFunction = ({ loaderData }) =>
   loaderData
     ? [
-        { title: `${loaderData.title} · intuition.box DAO docs` },
+        { title: `${loaderData.title} · Intuition Box DAO docs` },
         ...(loaderData.description
           ? [{ name: "description", content: loaderData.description }]
           : []),
       ]
-    : [{ title: "intuition.box DAO docs" }];
+    : [{ title: "Intuition Box DAO docs" }];
 
 /** One page: its compiled MDX is loaded by path, on the server and in the browser alike. */
 function Content({

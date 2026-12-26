@@ -29,7 +29,7 @@ CAIP-2 id.
 - **The switcher sits in the top bar**: Testnet / Mainnet.
 - **Mainnet shows a warning on every page**: "This is still a work in progress and under
   review. Don't use it on mainnet for your main wallet yet. Only do that if you fully
-  understand how intuition.box DAO delegation works under the hood."
+  understand how Intuition Box DAO delegation works under the hood."
 - **What mainnet lacks is said, not hidden**: `QuestVoteEnforcer` has no mainnet deployment,
   so delegation reports "not deployed" there (unchanged behavior), and the DAO's atoms exist on
   testnet only, so its lists are empty on mainnet.

@@ -1,6 +1,6 @@
-# intuition.box app
+# Intuition Box app
 
-The intuition.box DAO app grows module by module, starting with quests, then delegation, voting,
+The Intuition Box DAO app grows module by module, starting with quests, then delegation, voting,
 proposals, a members directory, payments and more. Several people build it, so this file is the
 standard they share and the code follows it.
 
@@ -107,7 +107,7 @@ packages/
     src/                   quests/, delegation/, intuition/, test/ (the fake network)
     scripts/               testnet seeding, quest resolution, testnet runs
     deployments/           the deployed contracts by chain ID (mainnet 1155, testnet 13579)
-  ui/                      intuition.box's components on Wave UI
+  ui/                      Intuition Box's components on Wave UI
     src/                   theme.css (the brand on Wave UI's tokens), the brand marks, shared components
 contracts/                 QuestVoteEnforcer (Foundry)
 spec/                      glossary, plans, ADRs, research

@@ -20,7 +20,7 @@ const STAKES = {
   proposed: {
     title: "Stake on several values",
     intro:
-      "Split one amount between them, FOR the ones intuition.box should hold and AGAINST the ones it shouldn’t.",
+      "Split one amount between them, FOR the ones Intuition Box should hold and AGAINST the ones it shouldn’t.",
     back: "Back to the values",
   },
 };
@@ -29,7 +29,7 @@ export interface ValuesPageProps {
   userAddress?: string;
 }
 
-/** What intuition.box stands for: the values anyone proposes, and what each one gathered. */
+/** What Intuition Box stands for: the values anyone proposes, and what each one gathered. */
 export function ValuesPage({ userAddress }: ValuesPageProps) {
   const { items, claims, standings, isLoading, error } = useValues(userAddress);
   const { nameOf } = useAccountNames(items.map((value) => value.proposer));
@@ -42,7 +42,7 @@ export function ValuesPage({ userAddress }: ValuesPageProps) {
   return (
     <div className="w-full py-6">
       <PageHeader title="Values">
-        What intuition.box stands for, written by the people in it. Stake FOR
+        What Intuition Box stands for, written by the people in it. Stake FOR
         the values the DAO should hold and AGAINST the ones it shouldn’t. Anyone
         can <Link to={proposeHref}>propose a value</Link>.
       </PageHeader>
@@ -71,7 +71,7 @@ export function ValuesPage({ userAddress }: ValuesPageProps) {
             )}
             empty={() => (
               <ViewNote title="No value proposed yet">
-                <p>Be the first to say what intuition.box stands for.</p>
+                <p>Be the first to say what Intuition Box stands for.</p>
                 <ButtonLink to={proposeHref} variant="outline" className="mt-4">
                   Propose a value
                 </ButtonLink>

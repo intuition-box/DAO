@@ -60,7 +60,7 @@ describe("The DAO’s home", () => {
   it("names the DAO and each area members decide, with a link to its page", () => {
     renderHome();
     expect(
-      screen.getByRole("heading", { level: 1, name: "intuition.box DAO" }),
+      screen.getByRole("heading", { level: 1, name: "Intuition Box DAO" }),
     ).toBeTruthy();
     expect(area("quests").getAttribute("href")).toBe("/quests");
     expect(area("values").getAttribute("href")).toBe("/values");

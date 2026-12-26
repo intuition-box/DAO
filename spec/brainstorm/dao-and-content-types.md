@@ -13,7 +13,7 @@ their old word), and the information architecture item in
 ## Goal
 
 The app started as Intuition.box Quest, and its name, menu and words still say so. It is the
-intuition.box DAO's app, which `CLAUDE.md` says grows module by module, quests first, then
+Intuition Box DAO's app, which `CLAUDE.md` says grows module by module, quests first, then
 delegation, voting, proposals, a members directory, payments and more.
 
 This brainstorm makes the DAO the product and quests its first content type, and shapes the app
@@ -59,7 +59,7 @@ FOR stake decides it. The DAO already has its atom, `intuition.box`.
 
 ### The DAO is the workspace
 
-In Linear a workspace holds everything. Here the DAO does. The app is intuition.box (open point
+In Linear a workspace holds everything. Here the DAO does. The app is Intuition Box (open point
 2), its home is the DAO now, and the content types sit side by side in the menu.
 
 ### Content types, and what they are made of
@@ -100,7 +100,7 @@ quest is any quest with dates, the live and the ended ones too.
 
 `CLAUDE.md` asks for a glossary entry before a name in the code.
 
-- **DAO.** intuition.box, the organization the app serves. Its atom is `intuition.box`. Avoid
+- **DAO.** Intuition Box, the organization the app serves. Its atom is `intuition.box`. Avoid
   platform.
 - **Content type** (a working name). A kind of thing the DAO proposes, decides and runs. Its word
   is open point 1.
@@ -394,7 +394,7 @@ One source of truth per idea, as `CLAUDE.md` asks.
 
 1. **The word for a content type.** It names the registry in the code and the dropdown's label.
    "Type" alone may be enough in the interface. Others are "track", "program", "initiative".
-2. **The product's name.** "intuition.box" alone (recommended), or "intuition.box DAO". The badge
+2. **The product's name.** "Intuition Box" alone (recommended), or "Intuition Box DAO". The badge
    beside the logo goes, or reads DAO. The browser title, WalletConnect's app name and the docs'
    name follow.
 3. **Declined.** Whether a proposal can be declined on-chain (an admin's AGAINST stake, or a claim

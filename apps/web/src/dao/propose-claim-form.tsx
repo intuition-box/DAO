@@ -68,7 +68,7 @@ const WORDS: Record<
     nameLabel: "Value",
     namePlaceholder: "Open by default",
     descriptionHint:
-      "What it means for intuition.box, and what it changes in how we work.",
+      "What it means for Intuition Box, and what it changes in how we work.",
     descriptionPlaceholder:
       "We publish what we decide and what we spend, so anyone can check it and build on it.",
     proposed: "Value proposed",

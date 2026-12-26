@@ -1,6 +1,6 @@
-# intuition.box DAO
+# Intuition Box DAO
 
-The app where intuition.box members decide: what the DAO stands for (values), who its
+The app where Intuition Box members decide: what the DAO stands for (values), who its
 members are, where its budget goes, with its treasury in view. Quests are its first
 initiative: one quest every week, $250 for three winners, picked by the members' votes.
 Every decision is a claim on the Intuition graph, backed with a stake.
@@ -8,7 +8,7 @@ Every decision is a claim on the Intuition graph, backed with a stake.
 Live: https://dao.intuition.box (until the move: https://quest.dao.intuition.box) · Explainer: https://explainer.dao.intuition.box
 
 Forked from [BuildProof](https://github.com/intuition-box/BuildProof) (hackathon
-voting on Intuition) and reworked for intuition.box, first as "Intuition.box Quest".
+voting on Intuition) and reworked for Intuition Box, first as "Intuition.box Quest".
 
 ## How it works
 
@@ -32,7 +32,7 @@ Everything is a claim on [Intuition](https://intuition.systems), with one predic
 - **Winner split:** only members' votes count, and each member's stakes on a quest's entries
   weigh 100% in total, whatever the amounts (AGAINST subtracts). The top 3 entries share
   the reward in proportion to these scores. A quest's entries have a perspective dropdown
-  (Global, Intuition.box members, My current vote) that re-sorts the list, swaps its
+  (Global, Intuition Box members, My current vote) that re-sorts the list, swaps its
   figures and pre-fills the sliders with that perspective's votes: a starting point the
   visitor adjusts and submits as their own vote.
   Code: `apps/web/src/quests/standings.ts`.
@@ -63,9 +63,9 @@ A small bun workspace:
 |---|---|
 | `apps/web` | The app: React Router 8 on Vite 8, React 19, Wave UI on Tailwind CSS 4, wagmi / RainbowKit, rendered on the server |
 | `packages/core` | The rules with no React (quests, delegation, Intuition), the deployments and the testnet scripts |
-| `packages/ui` | intuition.box components on Wave UI, the brand marks, and `theme.css`, the brand on Wave UI's tokens |
+| `packages/ui` | Intuition Box components on Wave UI, the brand marks, and `theme.css`, the brand on Wave UI's tokens |
 
-The intuition.box brand (colors, Google Sans Flex, logomark) is in `packages/ui/src/theme.css`,
+The Intuition Box brand (colors, Google Sans Flex, logomark) is in `packages/ui/src/theme.css`,
 on Wave UI's tokens, and `packages/ui/src/brand.tsx`. `apps/web/src/globals.css` keeps the app's
 own ib-* colors until step 7 of the foundation plan. Logos and icons are in `apps/web/public`.
 

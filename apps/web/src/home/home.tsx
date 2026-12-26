@@ -60,10 +60,10 @@ export function Home({ treasuryUsd }: HomeProps) {
         />
         <div className="mx-auto max-w-3xl pt-4 text-center @3xl:pt-6">
           <h1 className="ib-title pb-1 text-4xl leading-tight font-bold tracking-tight @3xl:text-5xl">
-            intuition.box DAO
+            Intuition Box DAO
           </h1>
           <p className="mx-auto mt-1 max-w-2xl leading-relaxed text-muted">
-            Members decide here: what intuition.box stands for, who its members
+            Members decide here: what Intuition Box stands for, who its members
             are, and where its budget goes. Every decision is a claim on the
             Intuition graph, backed with a stake.
           </p>
@@ -115,7 +115,7 @@ export function Home({ treasuryUsd }: HomeProps) {
                   : "values proposed"
             }
           >
-            What intuition.box stands for. Anyone proposes a value, and stakes
+            What Intuition Box stands for. Anyone proposes a value, and stakes
             FOR or AGAINST rank them.
           </Area>
           <Area

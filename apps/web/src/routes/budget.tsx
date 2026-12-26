@@ -55,7 +55,7 @@ export const shouldRevalidate = skipQueryChanges;
 export const meta: Route.MetaFunction = ({ matches }) =>
   pageMeta(
     "Budget",
-    "The intuition.box DAO’s $10,000 a month: how it is split today, what was paid each month, and the budget lines members back.",
+    "The Intuition Box DAO’s $10,000 a month: how it is split today, what was paid each month, and the budget lines members back.",
     matches,
   );
 
@@ -81,7 +81,7 @@ export default function Budget({ loaderData }: Route.ComponentProps) {
   return (
     <div className="w-full py-6">
       <PageHeader title="Budget">
-        intuition.box receives {usd(MONTHLY_BUDGET_USD)} a month from the
+        Intuition Box receives {usd(MONTHLY_BUDGET_USD)} a month from the
         Intuition Foundation. This page shows how it is split today, what left
         the DAO’s Safes each month, and how members would split it.
       </PageHeader>

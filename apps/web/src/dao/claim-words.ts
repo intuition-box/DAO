@@ -23,9 +23,9 @@ export const CLAIM_WORDS: Record<DaoClaimKind, ClaimWords> = {
     hint: {
       noun: "value",
       stakes:
-        "Staking FOR says intuition.box should hold this value, AGAINST says it shouldn’t.",
+        "Staking FOR says Intuition Box should hold this value, AGAINST says it shouldn’t.",
     },
-    question: "Should intuition.box hold this value?",
+    question: "Should Intuition Box hold this value?",
     intro:
       "Stake FOR if you think so, AGAINST if not. The most supported values come first.",
     compare: { href: "/values", label: "See every value" },

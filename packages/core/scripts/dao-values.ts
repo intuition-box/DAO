@@ -2,6 +2,8 @@
 export const VALUES: { name: string; description: string }[] = [
   {
     name: "Members decide",
+    // Seed scripts pin the atom from its name and description, and this text is
+    // already on-chain; changing it would add a second atom and claim.
     description:
       "What intuition.box stands for, who is in it and where its money goes are decided by its members, not by a core team.",
   },

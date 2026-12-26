@@ -73,7 +73,7 @@ export function FunderCard() {
       <div className="rounded-lg border border-edge bg-surface p-5">
         <h3 className="text-lg font-semibold text-contrast">{FUNDER.name}</h3>
         <p className="mt-1 text-sm text-muted">
-          Funds intuition.box every month, under a services agreement.
+          Funds Intuition Box every month, under a services agreement.
         </p>
       </div>
       {/* the funding leaves from under the Foundation, not from the pair */}

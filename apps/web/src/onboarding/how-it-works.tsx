@@ -106,7 +106,7 @@ function QuestFacts() {
 function DaoAreas() {
   const areas = [
     ["Quests", "Which work wins each week’s reward", true],
-    ["Values", "What intuition.box stands for", false],
+    ["Values", "What Intuition Box stands for", false],
     ["Members", "Who is one of us", false],
     ["Budget", "How each month’s funding is split", false],
     ["Treasury", "What the DAO holds, and what leaves it", false],
@@ -288,7 +288,7 @@ function DemocracyToMeritocracy() {
   );
 }
 
-/** What most DAOs' delegation does, against what intuition.box does: the same five questions. */
+/** What most DAOs' delegation does, against what Intuition Box does: the same five questions. */
 function TodayVsQuest() {
   const rows = [
     [
@@ -322,7 +322,7 @@ function TodayVsQuest() {
               <span className="sr-only">Question</span>
             </th>
             <th className="pr-3 pb-2 font-medium">Most DAOs today</th>
-            <th className="pb-2 font-medium text-primary">Intuition.box</th>
+            <th className="pb-2 font-medium text-primary">Intuition Box</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -392,7 +392,7 @@ function WithOrWithoutYou() {
 }
 
 const CHAPTERS = [
-  "Intuition.box DAO",
+  "Intuition Box DAO",
   "Voting today",
   "Liquid voting",
   "The quest",
@@ -413,11 +413,11 @@ type Screen = {
 
 const SCREENS: readonly Screen[] = [
   {
-    chapter: "Intuition.box DAO",
-    title: "Intuition.box members vote on everything",
+    chapter: "Intuition Box DAO",
+    title: "Intuition Box members vote on everything",
     body: (
       <>
-        Intuition.box is run by its members: what it stands for, who is one of
+        Intuition Box is run by its members: what it stands for, who is one of
         us, where the money goes, which work gets rewarded, and the rules
         themselves. Every decision is a claim on Intuition that members stake
         TRUST for or against, so anyone can read who decided what. We start with
@@ -488,7 +488,7 @@ const SCREENS: readonly Screen[] = [
   },
   {
     chapter: "Liquid voting",
-    title: "Most DAOs stop halfway. Intuition.box goes further",
+    title: "Most DAOs stop halfway. Intuition Box goes further",
     body: (
       <>
         Here you split your voice between several delegates, in shares you set,

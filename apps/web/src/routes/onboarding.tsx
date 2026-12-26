@@ -12,7 +12,7 @@ import type { Route } from "./+types/onboarding";
 export const meta: Route.MetaFunction = ({ matches }) =>
   pageMeta(
     "Get started",
-    "How the intuition.box DAO decides together, and how to choose the delegates who vote when you don’t.",
+    "How the Intuition Box DAO decides together, and how to choose the delegates who vote when you don’t.",
     matches,
   );
 

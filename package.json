@@ -1,7 +1,7 @@
 {
   "name": "intuition-box-quest",
   "private": true,
-  "description": "The intuition.box DAO's app: members decide its values, members, budget and weekly quests, on the Intuition graph.",
+  "description": "The Intuition Box DAO's app: members decide its values, members, budget and weekly quests, on the Intuition graph.",
   "workspaces": [
     "apps/*",
     "packages/*"
