@@ -137,7 +137,7 @@ export const net = {
   stored: new Map<string, string>(),
   /** Delegation account → its signers, for `isSigner` and `getSigners`. */
   signers: {} as Record<Address, Address[]>,
-  /** Manager-link rows on the indexer: `(wallet, has delegation manager, L)` triples. */
+  /** Manager-link rows on the indexer: `(wallet, has delegation account, L)` triples. */
   managerLinkRows: [] as Array<{ creator: Address; description: string }>,
   /** Each user operation sent through `handleOps` succeeds unless this says otherwise; null: the EntryPoint logs no event. */
   userOpSucceeds: true as boolean | null,
@@ -560,7 +560,7 @@ export async function onboard(
       capPerQuest: 2n ** 256n - 1n,
       manager,
     }),
-    CHAIN,
+    config,
   );
   net.managerLinkRows.push({
     creator: account.address,

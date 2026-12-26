@@ -20,7 +20,7 @@ import {
 } from "viem";
 
 import { FRAMEWORK } from "./framework";
-import { isManagerLinkLive } from "./manager-link";
+import { hasFrameworkCaveats, isManagerLinkLive } from "./manager-link";
 import {
   decodeEnforcerTerms,
   decodeQuestVoteTerms,
@@ -36,7 +36,8 @@ import { deriveVotingAccount } from "./voting-account";
  * Checks a chain before the app redeems it: what the DelegationManager and
  * `QuestVoteEnforcer` will check (signatures, links, authority, revocation,
  * the manager link's voting account, the delegate links), plus what only the
- * app knows (every link carries the caveat set the app signs, ADR 0012).
+ * app knows (every link carries the caveat set the app signs, ADRs 0012,
+ * 0130).
  * A chain runs leaf to root `[relay…, delegation, manager link]`; an own vote
  * is the manager link alone, redeemed by the DA it names (spec
  * plan/delegation-account.md "Chains", ADRs 0033, 0039). A published
@@ -60,8 +61,17 @@ export type ChainFault =
   | { kind: "mixed-owners"; index: number }
   /** The manager link's delegate is not the DA its terms name. */
   | { kind: "delegate-not-manager"; delegate: Address; manager: Address }
-  /** The manager link's domain is not the collection (spec "Chains"). */
+  /**
+   * The manager link's domain is neither the collection nor the deployment's
+   * DAO level (ADR 0152).
+   */
   | { kind: "manager-link-domain"; domainId: Hex }
+  /**
+   * The manager link's caveats after `QuestVoteEnforcer` are not exactly the
+   * framework's three for its wallet and the chain's MultiVault: an upgrade of
+   * the enforcer could move TRUST out of the voting account under it (ADR 0130).
+   */
+  | { kind: "manager-link-framework-caveats" }
   /** A delegation to the owner itself (its wallet, or its DA): not a delegation, the owner votes its own voice (ADR 0012). */
   | { kind: "self-delegation" }
   /** The root's delegator is not the voting account of its wallet; on a manager link the enforcer reverts `ManagerLinkNotFromVotingAccount`. */
@@ -263,9 +273,11 @@ function hasCanonicalAddresses(terms: Hex): boolean {
 
 /**
  * The `QuestVoteEnforcer` terms of link `index`, when its caveats are the set
- * the app signs: at the root, a manager link with one caveat and 128-byte
- * terms (ADR 0033); below it, 160-byte terms with no manager (ADR 0039),
- * optionally followed by `TimestampEnforcer` (ADR 0012).
+ * the app signs: at the root, a manager link's first caveat with 128-byte
+ * terms (ADR 0033), the framework's three after it left to
+ * `checkManagerChainShape`, which reads them with the owner (ADR 0130); below
+ * it, 160-byte terms with no manager (ADR 0039), optionally followed by
+ * `TimestampEnforcer` (ADR 0012).
  */
 function linkTerms(
   link: Delegation,
@@ -274,20 +286,19 @@ function linkTerms(
   config: QuestVoteEnforcerConfig,
 ): LinkTerms {
   const caveats = { ok: false, fault: { kind: "caveats", index } } as const;
-  const [enforcer, expiry, ...rest] = link.caveats;
-  if (
-    !enforcer ||
-    rest.length > 0 ||
-    !isAddressEqual(enforcer.enforcer, config.enforcer)
-  )
+  const [enforcer, ...after] = link.caveats;
+  if (!enforcer || !isAddressEqual(enforcer.enforcer, config.enforcer))
     return caveats;
-  if (
-    expiry &&
-    (isRoot ||
-      !isAddressEqual(expiry.enforcer, FRAMEWORK.enforcers.timestamp) ||
-      size(expiry.terms) !== 32)
-  )
-    return caveats;
+  if (!isRoot) {
+    const [expiry, ...rest] = after;
+    if (
+      rest.length > 0 ||
+      (expiry &&
+        (!isAddressEqual(expiry.enforcer, FRAMEWORK.enforcers.timestamp) ||
+          size(expiry.terms) !== 32))
+    )
+      return caveats;
+  }
   const length = size(enforcer.terms);
   if (length !== (isRoot ? MANAGER_TERMS_LENGTH : LINKED_TERMS_LENGTH))
     return caveats;
@@ -308,8 +319,9 @@ function linkTerms(
  * The chain's shape, from the delegations alone: the leaf names the redeeming
  * DA, each link stands on its parent (authority, delegator = parent's
  * delegate), the root is a manager link on `ROOT_AUTHORITY` whose delegate is
- * the DA it names and whose domain is the collection, and every link carries
- * the Quest caveat set naming one owner.
+ * the DA it names, whose domain is the collection and whose framework caveats
+ * bound every vote to deposits for the owner (ADR 0130), and every link
+ * carries the Quest caveat set naming one owner.
  */
 export function checkManagerChainShape(
   chain: Delegation[],
@@ -355,9 +367,15 @@ export function checkManagerChainShape(
       manager: rootTerms.manager,
     });
   }
-  if (rootTerms.domainId.toLowerCase() !== config.collectionId.toLowerCase()) {
+  const rootDomain = rootTerms.domainId.toLowerCase();
+  if (
+    rootDomain !== config.collectionId.toLowerCase() &&
+    rootDomain !== config.daoId?.toLowerCase()
+  ) {
     return fail({ kind: "manager-link-domain", domainId: rootTerms.domainId });
   }
+  if (!hasFrameworkCaveats(config, owner, root.caveats.slice(1)))
+    return fail({ kind: "manager-link-framework-caveats" });
   const delegation = chain[rootIndex - 1];
   if (
     delegation &&

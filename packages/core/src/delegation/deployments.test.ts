@@ -36,6 +36,12 @@ describe("loadQuestVoteEnforcer", () => {
     });
   });
 
+  it("has no DAO level, Timelock or pauser on testnet: its enforcer predates them (ADR 0111)", () => {
+    const d = loadQuestVoteEnforcer(13579, VAULT);
+    if (d.kind !== "deployed") throw new Error(`testnet manifest: ${d.kind}`);
+    expect([d.config.daoId, d.timelock, d.pauser]).toEqual([null, null, null]);
+  });
+
   it("refuses the testnet manifest against another vault", () => {
     expect(
       loadQuestVoteEnforcer(13579, "0xF76d6976DeBFbB012ebc53e925BC4AEFCaA7C6c6")

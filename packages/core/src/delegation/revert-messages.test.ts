@@ -112,6 +112,37 @@ describe("revertMessage: every revert a vote or a revocation meets has a cause t
     );
   });
 
+  it("names a start and an end two admins hold (ADR 0121)", () => {
+    const data = enforcerError("ScheduleAdminsDiffer", [WALLET, OTHER]);
+    expect(data.slice(0, 10)).toBe("0xb5c0c29b");
+    expect(revertMessage(data)).toBe(
+      "This quest’s start and end are held by two different admins: delegated votes need both from one.",
+    );
+  });
+
+  it("names a pause, which stops every vote through a delegation account (ADR 0117)", () => {
+    const data = enforcerError("EnforcedPause");
+    expect(data).toBe("0xd93c0665");
+    expect(revertMessage(data)).toBe(
+      "The DAO has paused votes through delegation accounts.",
+    );
+  });
+
+  it("tells the enforcer’s NotDelegationManager(address) from the framework’s NotDelegationManager() (ADR 0122)", () => {
+    const enforcer = enforcerError("NotDelegationManager", [OTHER]);
+    const framework = encodeErrorResult({
+      abi: parseAbi(["error NotDelegationManager()"]),
+      errorName: "NotDelegationManager",
+    });
+    expect(enforcer.slice(0, 10)).toBe("0xff087dc9");
+    expect(framework).toBe("0x1a4b3a04");
+    expect(decodeRevert(enforcer)).toBe(`NotDelegationManager(${OTHER})`);
+    expect(decodeRevert(framework)).toBe("NotDelegationManager");
+    expect(revertMessage(enforcer)).toBe(
+      "Only the DelegationManager runs this step. Reload the page and retry; if it persists, the app built a call the enforcer refuses.",
+    );
+  });
+
   it("maps the TimestampEnforcer reasons of an expiry", () => {
     expect(
       revertMessage(errorString("TimestampEnforcer:expired-delegation")),
@@ -119,6 +150,20 @@ describe("revertMessage: every revert a vote or a revocation meets has a cause t
     expect(
       revertMessage(errorString("TimestampEnforcer:early-delegation")),
     ).toBe("This delegation is not valid yet.");
+  });
+
+  it("maps the reasons of the manager link's three framework caveats (ADR 0130)", () => {
+    expect(
+      revertMessage(
+        errorString("AllowedTargetsEnforcer:target-address-not-allowed"),
+      ),
+    ).toBe("A vote only calls the MultiVault.");
+    expect(
+      revertMessage(errorString("AllowedMethodsEnforcer:method-not-allowed")),
+    ).toBe("A vote only deposits.");
+    expect(
+      revertMessage(errorString("AllowedCalldataEnforcer:invalid-calldata")),
+    ).toBe("A vote only deposits for the voting account’s own wallet.");
   });
 
   it("maps the framework and vault errors with a cause the user can act on", () => {

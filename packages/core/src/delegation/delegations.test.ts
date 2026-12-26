@@ -49,6 +49,7 @@ const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
   multivault: "0xF76d6976DeBFbB012ebc53e925BC4AEFCaA7C6c6",
   enforcer: "0x5555555555555555555555555555555555555555",
+  daoId: null,
   collectionId: `0x${"c0".repeat(32)}`,
   bestOfId: `0x${"b0".repeat(32)}`,
   startsOnId: `0x${"51".repeat(32)}`,
@@ -56,6 +57,9 @@ const CONFIG: QuestVoteEnforcerConfig = {
 };
 const QUEST: Hex = `0x${"0a".repeat(32)}`;
 const OTHER_QUEST: Hex = `0x${"0b".repeat(32)}`;
+/** A deployment with the DAO level (ADR 0112). */
+const DAO: Hex = `0x${"da".repeat(32)}`;
+const WITH_DAO: QuestVoteEnforcerConfig = { ...CONFIG, daoId: DAO };
 const TWO = parseEther("2");
 /** 2027-01-15T08:00:00Z, unix seconds. */
 const SIGNED = 1_800_000_000n;
@@ -137,6 +141,19 @@ describe('buildDelegation: the owner’s delegation account to the delegate’s 
     );
     expect(decodeEnforcerTerms(d.caveats[0].terms)?.kind).toBe("linked");
     expect(expiryOf(d)).toBeNull();
+  });
+
+  it("signs a delegation on the DAO in the same terms, the DAO’s id as its domain (ADR 0112)", () => {
+    const d = delegation({ config: WITH_DAO, domainId: DAO });
+    expect(d.caveats[0].terms).toBe(
+      encodeLinkedTerms({
+        wallet: A,
+        domainId: DAO,
+        capPerQuest: TWO,
+        manager: zeroAddress,
+        delegateLink: linkHashB,
+      }),
+    );
   });
 
   it("names a zero delegate link when the delegate has not onboarded: the enforcer checks nothing", () => {
@@ -338,6 +355,53 @@ describe("buildRelay: a carrier’s DA passes a voice on to the next DA (ADR 000
   ])("refuses %s", (_label, over, message) => {
     const parent = delegation({ domainId: QUEST });
     expect(() => relay(parent, over)).toThrow(message);
+  });
+
+  describe("with the DAO level (ADR 0112)", () => {
+    const WIDENS =
+      "A relay keeps its parent’s domain, narrows the DAO to the collection or one quest, or narrows the collection to one quest";
+    const on = (domainId: Hex) => delegation({ config: WITH_DAO, domainId });
+
+    it.each<[string, Hex, Hex | undefined, Hex]>([
+      ["keeps the DAO by default", DAO, undefined, DAO],
+      [
+        "narrows the DAO to the quests collection",
+        DAO,
+        CONFIG.collectionId,
+        CONFIG.collectionId,
+      ],
+      ["narrows the DAO to one quest", DAO, QUEST, QUEST],
+      [
+        "narrows the quests collection to one quest",
+        CONFIG.collectionId,
+        QUEST,
+        QUEST,
+      ],
+      ["keeps one quest", QUEST, QUEST, QUEST],
+    ])("%s", (_label, parent, domainId, signed) => {
+      const r = relay(on(parent), { config: WITH_DAO, domainId });
+      expect(delegationTerms(r, WITH_DAO)?.domainId).toBe(signed);
+    });
+
+    it.each<[string, Hex, Hex]>([
+      ["the quests collection widened to the DAO", CONFIG.collectionId, DAO],
+      [
+        "one quest widened to the quests collection",
+        QUEST,
+        CONFIG.collectionId,
+      ],
+      ["one quest widened to the DAO", QUEST, DAO],
+      ["one quest turned into another", QUEST, OTHER_QUEST],
+    ])("refuses %s", (_label, parent, domainId) => {
+      expect(() => relay(on(parent), { config: WITH_DAO, domainId })).toThrow(
+        WIDENS,
+      );
+    });
+  });
+
+  it("lets the collection narrow to the DAO’s id on a deployment with no DAO level, as before it", () => {
+    const r = relay(delegation(), { domainId: DAO });
+    expect(delegationTerms(r, CONFIG)?.domainId).toBe(DAO);
   });
 
   it("refuses a carrier that is not the parent’s delegate", () => {

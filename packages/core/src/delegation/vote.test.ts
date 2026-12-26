@@ -25,8 +25,9 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { multivaultV2Abi } from "../intuition/abi";
-import { buildDelegation, buildRelay } from "./delegations";
+import { buildDelegation, buildRelay, expiryCaveat } from "./delegations";
 import { FRAMEWORK } from "./framework";
+import { frameworkCaveats } from "./manager-link";
 import {
   encodeLinkedTerms,
   encodeManagerLinkTerms,
@@ -155,6 +156,7 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
     chainId: 13579,
     multivault: MULTIVAULT,
     enforcer: "0x5555555555555555555555555555555555555555",
+    daoId: null,
     collectionId: `0x${"c0".repeat(32)}`,
     bestOfId: `0x${"b0".repeat(32)}`,
     startsOnId: `0x${"51".repeat(32)}`,
@@ -403,6 +405,7 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
     chainId: 13579,
     multivault: MULTIVAULT,
     enforcer: "0x5555555555555555555555555555555555555555",
+    daoId: null,
     collectionId: `0x${"c0".repeat(32)}`,
     bestOfId: `0x${"b0".repeat(32)}`,
     startsOnId: `0x${"51".repeat(32)}`,
@@ -451,14 +454,15 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
     salt: pad(`0x${n}`),
     signature: `0x${n.repeat(65)}`,
   });
+  /** The manager link: QuestVoteEnforcer, then the framework's three (ADR 0130). */
   const managerLink = (
     wallet: Address,
     va: Address,
     dm: Address,
     cap: bigint,
     n: string,
-  ) =>
-    link(
+  ): Delegation => {
+    const root = link(
       va,
       dm,
       ROOT,
@@ -470,6 +474,11 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
       }),
       n,
     );
+    return {
+      ...root,
+      caveats: [...root.caveats, ...frameworkCaveats(CONFIG, wallet)],
+    };
+  };
   const linked = (
     from: Delegation,
     delegator: Address,
@@ -613,6 +622,54 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
       args([T1]),
       args([T1]),
     ]);
+  });
+
+  it("hands the redeemer’s args to QuestVoteEnforcer alone: the manager link’s three framework caveats and an expiry get none (ADR 0130)", () => {
+    const expiring = {
+      ...aToC,
+      caveats: [...aToC.caveats, expiryCaveat(1_900_000_000n)],
+    };
+    const call = buildVotesCall(
+      plan([
+        { chain: [mlA], wallet: A, deposits: deposits(parseEther("0.1")) },
+      ]),
+    );
+    const carried = buildVotesCall(
+      plan([
+        {
+          chain: [expiring, mlA],
+          wallet: A,
+          deposits: deposits(parseEther("0.1")),
+        },
+      ]),
+    );
+    const argsOf = (chain: Delegation[]) =>
+      chain.map((l) => l.caveats.map((c) => [getAddress(c.enforcer), c.args]));
+    const root = [
+      [CONFIG.enforcer, args([T1])],
+      [FRAMEWORK.enforcers.allowedTargets, "0x"],
+      [FRAMEWORK.enforcers.allowedMethods, "0x"],
+      [FRAMEWORK.enforcers.allowedCalldata, "0x"],
+    ];
+    expect(argsOf(decodeVote(call.data).chains[0])).toEqual([root]);
+    expect(argsOf(decodeVote(carried.data).chains[0])).toEqual([
+      [
+        [CONFIG.enforcer, args([T1])],
+        [FRAMEWORK.enforcers.timestamp, "0x"],
+      ],
+      root,
+    ]);
+  });
+
+  it("leaves the manager link’s hash as signed: its four caveats travel in their order", () => {
+    const { chains } = decodeVote(
+      buildVotesCall(
+        plan([{ chain: [aToC, mlA], wallet: A, deposits: deposits(1n) }]),
+      ).data,
+    );
+    expect(getDelegationHashOffchain(chains[0][1])).toBe(
+      getDelegationHashOffchain(mlA),
+    );
   });
 
   it("relayed vote: [relay, delegation, managerLink], leaf to root", () => {

@@ -176,8 +176,18 @@ _Avoid_: session key, embedded wallet.
 **Relay**: a delegation a delegate signs with its wallet to pass on a voice it carries.
 _Avoid_: sub-delegation (fine in prose), redelegation.
 
-**Domain**: what a delegation covers: the collection (every quest) or one quest.
+**Domain**: what a delegation covers, at one of three levels: the DAO (the triple
+`(DAO, of, intuition.box)`: every DAO vote, quests for now), the quests collection (the
+`Intuition.box Quest` atom: every quest), or one quest (ADRs 0031, 0112).
 _Avoid_: scope (fine in prose), topic.
+
+**Timelock**: the OpenZeppelin `TimelockController` through which alone `QuestVoteEnforcer` is
+upgraded; an upgrade the Safe queues runs 7 days later at the earliest (ADR 0110).
+_Avoid_: upgrader, proxy admin, governor.
+
+**Pauser**: the account that can pause and unpause every vote made through `QuestVoteEnforcer`
+at once, the DAO's Safe on Intuition (ADR 0110).
+_Avoid_: guardian, admin (an admin schedules quests).
 
 **Community prediction**: the standings from every wallet's voice when delegations open.
 _Avoid_: bet, forecast.

@@ -1,8 +1,10 @@
 /**
  * Sets the intuition.box DAO up on Intuition MAINNET (1155), from one OWS
- * wallet: the quest ontology's atoms, the delegation predicates, the
- * QuestVoteEnforcer, the first two quests with their schedule and reward, and
- * the DAO's values.
+ * wallet: the quest ontology's atoms, the first two quests with their schedule
+ * and reward, and the DAO's values. The enforcer is deployed by
+ * `contracts/script/DeployQuestVoteEnforcer.s.sol` (ADR 0126), its graph set
+ * up by `setup-enforcer-graph.ts` and its manifest written by
+ * `write-enforcer-manifest.ts` (ADR 0127).
  *
  *   cd packages/core && bun --env-file=../../apps/web/.env scripts/setup-mainnet.ts          # dry run
  *   cd packages/core && bun --env-file=../../apps/web/.env scripts/setup-mainnet.ts --send   # sends
@@ -13,25 +15,20 @@
  * Re-runnable: what exists is reused.
  *
  * Needs INTUITION_PIN_API_KEY and the OWS wallet `MAINNET_WALLET` (default
- * "trust-testing-account1", index 0). Needs `forge build` in contracts/.
+ * "trust-testing-account1", index 0).
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
 import {
   createPublicClient,
-  encodeDeployData,
   encodeFunctionData,
   formatEther,
   getAddress,
-  getContractAddress,
   http,
   parseAbi,
   parseEther,
   recoverTransactionAddress,
   serializeTransaction,
   stringToHex,
-  type Abi,
-  type Address,
   type Hex,
   type TransactionSerializableEIP1559,
 } from "viem";
@@ -53,8 +50,6 @@ const NETWORK = INTUITION_NETWORKS.mainnet;
 /** A local fork's RPC (anvil --fork-url …): the whole run is sent there, nothing reaches mainnet. */
 const FORK_RPC = process.env.FORK_RPC;
 const SEND = process.argv.includes("--send") || Boolean(FORK_RPC);
-/** The enforcer and its delegation predicates wait for the DAO domain rework (spec/plan/dao-delegation-domain.md). */
-const WITH_ENFORCER = process.argv.includes("--with-enforcer");
 const WALLET = process.env.MAINNET_WALLET ?? "trust-testing-account1";
 const INDEX = Number(process.env.MAINNET_WALLET_INDEX ?? 0);
 const EXPECTED = getAddress("0x868fE5943fc9F1f515b72601951eFA20B693Daf0");
@@ -63,9 +58,6 @@ const PIN_API = "https://pin.intuition.systems/v1/graphql";
 const QUESTS_REPO = "https://github.com/intuition-box/quests";
 /** FOR stake on each value claim, on top of the triple's creation cost. */
 const VALUE_STAKE = parseEther("0.01");
-/** ADR 0008: 3 days after the start, 1 day before the end. */
-const DELEGATE_OPENS = 3n * 86_400n;
-const DELEGATE_CLOSES = 86_400n;
 
 const QUESTS = [
   {
@@ -171,19 +163,15 @@ let txCount = 0;
 const pending: string[] = [];
 
 /**
- * Sends one transaction (or, in a dry run, simulates it when its inputs exist
- * already). `to` undefined deploys `data`. Returns the receipt's contract
- * address on a deployment.
+ * Sends one transaction to the MultiVault (or, in a dry run, simulates it when
+ * its inputs exist already).
  */
 async function send(
   what: string,
   data: Hex,
   value: bigint,
-  {
-    to = MV,
-    dependsOnEarlier = false,
-  }: { to?: Address | null; dependsOnEarlier?: boolean } = {},
-): Promise<Address | undefined> {
+  { dependsOnEarlier = false }: { dependsOnEarlier?: boolean } = {},
+): Promise<void> {
   txCount++;
   total += value;
   console.log(`  tx ${txCount}: ${what} (${formatEther(value)} TRUST)`);
@@ -191,27 +179,27 @@ async function send(
     if (dependsOnEarlier) {
       console.log("    simulation: after the transactions above");
       pending.push(what);
-      return undefined;
+      return;
     }
     try {
-      await client.call({ account: from, to: to ?? undefined, data, value });
+      await client.call({ account: from, to: MV, data, value });
       console.log("    simulation: ok");
     } catch (e) {
       console.log(
         `    simulation: FAILS ${(e as Error).message.split("\n")[0]}`,
       );
     }
-    return undefined;
+    return;
   }
   const [nonce, gas, fees] = await Promise.all([
     client.getTransactionCount({ address: from, blockTag: "pending" }),
-    client.estimateGas({ account: from, to: to ?? undefined, data, value }),
+    client.estimateGas({ account: from, to: MV, data, value }),
     client.estimateFeesPerGas(),
   ]);
   const tx: TransactionSerializableEIP1559 = {
     chainId: NETWORK.chain.id,
     type: "eip1559",
-    ...(to ? { to } : {}),
+    to: MV,
     data,
     value,
     nonce,
@@ -231,10 +219,6 @@ async function send(
   if (receipt.status !== "success")
     throw new Error(`${what} reverted: ${hash}`);
   console.log(`    ✓ ${hash}`);
-  return (
-    receipt.contractAddress ??
-    (to ? undefined : getContractAddress({ from, nonce: BigInt(nonce) }))
-  );
 }
 
 // ------------------------------------------------------------------ atoms
@@ -377,56 +361,7 @@ const [bestOf, collection, startsOn, endsOn] = await thingAtoms(
   "ontology",
 );
 
-async function deployEnforcer() {
-  console.log("\n2. QuestVoteEnforcer (owner and only admin: the signer)");
-  const [hasVotingAccount, hasDelegationManager] = await thingAtoms(
-    [{ name: "has voting account" }, { name: "has delegation manager" }],
-    "delegation predicates",
-  );
-  const artifact = JSON.parse(
-    readFileSync(
-      new URL(
-        "../../../contracts/out/QuestVoteEnforcer.sol/QuestVoteEnforcer.json",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  ) as { abi: Abi; bytecode: { object: Hex } };
-  const config = {
-    multiVault: MV,
-    collectionId: collection,
-    bestOfId: bestOf,
-    startsOnId: startsOn,
-    endsOnId: endsOn,
-    delegateOpens: DELEGATE_OPENS,
-    delegateCloses: DELEGATE_CLOSES,
-  };
-  const admins = [from];
-  const deployNonce =
-    BigInt(await client.getTransactionCount({ address: from })) +
-    BigInt(txCount);
-  const enforcer =
-    (await send(
-      "deploy QuestVoteEnforcer",
-      encodeDeployData({
-        abi: artifact.abi,
-        bytecode: artifact.bytecode.object,
-        args: [config, from, admins],
-      }),
-      0n,
-      { to: null, dependsOnEarlier: true },
-    )) ?? getContractAddress({ from, nonce: deployNonce });
-  console.log(
-    `    address ${enforcer}${SEND ? "" : " (expected, if no other transaction goes first)"}`,
-  );
-
-  return { enforcer, admins, hasVotingAccount, hasDelegationManager };
-}
-const deployed = WITH_ENFORCER ? await deployEnforcer() : null;
-if (!deployed)
-  console.log("\n2. QuestVoteEnforcer: skipped (pass --with-enforcer)");
-
-console.log("\n3. Quests 1 and 2: proposals, schedule, reward");
+console.log("\n2. Quests 1 and 2: proposals, schedule, reward");
 const questIds = await thingAtoms(
   QUESTS.map(({ name, description, url }) => ({ name, description, url })),
   "quests",
@@ -523,7 +458,7 @@ if (stakes.length) {
   );
 }
 
-console.log(`\n4. The DAO's ${VALUES.length} values`);
+console.log(`\n3. The DAO's ${VALUES.length} values`);
 const dao = await findCanonicalAtomByLabel(DAO_LABEL);
 if (!dao) throw new Error(`No "${DAO_LABEL}" atom on mainnet`);
 console.log(`    ${DAO_LABEL}: ${dao.term_id} (exists)`);
@@ -541,7 +476,7 @@ await triples(
   VALUE_STAKE,
 );
 
-// ------------------------------------------------------------------ manifest
+// ------------------------------------------------------------------ total
 
 console.log(
   `\nTotal: ${txCount} transactions, ${formatEther(total)} TRUST (gas apart), balance ${formatEther(balance)} TRUST`,
@@ -550,32 +485,3 @@ if (pending.length)
   console.log(
     `Not simulated (they need earlier transactions): ${pending.length}`,
   );
-if (deployed) {
-  const manifest = {
-    chainId: NETWORK.chain.id,
-    multivault: MV,
-    questVoteEnforcer: deployed.enforcer,
-    collectionId: collection,
-    bestOfId: bestOf,
-    startsOnId: startsOn,
-    endsOnId: endsOn,
-    delegateOpens: Number(DELEGATE_OPENS),
-    delegateCloses: Number(DELEGATE_CLOSES),
-    owner: from,
-    admins: deployed.admins,
-    hasVotingAccountId: deployed.hasVotingAccount,
-    hasDelegationManagerId: deployed.hasDelegationManager,
-  };
-  if (SEND && !FORK_RPC) {
-    const path = new URL(
-      `../deployments/${NETWORK.chain.id}.json`,
-      import.meta.url,
-    );
-    writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
-    console.log(`Manifest written: deployments/${NETWORK.chain.id}.json`);
-  } else {
-    console.log(
-      `\nManifest it would write:\n${JSON.stringify(manifest, null, 2)}`,
-    );
-  }
-}

@@ -17,6 +17,7 @@ import {
   type Hex,
 } from "viem";
 
+import { keepsOrNarrows } from "./delegation-domain";
 import { FRAMEWORK } from "./framework";
 import { managerLinkHash, type DelegateLink } from "./manager-link";
 import {
@@ -166,7 +167,7 @@ export type ManagerDelegationParams = ExpiryAndCap & {
   delegateManager: Address;
   /** The hash of the delegate's live manager link, from `delegateLinkOf`; null while the delegate has not onboarded (ADR 0039). */
   delegateLink: DelegateLink | null;
-  /** The collection (every quest) or one quest's atom (ADR 0031). */
+  /** The DAO, the quests collection (every quest) or one quest's atom (ADRs 0031, 0112). */
   domainId: Hex;
 };
 
@@ -245,7 +246,7 @@ type RelayNarrowing = {
   config: QuestVoteEnforcerConfig;
   /** A delegation or a relay whose delegate is the carrier. */
   parent: Delegation;
-  /** Defaults to the parent's; the collection may narrow to one quest, never widen (ADR 0004). */
+  /** Defaults to the parent's; it may narrow, never widen (`keepsOrNarrows`, ADRs 0004, 0112). */
   domainId?: Hex;
   /** Defaults to the parent's; never above it. */
   capPerQuest?: bigint;
@@ -277,9 +278,10 @@ export type WalletRelayParams = RelayNarrowing & {
 export function buildRelay(params: WalletRelayParams): Delegation;
 /**
  * The unsigned relay of the voice `parent` carries, from `carrierManager` to
- * `nextManager`. It keeps the owner's wallet; it may narrow the collection to
- * one quest and lower the cap (ADR 0004). A manager link is never relayed: the
- * owner hands a voice on with a delegation.
+ * `nextManager`. It keeps the owner's wallet; it may narrow the domain (the
+ * DAO to the collection or one quest, the collection to one quest) and lower
+ * the cap (ADRs 0004, 0112). A manager link is never relayed: the owner hands
+ * a voice on with a delegation.
  */
 export function buildRelay(params: ManagerRelayParams): Delegation;
 export function buildRelay(
@@ -302,12 +304,15 @@ export function buildRelay(
   assertDelegate(next, [carrier, terms.wallet]);
 
   const domain = domainId ?? terms.domainId;
-  const narrows =
-    domain.toLowerCase() === terms.domainId.toLowerCase() ||
-    terms.domainId.toLowerCase() === config.collectionId.toLowerCase();
-  if (!narrows)
+  // Without a DAO level the text is kept as it is. Both texts keep "narrows the
+  // collection", which packages/core/scripts/scenarios-testnet.ts and
+  // scenarios-rules.fork.test.ts (beside this file) match; neither runs in CI,
+  // so a new wording would break them unseen.
+  if (!keepsOrNarrows(config, terms.domainId, domain))
     throw new Error(
-      "A relay keeps its parent’s domain or narrows the collection to one quest",
+      config.daoId === null
+        ? "A relay keeps its parent’s domain or narrows the collection to one quest"
+        : "A relay keeps its parent’s domain, narrows the DAO to the collection or one quest, or narrows the collection to one quest",
     );
   const cap = capPerQuest ?? terms.capPerQuest;
   if (cap <= 0n || cap > terms.capPerQuest)

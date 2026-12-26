@@ -355,7 +355,7 @@ describe.skipIf(!RPC)(
               capPerQuest: LINK_CAP,
               manager: state.manager,
             });
-            const signed = await signManagerLink(wallet, link, CHAIN);
+            const signed = await signManagerLink(wallet, link, config);
             published.set(address.toLowerCase(), [
               ...(published.get(address.toLowerCase()) ?? []),
               signed,

@@ -49,6 +49,7 @@ const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
   multivault: "0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91",
   enforcer: "0x5555555555555555555555555555555555555555",
+  daoId: null,
   collectionId: `0x${"c0".repeat(32)}`,
   bestOfId: `0x${"b0".repeat(32)}`,
   startsOnId: `0x${"51".repeat(32)}`,
@@ -652,7 +653,7 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
       ]);
     });
 
-    it("refuses a manager link: it goes under has delegation manager (ADR 0053)", async () => {
+    it("refuses a manager link: it goes under has delegation account (ADR 0053)", async () => {
       const { client } = vaultReads();
       const link = world.publication("manager-link", a, a, a.link);
       expect(() =>
@@ -663,11 +664,11 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
           predicateId: PREDICATE,
           publication: link,
         }),
-      ).toThrow(/has delegation manager/);
+      ).toThrow(/has delegation account/);
     });
   });
 
-  describe("prepareManagerLinkPublication: (wallet, has delegation manager, L) (ADR 0053)", () => {
+  describe("prepareManagerLinkPublication: (wallet, has delegation account, L) (ADR 0053)", () => {
     const HAS_DM: Hex = `0x${"a2".repeat(32)}`;
 
     it("pins the v2 payload and writes the wallet as subject, the payload atom as object", async () => {

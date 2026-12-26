@@ -12,21 +12,32 @@ import {
     EXECTYPE_TRY,
     MODE_DEFAULT
 } from "@erc7579/lib/ModeLib.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
+import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
 
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
 import {MockMultiVault} from "./mocks/MockMultiVault.sol";
+import {EnforcerProxy} from "./utils/EnforcerProxy.sol";
 
-/// @notice Unit suite for `QuestVoteEnforcer` against `MockMultiVault`. The test drives the hook
-///         as the DelegationManager does (`msg.sender` = the manager, `_delegationHash` = the
-///         link's hash); chain-level behaviour (relays, revocation, expiry, the vault itself) is
-///         in the fork suite. Spec: `spec/plan/quest-delegation.md`, ADRs 0002, 0004, 0005, 0008.
+/// @notice Unit suite for `QuestVoteEnforcer` against `MockMultiVault`, driven through its ERC-1967
+///         proxy (ADR 0110). The test drives the hook as the DelegationManager does
+///         (`msg.sender` = the manager, `_delegationHash` = the link's hash); chain-level behaviour
+///         (relays, revocation, expiry, the vault itself) is in the fork suite. Spec:
+///         `spec/plan/quest-delegation.md`, ADRs 0002, 0004, 0005, 0008, 0110.
 contract QuestVoteEnforcerTest is Test {
     MockMultiVault internal vault;
+    QuestVoteEnforcer internal implementation;
     QuestVoteEnforcer internal enforcer;
 
+    /// The only account that may upgrade, and the pauser (the DAO's Safe), ADR 0110.
+    address internal timelock = makeAddr("timelock");
+    address internal pauser = makeAddr("pauser");
     address internal enforcerOwner = makeAddr("enforcerOwner");
     address internal admin = makeAddr("questAdmin");
     address internal otherAdmin = makeAddr("otherQuestAdmin");
@@ -52,6 +63,10 @@ contract QuestVoteEnforcerTest is Test {
     bytes32 internal constant OTHER_HASH = keccak256("other delegation hash");
 
     bytes32 internal bestOf = keccak256("best of");
+    /// `(quest, is subdomain of, collection)` makes a quest one of the quests (ADR 0134).
+    bytes32 internal subdomainOf = keccak256("is subdomain of");
+    /// The DAO level, the triple `(DAO, of, intuition.box)` (ADR 0112); the mock treats it as opaque.
+    bytes32 internal dao = keccak256("(DAO, of, intuition.box)");
     bytes32 internal collection = keccak256("Intuition.box Quest");
     bytes32 internal startsOn = keccak256("starts_on");
     bytes32 internal endsOn = keccak256("ends_on");
@@ -70,12 +85,20 @@ contract QuestVoteEnforcerTest is Test {
 
     function setUp() public {
         vault = new MockMultiVault();
-        enforcer = new QuestVoteEnforcer(_config(), enforcerOwner, _admins1(admin));
+        // `initialize` requires the DAO and the collection to be created terms.
+        vault.setTermCreated(dao, true);
+        vault.setTermCreated(collection, true);
+        // `initialize` requires code at the DelegationManager (ADR 0122); a lone STOP answers
+        // nothing, so every read of it in this suite is mocked.
+        vm.etch(manager, hex"00");
+        implementation = new QuestVoteEnforcer();
+        enforcer = _proxy(_config(), enforcerOwner, _admins1(admin));
 
-        // `quest` and `otherQuest` are in the collection; `outsideQuest` is not. `quest` is also in `topic`.
-        vault.setTermCreated(vault.calculateTripleId(quest, bestOf, collection), true);
-        vault.setTermCreated(vault.calculateTripleId(otherQuest, bestOf, collection), true);
-        vault.setTermCreated(vault.calculateTripleId(quest, bestOf, topic), true);
+        // `quest` and `otherQuest` are in the collection; `outsideQuest` is not. `quest` is also a
+        // subdomain of `topic`.
+        vault.setTermCreated(vault.calculateTripleId(quest, subdomainOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(otherQuest, subdomainOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(quest, subdomainOf, topic), true);
         tripleA = vault.calculateTripleId(entryA, bestOf, quest);
         tripleB = vault.calculateTripleId(entryB, bestOf, quest);
         counterA = vault.getCounterIdFromTripleId(tripleA);
@@ -91,13 +114,33 @@ contract QuestVoteEnforcerTest is Test {
     function _config() internal view returns (QuestVoteEnforcer.Config memory) {
         return QuestVoteEnforcer.Config({
             multiVault: IMultiVault(address(vault)),
+            delegationManager: IDelegationManager(manager),
+            daoId: dao,
             collectionId: collection,
             bestOfId: bestOf,
+            subdomainOfId: subdomainOf,
             startsOnId: startsOn,
             endsOnId: endsOn,
             delegateOpens: OPENS,
             delegateCloses: CLOSES
         });
+    }
+
+    /// A proxy to `implementation`, initialized as production does (ADR 0110).
+    function _proxy(QuestVoteEnforcer.Config memory c, address owner_, address[] memory admins)
+        internal
+        returns (QuestVoteEnforcer)
+    {
+        return EnforcerProxy.deploy(implementation, c, owner_, timelock, pauser, admins);
+    }
+
+    /// The `initialize` calldata, for the tests that expect the proxy's deployment to revert.
+    function _initData(QuestVoteEnforcer.Config memory c, address owner_, address[] memory admins)
+        internal
+        view
+        returns (bytes memory)
+    {
+        return EnforcerProxy.initData(c, owner_, timelock, pauser, admins);
     }
 
     function _admins1(address a) internal pure returns (address[] memory list) {
@@ -179,8 +222,9 @@ contract QuestVoteEnforcerTest is Test {
         return _argsFull(questId, _one(entry), _witness(START, admin), _witness(END, admin));
     }
 
-    /// Owner args: no schedule witness at all.
-    function _ownerArgs(bytes32 questId, bytes32 entry) internal pure returns (bytes memory) {
+    /// Args for one entry of `questId` with no schedule witness at all: an own vote reads none
+    /// (spec ADR 0033); a delegated vote is refused on them.
+    function _argsWithoutSchedule(bytes32 questId, bytes32 entry) internal pure returns (bytes memory) {
         QuestVoteEnforcer.ScheduleWitness memory none;
         return _argsFull(questId, _one(entry), none, none);
     }
@@ -269,99 +313,412 @@ contract QuestVoteEnforcerTest is Test {
         vault.getVaultType(unknown);
     }
 
-    ////////////////////////////// Constructor //////////////////////////////
+    ////////////////////////////// Initialize (ADR 0110) //////////////////////////////
 
-    function test_Constructor_SetsImmutablesOwnerAndAdmins() public view {
+    /// Expects the proxy's deployment with `data` to revert with `reason`.
+    function _expectDeployRevert(bytes memory data, bytes memory reason) internal {
+        vm.expectRevert(reason);
+        new ERC1967Proxy(address(implementation), data);
+    }
+
+    function test_Initialize_SetsTheSettingsTheRolesAndTheAdmins() public view {
         assertEq(address(enforcer.MULTI_VAULT()), address(vault));
+        assertEq(address(enforcer.DELEGATION_MANAGER()), manager);
+        assertEq(enforcer.DAO_ID(), dao);
         assertEq(enforcer.COLLECTION_ID(), collection);
         assertEq(enforcer.BEST_OF_ID(), bestOf);
+        assertEq(enforcer.SUBDOMAIN_OF_ID(), subdomainOf);
         assertEq(enforcer.STARTS_ON_ID(), startsOn);
         assertEq(enforcer.ENDS_ON_ID(), endsOn);
         assertEq(enforcer.DELEGATE_OPENS(), OPENS);
         assertEq(enforcer.DELEGATE_CLOSES(), CLOSES);
         assertEq(enforcer.owner(), enforcerOwner);
+        assertEq(enforcer.timelock(), timelock);
+        assertEq(enforcer.pauser(), pauser);
+        assertFalse(enforcer.paused());
         assertTrue(enforcer.isAdmin(admin));
         assertFalse(enforcer.isAdmin(otherAdmin));
     }
 
-    function test_Constructor_EmitsAdminSetForEachInitialAdmin() public {
+    /// The proxy holds the state; the implementation behind it holds none.
+    function test_Initialize_LeavesTheImplementationEmpty() public view {
+        assertEq(address(uint160(uint256(vm.load(address(enforcer), ERC1967Utils.IMPLEMENTATION_SLOT)))), address(implementation));
+        assertEq(address(implementation.MULTI_VAULT()), address(0));
+        assertEq(address(implementation.DELEGATION_MANAGER()), address(0));
+        assertEq(implementation.DAO_ID(), bytes32(0));
+        assertEq(implementation.owner(), address(0));
+        assertEq(implementation.timelock(), address(0));
+        assertEq(implementation.pauser(), address(0));
+        assertFalse(implementation.isAdmin(admin));
+    }
+
+    /// The settings are emitted once, then each initial admin is listed.
+    function test_Initialize_EmitsTheSettingsThenEachInitialAdmin() public {
         address[] memory list = new address[](2);
         list[0] = admin;
         list[1] = otherAdmin;
+        bytes memory data = _initData(_config(), enforcerOwner, list);
+        vm.expectEmit(true, true, true, true);
+        emit QuestVoteEnforcer.SettingsInitialized(_config(), timelock, pauser);
         vm.expectEmit(true, true, true, true);
         emit QuestVoteEnforcer.AdminSet(admin, true);
         vm.expectEmit(true, true, true, true);
         emit QuestVoteEnforcer.AdminSet(otherAdmin, true);
-        QuestVoteEnforcer e = new QuestVoteEnforcer(_config(), enforcerOwner, list);
+        QuestVoteEnforcer e = QuestVoteEnforcer(address(new ERC1967Proxy(address(implementation), data)));
         assertTrue(e.isAdmin(otherAdmin));
     }
 
-    function test_Constructor_AcceptsNoInitialAdmin() public {
-        QuestVoteEnforcer e = new QuestVoteEnforcer(_config(), enforcerOwner, new address[](0));
+    function test_Initialize_AcceptsNoInitialAdmin() public {
+        QuestVoteEnforcer e = _proxy(_config(), enforcerOwner, new address[](0));
         assertFalse(e.isAdmin(admin));
     }
 
-    function test_RevertWhen_ConstructorVaultIsZero() public {
+    /// The offsets are not range-checked (ADR 0008: the deploy script fixes them): any pair is kept.
+    function testFuzz_Initialize_KeepsAnyOffsets(uint64 opens, uint64 closes) public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.delegateOpens = opens;
+        c.delegateCloses = closes;
+        QuestVoteEnforcer e = _proxy(c, enforcerOwner, _admins1(admin));
+        assertEq(e.DELEGATE_OPENS(), opens);
+        assertEq(e.DELEGATE_CLOSES(), closes);
+    }
+
+    function test_RevertWhen_InitializeRunsTwiceOnTheProxy() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory list = _admins1(otherAdmin);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        enforcer.initialize(c, stranger, stranger, stranger, list);
+    }
+
+    function test_RevertWhen_InitializeRunsOnTheImplementation() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory list = _admins1(admin);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        implementation.initialize(c, enforcerOwner, timelock, pauser, list);
+    }
+
+    function test_RevertWhen_InitializeVaultIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.multiVault = IMultiVault(address(0));
-        vm.expectRevert(QuestVoteEnforcer.ZeroAddress.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
     }
 
-    function test_RevertWhen_ConstructorCollectionIsZero() public {
+    function test_RevertWhen_InitializeDelegationManagerIsZero() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.delegationManager = IDelegationManager(address(0));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
+    }
+
+    /// A wallet or a typo as the DelegationManager is refused: only a contract can run the hook
+    /// (ADR 0122).
+    function test_RevertWhen_InitializeDelegationManagerHasNoCode() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.delegationManager = IDelegationManager(stranger);
+        _expectDeployRevert(
+            _initData(c, enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.NoCodeAt.selector, stranger)
+        );
+    }
+
+    function testFuzz_RevertWhen_InitializeDelegationManagerIsAnyAccountWithoutCode(address account) public {
+        vm.assume(account != address(0) && account.code.length == 0);
+        QuestVoteEnforcer.Config memory c = _config();
+        c.delegationManager = IDelegationManager(account);
+        _expectDeployRevert(
+            _initData(c, enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.NoCodeAt.selector, account)
+        );
+    }
+
+    function test_RevertWhen_InitializeDaoIsZero() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.daoId = bytes32(0);
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
+    }
+
+    function test_RevertWhen_InitializeCollectionIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.collectionId = bytes32(0);
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
-    function test_RevertWhen_ConstructorBestOfIsZero() public {
+    function test_RevertWhen_InitializeBestOfIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.bestOfId = bytes32(0);
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
-    function test_RevertWhen_ConstructorStartsOnIsZero() public {
+    function test_RevertWhen_InitializeSubdomainOfIsZero() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.subdomainOfId = bytes32(0);
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
+    }
+
+    function test_RevertWhen_InitializeStartsOnIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.startsOnId = bytes32(0);
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
-    function test_RevertWhen_ConstructorEndsOnIsZero() public {
+    function test_RevertWhen_InitializeEndsOnIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.endsOnId = bytes32(0);
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
-    function test_RevertWhen_ConstructorOwnerIsZero() public {
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-        new QuestVoteEnforcer(_config(), address(0), _admins1(admin));
+    function test_RevertWhen_InitializeOwnerIsZero() public {
+        _expectDeployRevert(
+            _initData(_config(), address(0), _admins1(admin)),
+            abi.encodeWithSelector(OwnableUpgradeable.OwnableInvalidOwner.selector, address(0))
+        );
     }
 
-    function test_RevertWhen_ConstructorHasTooManyAdmins() public {
+    function test_RevertWhen_InitializeTimelockIsZero() public {
+        bytes memory data = EnforcerProxy.initData(_config(), enforcerOwner, address(0), pauser, _admins1(admin));
+        _expectDeployRevert(data, abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
+    }
+
+    function test_RevertWhen_InitializePauserIsZero() public {
+        bytes memory data = EnforcerProxy.initData(_config(), enforcerOwner, timelock, address(0), _admins1(admin));
+        _expectDeployRevert(data, abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
+    }
+
+    /// The DAO must be a created term (a triple on the real vault, ADR 0112).
+    function test_RevertWhen_InitializeDaoIsNotCreated() public {
+        vault.setTermCreated(dao, false);
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, dao)
+        );
+    }
+
+    function test_RevertWhen_InitializeCollectionIsNotCreated() public {
+        vault.setTermCreated(collection, false);
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, collection)
+        );
+    }
+
+    function testFuzz_RevertWhen_InitializeDaoIsAnyUncreatedTerm(bytes32 daoId) public {
+        vm.assume(daoId != bytes32(0) && !vault.isTermCreated(daoId));
+        QuestVoteEnforcer.Config memory c = _config();
+        c.daoId = daoId;
+        _expectDeployRevert(
+            _initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, daoId)
+        );
+    }
+
+    function test_RevertWhen_InitializeHasTooManyAdmins() public {
         uint256 max = enforcer.MAX_INITIAL_ADMINS();
         address[] memory list = new address[](max + 1);
         for (uint256 i; i < list.length; ++i) {
-            list[i] = address(uint160(0x1000 + i));
+            list[i] = makeAddr(string.concat("initial admin ", vm.toString(i)));
         }
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.TooManyAdmins.selector, max + 1, max));
-        new QuestVoteEnforcer(_config(), enforcerOwner, list);
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, list),
+            abi.encodeWithSelector(QuestVoteEnforcer.TooManyAdmins.selector, max + 1, max)
+        );
     }
 
-    function test_RevertWhen_ConstructorAdminIsZero() public {
-        vm.expectRevert(QuestVoteEnforcer.ZeroAddress.selector);
-        new QuestVoteEnforcer(_config(), enforcerOwner, _admins1(address(0)));
+    function test_RevertWhen_InitializeAdminIsZero() public {
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, _admins1(address(0))), abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector)
+        );
     }
 
-    function test_RevertWhen_ConstructorAdminIsListedTwice() public {
+    function test_RevertWhen_InitializeAdminIsListedTwice() public {
         address[] memory list = new address[](2);
         list[0] = admin;
         list[1] = admin;
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.AdminUnchanged.selector, admin, true));
-        new QuestVoteEnforcer(_config(), enforcerOwner, list);
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, list),
+            abi.encodeWithSelector(QuestVoteEnforcer.AdminUnchanged.selector, admin, true)
+        );
+    }
+
+    ////////////////////////////// Upgrades: the Timelock only (ADR 0110) //////////////////////////////
+
+    function _implementationOf(QuestVoteEnforcer proxy) internal view returns (address) {
+        return address(uint160(uint256(vm.load(address(proxy), ERC1967Utils.IMPLEMENTATION_SLOT))));
+    }
+
+    function test_Upgrade_ByTheTimelock() public {
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit IERC1967.Upgraded(address(next));
+        vm.prank(timelock);
+        enforcer.upgradeToAndCall(address(next), "");
+        assertEq(_implementationOf(enforcer), address(next));
+    }
+
+    function testFuzz_RevertWhen_UpgradeByAnyoneButTheTimelock(address caller) public {
+        vm.assume(caller != timelock);
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, caller));
+        vm.prank(caller);
+        enforcer.upgradeToAndCall(address(next), "");
+        assertEq(_implementationOf(enforcer), address(implementation));
+    }
+
+    /// The owner keeps the admin list, not the code.
+    function test_RevertWhen_TheOwnerUpgrades() public {
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, enforcerOwner));
+        vm.prank(enforcerOwner);
+        enforcer.upgradeToAndCall(address(next), "");
+    }
+
+    /// The Safe pauses, but upgrades only through the Timelock and its delay.
+    function test_RevertWhen_TheSafeUpgradesWithoutTheTimelock() public {
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, pauser));
+        vm.prank(pauser);
+        enforcer.upgradeToAndCall(address(next), "");
+    }
+
+    ////////////////////////////// Pause (ADRs 0110, 0116, 0117) //////////////////////////////
+
+    function _pause() internal {
+        vm.prank(pauser);
+        enforcer.pause();
+    }
+
+    function _unpause() internal {
+        vm.prank(pauser);
+        enforcer.unpause();
+    }
+
+    function test_Pause_ByThePauserEmitsPaused() public {
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit PausableUpgradeable.Paused(pauser);
+        _pause();
+        assertTrue(enforcer.paused());
+    }
+
+    function test_Unpause_ByThePauserEmitsUnpaused() public {
+        _pause();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit PausableUpgradeable.Unpaused(pauser);
+        _unpause();
+        assertFalse(enforcer.paused());
+    }
+
+    function test_RevertWhen_PausedDelegatedVote() public {
+        _toWindow();
+        _pause();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
+    }
+
+    /// The owner's own vote, through the manager link, stops too (ADR 0033).
+    function test_RevertWhen_PausedOwnVote() public {
+        _pause();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _hookLink(_managerTerms(collection, CAP), _argsWithoutSchedule(quest, entryA), exec, va, dm);
+    }
+
+    /// The wallet redeeming a delegation itself is delegated like any other redeemer (ADR 0129),
+    /// and stops too: unpaused, this vote passes.
+    function test_RevertWhen_PausedWalletRedeemsThroughADelegation() public {
+        _toWindow();
+        _pause();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _hook(_terms(), _args(quest, entryA), exec, wallet);
+    }
+
+    /// While paused, the hook reverts before it reads anything it is given.
+    function testFuzz_RevertWhen_PausedWhateverTheHookCarries(
+        bytes calldata terms,
+        bytes calldata args,
+        bytes32 mode,
+        bytes calldata exec,
+        bytes32 delegationHash,
+        address delegator,
+        address redeemer
+    ) public {
+        _pause();
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        vm.prank(manager);
+        enforcer.beforeHook(terms, args, ModeCode.wrap(mode), exec, delegationHash, delegator, redeemer);
+    }
+
+    function test_Unpause_LetsVotesThroughAgain() public {
+        _toWindow();
+        _pause();
+        _unpause();
+        _delegateVote();
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// A pause changes no rule: a delegation used before it is still used after it.
+    function test_Pause_KeepsTheUseFlags() public {
+        _toWindow();
+        _delegateVote();
+        _pause();
+        _unpause();
+        bytes memory exec = _deposit(wallet, tripleB, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, HASH, quest));
+        _hook(_terms(), _args(quest, entryB), exec, delegate);
+    }
+
+    function testFuzz_RevertWhen_PauseByAnyoneButThePauser(address caller) public {
+        vm.assume(caller != pauser);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, caller));
+        vm.prank(caller);
+        enforcer.pause();
+    }
+
+    function testFuzz_RevertWhen_UnpauseByAnyoneButThePauser(address caller) public {
+        vm.assume(caller != pauser);
+        _pause();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, caller));
+        vm.prank(caller);
+        enforcer.unpause();
+    }
+
+    /// Neither the owner nor the Timelock pauses: the pauser alone (ADR 0110).
+    function test_RevertWhen_TheOwnerOrTheTimelockPauses() public {
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, enforcerOwner));
+        vm.prank(enforcerOwner);
+        enforcer.pause();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, timelock));
+        vm.prank(timelock);
+        enforcer.pause();
+    }
+
+    function test_RevertWhen_PauseWhilePaused() public {
+        _pause();
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        vm.prank(pauser);
+        enforcer.pause();
+    }
+
+    function test_RevertWhen_UnpauseWhileNotPaused() public {
+        vm.expectRevert(PausableUpgradeable.ExpectedPause.selector);
+        vm.prank(pauser);
+        enforcer.unpause();
+    }
+
+    /// The pause stops votes only (ADR 0117): the owner still keeps the admin list.
+    function test_SetAdmin_WorksWhilePaused() public {
+        _pause();
+        vm.prank(enforcerOwner);
+        enforcer.setAdmin(otherAdmin, true);
+        assertTrue(enforcer.isAdmin(otherAdmin));
+    }
+
+    /// The pause stops votes only (ADR 0117): the Timelock can still upgrade, and the pause holds.
+    function test_Upgrade_WorksWhilePausedAndThePauseHolds() public {
+        _pause();
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.prank(timelock);
+        enforcer.upgradeToAndCall(address(next), "");
+        assertEq(_implementationOf(enforcer), address(next));
+        assertTrue(enforcer.paused());
     }
 
     ////////////////////////////// Admin list (ADRs 0005, 0008) //////////////////////////////
@@ -383,7 +740,7 @@ contract QuestVoteEnforcerTest is Test {
     }
 
     function test_RevertWhen_SetAdminByNonOwner() public {
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, admin));
+        vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, admin));
         vm.prank(admin);
         enforcer.setAdmin(otherAdmin, true);
     }
@@ -497,15 +854,17 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_linkedTerms(LINK), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), redeemer);
     }
 
-    /// A zero link checks nothing: the manager is not called (it has no code in this suite).
+    /// A zero link checks nothing: the manager is not called.
     function test_DelegateLink_ZeroChecksNothing() public {
         _toWindow();
+        vm.expectCall(manager, abi.encodeWithSelector(IDelegationManager.disabledDelegations.selector), 0);
         _hook(_linkedTerms(bytes32(0)), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
         assertTrue(enforcer.isUsed(manager, HASH, quest));
     }
 
-    /// The link is checked on the calling manager: another manager's state does not count.
-    function test_DelegateLink_IsReadFromTheCallingManager() public {
+    /// The link is read on the DelegationManager, the only caller (ADR 0122): another manager's
+    /// state does not count.
+    function test_DelegateLink_IsReadFromTheDelegationManager() public {
         _toWindow();
         _mockLink(LINK, false);
         vm.mockCall(otherManager, abi.encodeCall(IDelegationManager.disabledDelegations, (LINK)), abi.encode(true));
@@ -615,8 +974,10 @@ contract QuestVoteEnforcerTest is Test {
         uint256 rejected;
         for (uint256 b; b < 256; ++b) {
             if (b >= 0x30 && b <= 0x39) continue;
-            bytes memory alone = abi.encodePacked(bytes1(uint8(b)));
-            bytes memory trailing = abi.encodePacked("1", bytes1(uint8(b)));
+            // forge-lint: disable-next-line(unsafe-typecast) - the loop keeps b below 256
+            bytes1 nonDigit = bytes1(uint8(b));
+            bytes memory alone = abi.encodePacked(nonDigit);
+            bytes memory trailing = abi.encodePacked("1", nonDigit);
             vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTimestamp.selector, alone));
             enforcer.parseTimestamp(alone);
             vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTimestamp.selector, trailing));
@@ -669,142 +1030,367 @@ contract QuestVoteEnforcerTest is Test {
 
     ////////////////////////////// Check 1: the execution //////////////////////////////
 
+    // Checks 1 to 3 hold for every vote. The tests of these three sections run them on a delegated
+    // vote inside the window: each fixture passes but for the one defect its test names.
+
     function test_RevertWhen_ModeIsBatch() public {
+        _toWindow();
         ModeCode mode = ModeLib.encode(CALLTYPE_BATCH, EXECTYPE_DEFAULT, MODE_DEFAULT, ModePayload.wrap(0x00));
         bytes memory terms = _terms();
-        bytes memory args = _ownerArgs(quest, entryA);
+        bytes memory args = _args(quest, entryA);
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidExecutionMode.selector, mode));
         vm.prank(manager);
-        enforcer.beforeHook(terms, args, mode, exec, HASH, address(0), wallet);
+        enforcer.beforeHook(terms, args, mode, exec, HASH, address(0), delegate);
     }
 
     function test_RevertWhen_ModeIsTry() public {
+        _toWindow();
         ModeCode mode = ModeLib.encode(CALLTYPE_SINGLE, EXECTYPE_TRY, MODE_DEFAULT, ModePayload.wrap(0x00));
         bytes memory terms = _terms();
-        bytes memory args = _ownerArgs(quest, entryA);
+        bytes memory args = _args(quest, entryA);
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidExecutionMode.selector, mode));
         vm.prank(manager);
-        enforcer.beforeHook(terms, args, mode, exec, HASH, address(0), wallet);
+        enforcer.beforeHook(terms, args, mode, exec, HASH, address(0), delegate);
     }
 
     function test_RevertWhen_TargetIsNotTheVault() public {
+        _toWindow();
         address other = makeAddr("otherTarget");
         bytes memory exec =
             abi.encodePacked(other, STAKE, abi.encodeCall(IMultiVault.deposit, (wallet, tripleA, CURVE_ID, 0)));
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTarget.selector, other));
-        _hook(_terms(), _ownerArgs(quest, entryA), exec, wallet);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
     function test_RevertWhen_MethodIsNotAVote() public {
+        _toWindow();
         bytes memory exec = _exec(0, abi.encodeCall(IMultiVault.approve, (delegate, 3)));
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidMethod.selector, IMultiVault.approve.selector));
-        _hook(_terms(), _ownerArgs(quest, entryA), exec, wallet);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
     function test_RevertWhen_DepositReceiverIsNotTheWallet() public {
+        _toWindow();
+        bytes memory exec = _deposit(delegate, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidReceiver.selector, delegate, wallet));
-        _hook(_terms(), _ownerArgs(quest, entryA), _deposit(delegate, tripleA, STAKE), wallet);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
+    /// The receiver is read from a redemption too, and checked before its method is refused.
     function test_RevertWhen_RedeemReceiverIsNotTheWallet() public {
+        _toWindow();
+        bytes memory exec = _redeem(delegate, tripleA);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidReceiver.selector, delegate, wallet));
-        _hook(_terms(), _ownerArgs(quest, entryA), _redeem(delegate, tripleA), wallet);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
     function test_RevertWhen_BatchReceiverIsNotTheWallet() public {
+        _toWindow();
         bytes memory exec = _batch(IMultiVault.depositBatch.selector, delegate, 1);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidReceiver.selector, delegate, wallet));
-        _hook(_terms(), _ownerArgs(quest, entryA), exec, wallet);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
     function test_RevertWhen_BatchIsEmpty() public {
+        _toWindow();
         bytes memory exec = _batch(IMultiVault.depositBatch.selector, wallet, 0);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.TermCountOutOfRange.selector, 0));
-        _hook(_terms(), _argsN(0), exec, wallet);
+        _hook(_terms(), _argsN(0), exec, delegate);
     }
 
     function testFuzz_RevertWhen_BatchHasMoreThan32Terms(uint256 count) public {
         count = bound(count, 33, 64);
+        _toWindow();
         bytes memory exec = _batch(IMultiVault.depositBatch.selector, wallet, count);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.TermCountOutOfRange.selector, count));
-        _hook(_terms(), _argsN(count), exec, wallet);
+        _hook(_terms(), _argsN(count), exec, delegate);
     }
 
-    function test_Owner_BatchOf32TermsPasses() public {
-        _hook(_terms(), _argsN(32), _batch(IMultiVault.depositBatch.selector, wallet, 32), wallet);
+    function test_Delegate_BatchOf32TermsPasses() public {
+        _toWindow();
+        _hook(_terms(), _argsN(32), _batch(IMultiVault.depositBatch.selector, wallet, 32), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
     }
 
     function test_RevertWhen_ArgsNameFewerEntriesThanTermIds() public {
+        _toWindow();
         bytes memory exec = _batch(IMultiVault.depositBatch.selector, wallet, 2);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ArgsLengthMismatch.selector, 1, 2));
-        _hook(_terms(), _ownerArgs(quest, entryA), exec, wallet);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
     ////////////////////////////// Check 2: entries //////////////////////////////
 
-    function test_Owner_CounterTriplePasses() public {
-        _hook(_terms(), _ownerArgs(quest, entryA), _deposit(wallet, counterA, STAKE), wallet);
+    /// A vote AGAINST an entry deposits on its counter-triple.
+    function test_Delegate_CounterTriplePasses() public {
+        _toWindow();
+        _hook(_terms(), _args(quest, entryA), _deposit(wallet, counterA, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
     }
 
     function test_RevertWhen_TermIsNotTheEntryTriple() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, tripleB, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, tripleB, entryA, quest));
-        _hook(_terms(), _ownerArgs(quest, entryA), _deposit(wallet, tripleB, STAKE), wallet);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
+    }
+
+    /// Entries keep `best of` (ADR 0134): `(entry, is subdomain of, quest)` is no entry.
+    function test_RevertWhen_TermLinksTheEntryBySubdomainOf() public {
+        _toWindow();
+        bytes32 term = vault.calculateTripleId(entryA, subdomainOf, quest);
+        vault.setTermCreated(term, true);
+        bytes memory exec = _deposit(wallet, term, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, term, entryA, quest));
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
     function testFuzz_RevertWhen_TermIsArbitrary(bytes32 termId) public {
         vm.assume(termId != tripleA && termId != counterA);
+        _toWindow();
+        bytes memory exec = _deposit(wallet, termId, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, termId, entryA, quest));
-        _hook(_terms(), _ownerArgs(quest, entryA), _deposit(wallet, termId, STAKE), wallet);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
-    ////////////////////////////// Check 3: collection and domain (ADRs 0004, 0008) //////////////////////////////
+    ////////////////////////////// Check 3: collection and domain (ADRs 0004, 0008, 0112) //////////////////////////////
+
+    /// `outsideQuest` with an admin-held schedule, so its collection is all a vote on it lacks.
+    function _scheduleOutsideQuest() internal returns (bytes32 term) {
+        _schedule(outsideQuest, START, END, admin);
+        term = vault.calculateTripleId(entryA, bestOf, outsideQuest);
+    }
 
     function test_RevertWhen_QuestIsNotInTheCollection() public {
-        bytes32 term = vault.calculateTripleId(entryA, bestOf, outsideQuest);
+        _toWindow();
+        bytes memory exec = _deposit(wallet, _scheduleOutsideQuest(), STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, outsideQuest));
-        _hook(_termsWith(outsideQuest, CAP), _ownerArgs(outsideQuest, entryA), _deposit(wallet, term, STAKE), wallet);
+        _hook(_termsWith(outsideQuest, CAP), _args(outsideQuest, entryA), exec, delegate);
     }
 
-    function test_Owner_DomainEqualToTheQuestPasses() public {
-        _hook(_termsWith(quest, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+    /// A proposal, `(quest, best of, collection)` alone, is not one of the quests: it becomes one
+    /// when an admin schedules it and the app creates `(quest, is subdomain of, collection)`
+    /// (ADR 0134). Its schedule alone opens nothing.
+    function test_Delegate_AProposalVotesOnlyOnceItIsASubdomainOfTheQuests() public {
+        _toWindow();
+        bytes32 proposal = keccak256("proposal fixture");
+        vault.setTermCreated(vault.calculateTripleId(proposal, bestOf, collection), true);
+        _schedule(proposal, START, END, admin);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, proposal), STAKE);
+        bytes memory args = _args(proposal, entryA);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, proposal));
+        _hook(_terms(), args, exec, delegate);
+
+        vault.setTermCreated(vault.calculateTripleId(proposal, subdomainOf, collection), true);
+        _hook(_terms(), args, exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, proposal));
     }
 
-    /// Depth 2 and below are not open yet (ADR 0031): a domain other than the collection or the
-    /// quest is refused even when `(quest, best of, domain)` exists.
+    /// The owner's own vote meets the same rule: no vote through the enforcer reaches a proposal.
+    function test_RevertWhen_OwnVoteIsOnAProposal() public {
+        bytes32 proposal = keccak256("proposal fixture");
+        vault.setTermCreated(vault.calculateTripleId(proposal, bestOf, collection), true);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, proposal), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, proposal));
+        _hookLink(_managerTerms(collection, CAP), _argsWithoutSchedule(proposal, entryA), exec, va, dm);
+    }
+
+    /// A manager link scoped to one quest: the owner's own votes there. The delegated twin is
+    /// `test_Delegate_DomainEqualToTheQuestPasses`.
+    function test_OwnVote_DomainEqualToTheQuestPasses() public {
+        _hookLink(_managerTerms(quest, CAP), _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
+    }
+
+    /// The DAO level still needs the quest in the collection: it widens nothing past it.
+    function test_RevertWhen_DaoDomainVotesOnAQuestOutsideTheCollection() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, _scheduleOutsideQuest(), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, outsideQuest));
+        _hook(_termsWith(dao, CAP), _args(outsideQuest, entryA), exec, delegate);
+    }
+
+    /// Only the DAO's own term id is the DAO level: its counter-triple is another term.
+    function test_RevertWhen_DomainIsTheDaosCounterTriple() public {
+        _toWindow();
+        bytes32 counter = vault.getCounterIdFromTripleId(dao);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, counter));
+        _hook(_termsWith(counter, CAP), _args(quest, entryA), exec, delegate);
+    }
+
+    /// The `intuition.box` atom is not the DAO level, which is the triple `(DAO, of, intuition.box)`.
+    function test_RevertWhen_DomainIsTheIntuitionBoxAtom() public {
+        _toWindow();
+        bytes32 atom = vault.calculateAtomId("intuition.box");
+        vault.setTermCreated(atom, true);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, atom));
+        _hook(_termsWith(atom, CAP), _args(quest, entryA), exec, delegate);
+    }
+
+    /// The predicate between the levels is not read (ADR 0112): a triple anyone can create that
+    /// links the collection to the DAO is no level of its own.
+    function test_RevertWhen_DomainIsATripleLinkingTheCollectionToTheDao() public {
+        _toWindow();
+        bytes32 link = vault.calculateTripleId(collection, keccak256("of"), dao);
+        vault.setTermCreated(link, true);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
+        _hook(_termsWith(link, CAP), _args(quest, entryA), exec, delegate);
+    }
+
+    /// Nor is a triple anyone can create that links the quest to the DAO.
+    function test_RevertWhen_DomainIsATripleLinkingTheQuestToTheDao() public {
+        _toWindow();
+        bytes32 link = vault.calculateTripleId(quest, bestOf, dao);
+        vault.setTermCreated(link, true);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
+        _hook(_termsWith(link, CAP), _args(quest, entryA), exec, delegate);
+    }
+
+    /// Three levels only (ADR 0112): any other domain, created or not, is refused.
+    function testFuzz_RevertWhen_DomainIsNeitherTheDaoNorTheCollectionNorTheQuest(bytes32 domain, bool created)
+        public
+    {
+        vm.assume(domain != dao && domain != collection && domain != quest);
+        _toWindow();
+        vault.setTermCreated(domain, created);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, domain));
+        _hook(_termsWith(domain, CAP), _args(quest, entryA), exec, delegate);
+    }
+
+    /// Depth 3 and below are not open (ADRs 0031, 0112): a domain other than the DAO, the
+    /// collection or the quest is refused even when `(quest, is subdomain of, domain)` exists,
+    /// which anyone can create (ADR 0134).
     function test_RevertWhen_DomainIsATopicHoldingTheQuest() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, topic));
-        _hook(_termsWith(topic, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+        _hook(_termsWith(topic, CAP), _args(quest, entryA), exec, delegate);
     }
 
     function test_RevertWhen_QuestIsOutsideTheDomain() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, otherQuest));
-        _hook(_termsWith(otherQuest, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+        _hook(_termsWith(otherQuest, CAP), _args(quest, entryA), exec, delegate);
     }
 
-    ////////////////////////////// Check 4: the owner //////////////////////////////
+    ////////////////////////////// The wallet as redeemer: delegated (ADR 0129) //////////////////////////////
 
-    /// The owner passes with no schedule, before any window, above the cap, on another curve, and
-    /// leaves no use flag and no event (ADR 0005 check 4).
-    function test_Owner_DepositsWithNoScheduleNoCapNoCurveAndNoFlag() public {
-        vm.warp(START - 10 days);
-        vm.recordLogs();
-        _hook(_terms(), _ownerArgs(quest, entryA), _exec(CAP * 5, abi.encodeCall(IMultiVault.deposit, (wallet, tripleA, 7, 0))), wallet);
-        assertEq(vm.getRecordedLogs().length, 0, "owner path emitted");
+    // ADR 0129 removed the owner's path of ADR 0005 (check 4). A chain the owner's wallet redeems
+    // meets every delegated rule, as any other redeemer's does.
+
+    /// Inside the window the wallet votes once, uses the delegation and is named as its redeemer.
+    function test_Wallet_VotesInTheWindowAndUsesTheDelegation() public {
+        _toWindow();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit QuestVoteEnforcer.DelegationUsed(manager, HASH, quest, wallet, wallet);
+        _hook(_terms(), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    function test_RevertWhen_WalletVotesTwiceOnAQuest() public {
+        _toWindow();
+        _hook(_terms(), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+        bytes memory exec = _deposit(wallet, tripleB, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, HASH, quest));
+        _hook(_terms(), _args(quest, entryB), exec, wallet);
+    }
+
+    /// The wallet shares the delegation's use with its delegate: after the delegate, it is spent.
+    function test_RevertWhen_WalletVotesAfterADelegateUsedTheDelegation() public {
+        _toWindow();
+        _delegateVote();
+        bytes memory exec = _deposit(wallet, tripleB, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, HASH, quest));
+        _hook(_terms(), _args(quest, entryB), exec, wallet);
+    }
+
+    function test_RevertWhen_WalletVotesOutsideTheWindow() public {
+        bytes memory args = _args(quest, entryA);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.warp(START + OPENS - 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, END, START + OPENS - 1)
+        );
+        _hook(_terms(), args, exec, wallet);
+        vm.warp(END - CLOSES + 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, END, END - CLOSES + 1)
+        );
+        _hook(_terms(), args, exec, wallet);
         assertFalse(enforcer.isUsed(manager, HASH, quest));
     }
 
-    function test_Owner_RedeemsAndRedeemsInBatch() public {
-        _hook(_terms(), _ownerArgs(quest, entryA), _redeem(wallet, tripleA), wallet);
-        _hook(_terms(), _argsN(3), _batch(IMultiVault.redeemBatch.selector, wallet, 3), wallet);
+    function test_RevertWhen_WalletGivesNoSchedule() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTimestamp.selector, bytes("")));
+        _hook(_terms(), _argsWithoutSchedule(quest, entryA), exec, wallet);
     }
 
-    function test_Owner_VotesAgainAfterADelegateUsedTheDelegation() public {
+    function test_RevertWhen_WalletDepositsAboveTheCap() public {
         _toWindow();
-        _delegateVote();
-        _hook(_terms(), _ownerArgs(quest, entryB), _deposit(wallet, tripleB, STAKE), wallet);
-        _hook(_terms(), _ownerArgs(quest, entryA), _redeem(wallet, tripleA), wallet);
+        bytes memory exec = _deposit(wallet, tripleA, CAP + 1);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CapExceeded.selector, CAP + 1, CAP));
+        _hook(_terms(), _args(quest, entryA), exec, wallet);
+    }
+
+    function test_RevertWhen_WalletDepositsOnAnotherCurve() public {
+        _toWindow();
+        bytes memory exec = _depositOn(tripleA, 2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, 2, CURVE_ID));
+        _hook(_terms(), _args(quest, entryA), exec, wallet);
+    }
+
+    function test_RevertWhen_WalletRedeems() public {
+        _toWindow();
+        bytes memory exec = _redeem(wallet, tripleA);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegateCannotRedeem.selector, wallet, wallet));
+        _hook(_terms(), _args(quest, entryA), exec, wallet);
+    }
+
+    function test_RevertWhen_WalletRedeemsInBatch() public {
+        _toWindow();
+        bytes memory exec = _batch(IMultiVault.redeemBatch.selector, wallet, 3);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegateCannotRedeem.selector, wallet, wallet));
+        _hook(_terms(), _argsN(3), exec, wallet);
+    }
+
+    /// The wallet is one more redeemer: at any time and for any value, its deposit has the outcome
+    /// a delegate's has, each under its own delegation, the same revert data included.
+    function testFuzz_Wallet_HasTheOutcomeOfADelegate(uint256 timestamp, uint256 value) public {
+        vm.warp(bound(timestamp, START - 1 days, END + 1 days));
+        value = bound(value, 0, 2 * CAP);
+        bytes memory args = _args(quest, entryA);
+        bytes memory exec = _deposit(wallet, tripleA, value);
+        vm.startPrank(manager);
+        (bool walletPassed, bytes memory walletReason) = address(enforcer).call(
+            abi.encodeCall(QuestVoteEnforcer.beforeHook, (_terms(), args, singleMode, exec, HASH, address(0), wallet))
+        );
+        (bool delegatePassed, bytes memory delegateReason) = address(enforcer).call(
+            abi.encodeCall(QuestVoteEnforcer.beforeHook, (_terms(), args, singleMode, exec, OTHER_HASH, address(0), delegate))
+        );
+        vm.stopPrank();
+        assertEq(walletPassed, delegatePassed, "the wallet and a delegate differ");
+        assertEq(walletReason, delegateReason, "the wallet and a delegate revert differently");
+        assertEq(enforcer.isUsed(manager, HASH, quest), walletPassed, "the wallet's flag");
+    }
+
+    /// A manager link redeemed by the wallet is no own vote either: delegated rules, no flag
+    /// (spec ADR 0033).
+    function test_RevertWhen_WalletRedeemsTheManagerLinkBeforeTheWindow() public {
+        vm.warp(START + OPENS - 1);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, END, START + OPENS - 1)
+        );
+        _hookLink(_managerTerms(collection, CAP), _args(quest, entryA), exec, va, wallet);
     }
 
     ////////////////////////////// Check 5: delegated, deposit only, curve, cap //////////////////////////////
@@ -928,7 +1514,7 @@ contract QuestVoteEnforcerTest is Test {
         _toWindow();
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTimestamp.selector, bytes("")));
-        _hook(_terms(), _ownerArgs(quest, entryA), exec, delegate);
+        _hook(_terms(), _argsWithoutSchedule(quest, entryA), exec, delegate);
     }
 
     function test_RevertWhen_TimestampAtomDoesNotExist() public {
@@ -991,20 +1577,23 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
+    /// A schedule held by an account that is not listed does not count, whoever created it.
     function test_RevertWhen_ScheduleHolderIsNotAListedAdmin() public {
         _toWindow();
         _schedule(quest, START, END, stranger);
-        bytes memory args = _argsFull(quest, _one(entryA), _witness(START, stranger), _witness(END, admin));
+        bytes memory args = _argsFull(quest, _one(entryA), _witness(START, stranger), _witness(END, stranger));
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, stranger));
         _hook(_terms(), args, exec, delegate);
     }
 
+    /// An unlisted account named for the end date only is refused before either date is read:
+    /// both dates come from one admin (ADR 0121).
     function test_RevertWhen_EndsOnHolderIsNotAListedAdmin() public {
         _toWindow();
         bytes memory args = _argsFull(quest, _one(entryA), _witness(START, admin), _witness(END, stranger));
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, stranger));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, admin, stranger));
         _hook(_terms(), args, exec, delegate);
     }
 
@@ -1014,10 +1603,21 @@ contract QuestVoteEnforcerTest is Test {
         vm.prank(enforcerOwner);
         enforcer.setAdmin(otherAdmin, true);
         bytes32 triple = vault.calculateTripleId(quest, startsOn, vault.calculateAtomId(bytes(vm.toString(START))));
-        bytes memory args = _argsFull(quest, _one(entryA), _witness(START, otherAdmin), _witness(END, admin));
+        bytes memory args = _argsFull(quest, _one(entryA), _witness(START, otherAdmin), _witness(END, otherAdmin));
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleNotHeld.selector, triple, otherAdmin));
         _hook(_terms(), args, exec, delegate);
+    }
+
+    /// The end date is checked as the start is: the admin who holds the start but not the end
+    /// does not open the window.
+    function test_RevertWhen_AdminHoldsTheStartButNotTheEnd() public {
+        _toWindow();
+        bytes32 triple = vault.calculateTripleId(quest, endsOn, vault.calculateAtomId(bytes(vm.toString(END))));
+        vault.setShares(admin, triple, CURVE_ID, 0);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleNotHeld.selector, triple, admin));
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
     /// Shares on a non-default curve do not count (SECURITY_REVIEW.md).
@@ -1031,6 +1631,30 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
+    /// The schedule counts on the default curve of the moment (spec ADR 0121): once governance
+    /// moves the default, the admin's shares on the old one no longer open the window.
+    function test_RevertWhen_TheDefaultCurveMovesAndTheScheduleStaysOnTheOldOne() public {
+        _toWindow();
+        vault.setDefaultCurveId(2);
+        bytes32 starts = vault.calculateTripleId(quest, startsOn, vault.calculateAtomId(bytes(vm.toString(START))));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleNotHeld.selector, starts, admin));
+        _hook(_terms(), _args(quest, entryA), _depositOn(tripleA, 2), delegate);
+    }
+
+    /// The same vote counts once the admin holds both dates on the new default only.
+    function test_Delegate_VotesOnceTheScheduleIsHeldOnTheNewDefaultCurve() public {
+        _toWindow();
+        vault.setDefaultCurveId(2);
+        bytes32 starts = vault.calculateTripleId(quest, startsOn, vault.calculateAtomId(bytes(vm.toString(START))));
+        bytes32 ends = vault.calculateTripleId(quest, endsOn, vault.calculateAtomId(bytes(vm.toString(END))));
+        vault.setShares(admin, starts, CURVE_ID, 0);
+        vault.setShares(admin, ends, CURVE_ID, 0);
+        vault.setShares(admin, starts, 2, 1);
+        vault.setShares(admin, ends, 2, 1);
+        _hook(_terms(), _args(quest, entryA), _depositOn(tripleA, 2), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
     /// Removing an admin withdraws the authority of the schedules it holds, live.
     function test_RevertWhen_ScheduleAdminWasRemoved() public {
         _toWindow();
@@ -1039,6 +1663,133 @@ contract QuestVoteEnforcerTest is Test {
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, admin));
         _hook(_terms(), _args(quest, entryA), exec, delegate);
+    }
+
+    ////////////////////////////// Check 5: delegated, one admin's schedule (ADR 0121) //////////////////////////////
+
+    /// Lists `who` if needed and has it hold `[start, end]` of `quest`.
+    function _adminSchedules(address who, uint256 start, uint256 end) internal {
+        if (!enforcer.isAdmin(who)) {
+            vm.prank(enforcerOwner);
+            enforcer.setAdmin(who, true);
+        }
+        _schedule(quest, start, end, who);
+    }
+
+    /// Args for a delegated vote on `quest` whose start is `startsOnAdmin`'s and whose end is
+    /// `endsOnAdmin`'s.
+    function _argsBy(uint256 start, address startsOnAdmin, uint256 end, address endsOnAdmin)
+        internal
+        view
+        returns (bytes memory)
+    {
+        return _argsFull(quest, _one(entryA), _witness(start, startsOnAdmin), _witness(end, endsOnAdmin));
+    }
+
+    /// Two listed admins who each hold the whole schedule cannot lend each other a date.
+    function test_RevertWhen_ScheduleWitnessesNameTwoAdmins() public {
+        _toWindow();
+        _adminSchedules(otherAdmin, START, END);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, admin, otherAdmin));
+        _hook(_terms(), _argsBy(START, admin, END, otherAdmin), exec, delegate);
+    }
+
+    function test_RevertWhen_ScheduleWitnessesNameTwoAdminsTheOtherWayRound() public {
+        _toWindow();
+        _adminSchedules(otherAdmin, START, END);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, otherAdmin, admin));
+        _hook(_terms(), _argsBy(START, otherAdmin, END, admin), exec, delegate);
+    }
+
+    /// Either admin's own pair opens the window, once per delegation and quest.
+    function test_Delegate_VotesOnEitherAdminsOwnPair() public {
+        _toWindow();
+        _adminSchedules(otherAdmin, START, END);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        _hook(_terms(), _argsBy(START, admin, END, admin), exec, delegate);
+        _hookAs(manager, OTHER_HASH, _terms(), _argsBy(START, otherAdmin, END, otherAdmin), exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+        assertTrue(enforcer.isUsed(manager, OTHER_HASH, quest));
+    }
+
+    /// The finding the rule closes (PR #83): one admin's start and another admin's later end would
+    /// open a window that neither admin set. Here the time is outside both admins' windows and
+    /// inside the mixed one.
+    function test_RevertWhen_TwoAdminsDatesWouldOpenAWindowNeitherSet() public {
+        uint256 laterStart = START + 10 days;
+        uint256 laterEnd = START + 20 days;
+        _adminSchedules(otherAdmin, laterStart, laterEnd);
+        uint256 t = END + 1 days;
+        assertTrue(t > END - CLOSES && t < laterStart + OPENS, "not outside both windows");
+        assertTrue(t >= START + OPENS && t <= laterEnd - CLOSES, "not inside the mixed window");
+        vm.warp(t);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, END, t));
+        _hook(_terms(), _argsBy(START, admin, END, admin), exec, delegate);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, laterStart, laterEnd, t)
+        );
+        _hook(_terms(), _argsBy(laterStart, otherAdmin, laterEnd, otherAdmin), exec, delegate);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, admin, otherAdmin));
+        _hook(_terms(), _argsBy(START, admin, laterEnd, otherAdmin), exec, delegate);
+        assertFalse(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// Two different accounts are refused before either date is read: listed or not, holding or
+    /// not, whatever the witnessed text.
+    function testFuzz_RevertWhen_ScheduleWitnessesNameTwoAccounts(
+        address startsOnAdmin,
+        address endsOnAdmin,
+        bytes memory startText,
+        bytes memory endText
+    ) public {
+        vm.assume(startsOnAdmin != endsOnAdmin);
+        _toWindow();
+        QuestVoteEnforcer.ScheduleWitness memory s =
+            QuestVoteEnforcer.ScheduleWitness({timestamp: startText, admin: startsOnAdmin});
+        QuestVoteEnforcer.ScheduleWitness memory e =
+            QuestVoteEnforcer.ScheduleWitness({timestamp: endText, admin: endsOnAdmin});
+        bytes memory args = _argsFull(quest, _one(entryA), s, e);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, startsOnAdmin, endsOnAdmin)
+        );
+        _hook(_terms(), args, exec, delegate);
+    }
+
+    /// For any two listed admins who each hold the whole schedule, a delegated vote passes exactly
+    /// when both witnesses name the same one.
+    function testFuzz_Delegate_OneAdminsPairPassesTwoAdminsRevert(address first, address second, bool same) public {
+        vm.assume(first != address(0) && second != address(0));
+        if (same) second = first;
+        _toWindow();
+        _adminSchedules(first, START, END);
+        _adminSchedules(second, START, END);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        if (first != second) {
+            vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, first, second));
+        }
+        _hook(_terms(), _argsBy(START, first, END, second), exec, delegate);
+        assertEq(enforcer.isUsed(manager, HASH, quest), first == second);
+    }
+
+    /// The wallet reads its witnesses as a delegate does (ADR 0129): two admins' dates are refused.
+    function test_RevertWhen_WalletNamesTwoAdmins() public {
+        _toWindow();
+        bytes memory args = _argsBy(START, admin, END, stranger);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, admin, stranger));
+        _hook(_terms(), args, exec, wallet);
+        assertFalse(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// An own vote through the manager link reads no witness either (spec ADR 0033).
+    function test_OwnVote_IgnoresWitnessesFromTwoAdmins() public {
+        bytes memory args = _argsBy(START, admin, END, stranger);
+        _hookLink(_managerTerms(collection, CAP), args, _deposit(wallet, tripleA, STAKE), va, dm);
+        assertFalse(enforcer.isUsed(manager, HASH, quest));
     }
 
     ////////////////////////////// Check 5: delegated, the window //////////////////////////////
@@ -1074,7 +1825,7 @@ contract QuestVoteEnforcerTest is Test {
     /// An end earlier than DELEGATE_CLOSES reverts with the window error, never an underflow panic.
     function test_RevertWhen_EndIsBeforeTheClosingOffset() public {
         bytes32 early = keccak256("early quest");
-        vault.setTermCreated(vault.calculateTripleId(early, bestOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(early, subdomainOf, collection), true);
         bytes32 term = vault.calculateTripleId(entryA, bestOf, early);
         _schedule(early, 0, CLOSES - 1, admin);
         vm.warp(OPENS);
@@ -1110,7 +1861,7 @@ contract QuestVoteEnforcerTest is Test {
     /// Schedules a fresh quest of the collection with `[start, end]` held by the admin.
     function _freshQuest(uint256 start, uint256 end) internal returns (bytes32 q, bytes32 term) {
         q = keccak256(abi.encode("window quest", start, end));
-        vault.setTermCreated(vault.calculateTripleId(q, bestOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(q, subdomainOf, collection), true);
         term = vault.calculateTripleId(entryA, bestOf, q);
         _schedule(q, start, end, admin);
     }
@@ -1214,14 +1965,63 @@ contract QuestVoteEnforcerTest is Test {
         assertTrue(enforcer.isUsed(manager, OTHER_HASH, quest));
     }
 
-    /// Flags are namespaced by the calling manager: a caller other than the DelegationManager
-    /// writes only its own namespace.
-    function test_Delegate_FlagsAreNamespacedByManager() public {
+    ////////////////////////////// The caller (ADR 0122) //////////////////////////////
+
+    /// A vote the DelegationManager would pass is refused from any other caller, and writes no
+    /// flag anywhere.
+    function testFuzz_RevertWhen_AnyoneButTheDelegationManagerRunsTheHook(address caller) public {
+        vm.assume(caller != manager);
         _toWindow();
-        _hookAs(stranger, HASH, _terms(), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
-        assertTrue(enforcer.isUsed(stranger, HASH, quest));
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, caller));
+        _hookAs(caller, HASH, _terms(), _args(quest, entryA), exec, delegate);
+        assertFalse(enforcer.isUsed(caller, HASH, quest));
         assertFalse(enforcer.isUsed(manager, HASH, quest));
         _delegateVote();
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// The caller is checked before anything the hook carries is read.
+    function testFuzz_RevertWhen_AnotherCallerSendsAnything(
+        bytes calldata terms,
+        bytes calldata args,
+        bytes32 mode,
+        bytes calldata exec,
+        address redeemer
+    ) public {
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, stranger));
+        vm.prank(stranger);
+        enforcer.beforeHook(terms, args, ModeCode.wrap(mode), exec, HASH, address(0), redeemer);
+    }
+
+    /// Another DelegationManager, a contract the framework could have deployed, is refused too,
+    /// and no flag is written in its name.
+    function test_RevertWhen_AnotherDelegationManagerRunsTheHook() public {
+        vm.etch(otherManager, hex"00");
+        _toWindow();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, otherManager));
+        _hookAs(otherManager, HASH, _terms(), _args(quest, entryA), exec, delegate);
+        assertFalse(enforcer.isUsed(otherManager, HASH, quest));
+    }
+
+    /// The wallet is no caller either: a wallet running the hook itself, on a vote the
+    /// DelegationManager would let through, is refused.
+    function test_RevertWhen_TheWalletRunsTheHookItself() public {
+        _toWindow();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, wallet));
+        _hookAs(wallet, HASH, _terms(), _args(quest, entryA), exec, wallet);
+        assertFalse(enforcer.isUsed(wallet, HASH, quest));
+    }
+
+    /// The pause comes first: while paused, any caller gets `EnforcedPause` (ADR 0117).
+    function test_RevertWhen_PausedBeforeTheCallerIsChecked() public {
+        _toWindow();
+        _pause();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _hookAs(stranger, HASH, _terms(), _args(quest, entryA), exec, delegate);
     }
 
     ////////////////////////////// Domain on the delegated path //////////////////////////////
@@ -1229,6 +2029,29 @@ contract QuestVoteEnforcerTest is Test {
     function test_Delegate_DomainEqualToTheQuestPasses() public {
         _toWindow();
         _hook(_termsWith(quest, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// A DAO delegation (ADR 0112) votes once on each quest of the collection.
+    function test_Delegate_DaoDomainVotesOnceOnEachQuest() public {
+        _toWindow();
+        bytes memory terms = _termsWith(dao, CAP);
+        bytes32 otherTerm = vault.calculateTripleId(entryA, bestOf, otherQuest);
+        _hook(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+        _hook(terms, _args(otherQuest, entryA), _deposit(wallet, otherTerm, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+        assertTrue(enforcer.isUsed(manager, HASH, otherQuest));
+        bytes memory again = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, HASH, quest));
+        _hook(terms, _args(quest, entryA), again, delegate);
+    }
+
+    /// A DAO delegation keeps every delegated rule: here the window.
+    function test_RevertWhen_DaoDelegateVotesOutsideTheWindow() public {
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, END, block.timestamp)
+        );
+        _hook(_termsWith(dao, CAP), _args(quest, entryA), exec, delegate);
     }
 
     function test_RevertWhen_DelegateVotesOutsideTheDomain() public {
@@ -1292,54 +2115,111 @@ contract QuestVoteEnforcerTest is Test {
         vm.expectRevert(
             abi.encodeWithSelector(QuestVoteEnforcer.ManagerLinkNotFromVotingAccount.selector, delegator, va)
         );
-        _hookLink(terms, _ownerArgs(quest, entryA), exec, delegator, dm);
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), exec, delegator, dm);
     }
 
     /// Own vote: the redeemer is the delegation manager the link names. No window, no cap, no flag.
     function test_OwnVote_PassesBeforeTheWindowAboveTheCapWithNoFlagNorEvent() public {
         vm.warp(START - 10 days);
         vm.recordLogs();
-        _hookLink(_managerTerms(collection, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, CAP * 5), va, dm);
+        _hookLink(_managerTerms(collection, CAP), _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, CAP * 5), va, dm);
         assertEq(vm.getRecordedLogs().length, 0, "own vote emitted");
         assertFalse(enforcer.isUsed(manager, HASH, quest));
     }
 
     function test_OwnVote_RepeatsOnTheSameQuest() public {
         bytes memory terms = _managerTerms(collection, CAP);
-        _hookLink(terms, _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
-        _hookLink(terms, _ownerArgs(quest, entryB), _deposit(wallet, tripleB, STAKE), va, dm);
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
+        _hookLink(terms, _argsWithoutSchedule(quest, entryB), _deposit(wallet, tripleB, STAKE), va, dm);
     }
 
-    function test_OwnVote_DepositsAgainstAndOnAnyCurve() public {
+    function test_OwnVote_DepositsAgainst() public {
+        _hookLink(_managerTerms(collection, CAP), _argsWithoutSchedule(quest, entryA), _deposit(wallet, counterA, STAKE), va, dm);
+    }
+
+    /// An own vote is on the vault's default curve, as every vote through the enforcer is (ADR 0128).
+    function test_RevertWhen_OwnVoteIsOnAnotherCurve() public {
         bytes memory terms = _managerTerms(collection, CAP);
-        _hookLink(terms, _ownerArgs(quest, entryA), _deposit(wallet, counterA, STAKE), va, dm);
-        _hookLink(terms, _ownerArgs(quest, entryA), _depositOn(tripleA, 7), va, dm);
+        bytes memory exec = _depositOn(tripleA, 2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, 2, CURVE_ID));
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), exec, va, dm);
+    }
+
+    function testFuzz_RevertWhen_OwnVoteIsOnAnyOtherCurve(uint256 curveId) public {
+        vm.assume(curveId != CURVE_ID);
+        bytes memory terms = _managerTerms(collection, CAP);
+        bytes memory exec = _depositOn(tripleA, curveId);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, curveId, CURVE_ID));
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), exec, va, dm);
+    }
+
+    function test_OwnVote_DepositsInBatchOnTheDefaultCurve() public {
+        uint256[] memory curveIds = new uint256[](2);
+        curveIds[0] = CURVE_ID;
+        curveIds[1] = CURVE_ID;
+        _hookLink(_managerTerms(collection, CAP), _argsN(2), _batchCurves(curveIds), va, dm);
+    }
+
+    function test_RevertWhen_OwnVoteBatchHasANonDefaultCurve() public {
+        uint256[] memory curveIds = new uint256[](2);
+        curveIds[0] = CURVE_ID;
+        curveIds[1] = 2;
+        bytes memory terms = _managerTerms(collection, CAP);
+        bytes memory exec = _batchCurves(curveIds);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, 2, CURVE_ID));
+        _hookLink(terms, _argsN(2), exec, va, dm);
+    }
+
+    function test_RevertWhen_OwnVoteBatchHasFewerCurvesThanTerms() public {
+        uint256[] memory curveIds = new uint256[](1);
+        curveIds[0] = CURVE_ID;
+        bytes memory terms = _managerTerms(collection, CAP);
+        bytes memory exec = _batchCurves(curveIds);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveCountMismatch.selector, 1, 2));
+        _hookLink(terms, _argsN(2), exec, va, dm);
+    }
+
+    /// The default curve is read live for an own vote too: after a governance change, the old
+    /// default is refused and the new one passes.
+    function test_OwnVote_FollowsALiveDefaultCurveChange() public {
+        vault.setDefaultCurveId(2);
+        bytes memory terms = _managerTerms(collection, CAP);
+        bytes memory args = _argsWithoutSchedule(quest, entryA);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, CURVE_ID, 2));
+        _hookLink(terms, args, exec, va, dm);
+        _hookLink(terms, args, _depositOn(tripleA, 2), va, dm);
     }
 
     function test_RevertWhen_OwnVoteRedeems() public {
         bytes memory terms = _managerTerms(collection, CAP);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegateCannotRedeem.selector, dm, wallet));
-        _hookLink(terms, _ownerArgs(quest, entryA), _redeem(wallet, tripleA), va, dm);
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), _redeem(wallet, tripleA), va, dm);
     }
 
     function test_RevertWhen_OwnVoteCreditsAnotherReceiver() public {
         bytes memory terms = _managerTerms(collection, CAP);
         bytes memory exec = _deposit(stranger, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidReceiver.selector, stranger, wallet));
-        _hookLink(terms, _ownerArgs(quest, entryA), exec, va, dm);
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), exec, va, dm);
+    }
+
+    /// The owner's manager link may name the DAO level (ADR 0112).
+    function test_OwnVote_DaoDomainPasses() public {
+        _hookLink(_managerTerms(dao, CAP), _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
     }
 
     function test_RevertWhen_OwnVoteIsOutsideTheDomain() public {
         bytes memory terms = _managerTerms(otherQuest, CAP);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, otherQuest));
-        _hookLink(terms, _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
     }
 
     function test_RevertWhen_OwnVoteIsOnATermOutsideTheQuest() public {
         bytes32 term = keccak256("not an entry");
         bytes memory terms = _managerTerms(collection, CAP);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, term, entryA, quest));
-        _hookLink(terms, _ownerArgs(quest, entryA), _deposit(wallet, term, STAKE), va, dm);
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), _deposit(wallet, term, STAKE), va, dm);
     }
 
     /// A delegate's vote through the manager link: every check but the use flag (spec ADR 0033).
@@ -1396,7 +2276,7 @@ contract QuestVoteEnforcerTest is Test {
         _hookLink(_terms(), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), dm, delegate);
     }
 
-    /// The delegation manager redeeming a standard link is a delegate, not the owner: the window applies.
+    /// The delegation manager redeeming a standard link is delegated, not an own vote: the window applies.
     function test_RevertWhen_ManagerRedeemsAStandardLinkBeforeTheWindow() public {
         vm.warp(START);
         bytes memory exec = _deposit(wallet, tripleA, STAKE);

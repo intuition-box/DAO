@@ -32,6 +32,7 @@ const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
   multivault: "0xF76d6976DeBFbB012ebc53e925BC4AEFCaA7C6c6",
   enforcer: "0xEF4bf8cD70729BD1121011D25b58830fD52328C6",
+  daoId: null,
   collectionId:
     "0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659",
   bestOfId: `0x${"b0".repeat(32)}`,
@@ -82,7 +83,7 @@ async function link(
   return signManagerLink(
     walletOf(key),
     await unsignedLink(manager, { wallet, salt }),
-    CHAIN,
+    CONFIG,
   );
 }
 

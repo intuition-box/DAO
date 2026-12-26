@@ -309,7 +309,7 @@ describe.skipIf(!RPC)(
               manager: state.manager,
             });
             published.set(address.toLowerCase(), [
-              await signManagerLink(wallet, link, CHAIN),
+              await signManagerLink(wallet, link, config),
             ]);
             break;
           }

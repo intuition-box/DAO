@@ -141,10 +141,19 @@ export function isOwnVote(
   );
 }
 
+/** The framework's caveats on Quest links, none of which reads args: an expiry (ADR 0012) and the manager link's three (ADR 0130). */
+const WITHOUT_ARGS: readonly Address[] = [
+  FRAMEWORK.enforcers.timestamp,
+  FRAMEWORK.enforcers.allowedTargets,
+  FRAMEWORK.enforcers.allowedMethods,
+  FRAMEWORK.enforcers.allowedCalldata,
+];
+
 /**
  * Every caveat of a chain with the args this execution needs: the quest, the
- * entries and the schedule witnesses on each `QuestVoteEnforcer` link,
- * nothing on an expiry. Args are not signed, so the delegations stay valid.
+ * entries and the schedule witnesses on each `QuestVoteEnforcer` caveat,
+ * nothing on the framework's. Args are not signed, so the delegations stay
+ * valid.
  */
 function withArgs(
   chain: Delegation[],
@@ -155,7 +164,11 @@ function withArgs(
   return chain.map((link) => ({
     ...link,
     caveats: link.caveats.map((caveat) => {
-      if (isAddressEqual(caveat.enforcer, FRAMEWORK.enforcers.timestamp))
+      if (
+        WITHOUT_ARGS.some((enforcer) =>
+          isAddressEqual(enforcer, caveat.enforcer),
+        )
+      )
         return { ...caveat, args: "0x" as Hex };
       if (!isAddressEqual(quest.config.enforcer, caveat.enforcer)) {
         throw new Error(

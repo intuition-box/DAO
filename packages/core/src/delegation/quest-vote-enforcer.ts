@@ -40,19 +40,36 @@ export type QuestVoteEnforcerConfig = {
   chainId: number;
   /** The MultiVault the enforcer was deployed against: every vote targets it. */
   multivault: Address;
+  /**
+   * The address delegations name: the ERC-1967 proxy in front of
+   * `QuestVoteEnforcer` (ADR 0110), or the enforcer itself where it was
+   * deployed before the proxy.
+   */
   enforcer: Address;
-  /** `Intuition.box Quest`: every voted quest is `(quest, best of, collection)`. */
+  /**
+   * The DAO level, the triple `(DAO, of, intuition.box)`: a link on it covers
+   * every quest (ADR 0112). Null where the deployment has no DAO level.
+   */
+  daoId: Hex | null;
+  /** The quests collection (the `Intuition.box Quest` atom): every voted quest is `(quest, best of, collection)`. */
   collectionId: Hex;
   bestOfId: Hex;
   startsOnId: Hex;
   endsOnId: Hex;
 };
 
-/** Term ids of `has voting account` and `has delegation manager` (spec/plan/delegation-account.md, Ontology). */
+/** Term ids of `has voting account` and `has delegation account` (spec/plan/delegation-account.md, Ontology). */
 export type AccountPredicates = {
   hasVotingAccountId: Hex | null;
   hasDelegationManagerId: Hex | null;
 };
+
+/** The labels the account predicates carry on the graph, as pinned Things. */
+export const ACCOUNT_PREDICATE_LABELS: Record<keyof AccountPredicates, string> =
+  {
+    hasVotingAccountId: "has voting account",
+    hasDelegationManagerId: "has delegation account",
+  };
 
 export type EnforcerDeployment =
   /** `deployBlock`: where the delegation log scans start; nothing of ours predates the enforcer. */
@@ -64,6 +81,10 @@ export type EnforcerDeployment =
       publisher: Address | null;
       /** The account predicates the publisher writes at setup; null until the manifest names them. */
       predicates: AccountPredicates;
+      /** The `TimelockController`, the only account that may upgrade the enforcer (ADR 0110); null where the manifest names none. */
+      timelock: Address | null;
+      /** The account that may pause and unpause the enforcer, the DAO's Safe (ADR 0110); null where the manifest names none. */
+      pauser: Address | null;
     }
   | { kind: "not-deployed"; chainId: number }
   | { kind: "invalid"; chainId: number; reason: string };
@@ -84,21 +105,27 @@ const termId = z
 
 /**
  * The fields the app reads from `packages/core/deployments/<chainId>.json`
- * (ADR 0014); the deployment may record more (owner, admins).
+ * (ADRs 0014, 0111); the deployment may record more (owner, admins).
  */
 const enforcerManifestSchema = z.object({
   chainId: z.number().int().positive(),
   multivault: nonZeroAddress,
+  /** The ERC-1967 proxy's address, the one delegations name (ADR 0110); an enforcer deployed before the proxy is named directly. */
   questVoteEnforcer: nonZeroAddress,
+  /** The enforcer's `DAO_ID()`; a manifest without it has no DAO level (ADR 0111). */
+  daoId: termId.optional(),
   collectionId: termId,
   bestOfId: termId,
   startsOnId: termId,
   endsOnId: termId,
   deployBlock: z.number().int().nonnegative(),
   publisher: nonZeroAddress.optional(),
-  /** The `has voting account` and `has delegation manager` predicates (spec/plan/delegation-account.md, Ontology), once created. */
+  /** The `has voting account` and `has delegation account` predicates (spec/plan/delegation-account.md, Ontology), once created. */
   hasVotingAccountId: termId.optional(),
   hasDelegationManagerId: termId.optional(),
+  /** The enforcer's `timelock()` and `pauser()` (ADR 0110). */
+  timelock: nonZeroAddress.optional(),
+  pauser: nonZeroAddress.optional(),
 });
 
 /**
@@ -139,6 +166,7 @@ export function questVoteEnforcerDeployment(
       chainId,
       multivault: m.multivault,
       enforcer: m.questVoteEnforcer,
+      daoId: m.daoId ?? null,
       collectionId: m.collectionId,
       bestOfId: m.bestOfId,
       startsOnId: m.startsOnId,
@@ -150,6 +178,8 @@ export function questVoteEnforcerDeployment(
       hasVotingAccountId: m.hasVotingAccountId ?? null,
       hasDelegationManagerId: m.hasDelegationManagerId ?? null,
     },
+    timelock: m.timelock ?? null,
+    pauser: m.pauser ?? null,
   };
 }
 
@@ -376,12 +406,19 @@ export function encodeQuestVoteArgs({
 /** The `QuestVoteEnforcer` surface the app reads, from `contracts/src/QuestVoteEnforcer.sol`. */
 export const questVoteEnforcerAbi = parseAbi([
   "function MULTI_VAULT() view returns (address)",
+  "function DELEGATION_MANAGER() view returns (address)",
+  "function DAO_ID() view returns (bytes32)",
   "function COLLECTION_ID() view returns (bytes32)",
   "function BEST_OF_ID() view returns (bytes32)",
+  "function SUBDOMAIN_OF_ID() view returns (bytes32)",
   "function STARTS_ON_ID() view returns (bytes32)",
   "function ENDS_ON_ID() view returns (bytes32)",
   "function DELEGATE_OPENS() view returns (uint64)",
   "function DELEGATE_CLOSES() view returns (uint64)",
+  "function owner() view returns (address)",
+  "function timelock() view returns (address)",
+  "function pauser() view returns (address)",
+  "function paused() view returns (bool)",
   "function isAdmin(address account) view returns (bool)",
   "function isUsed(address delegationManager, bytes32 delegationHash, bytes32 questId) view returns (bool)",
   "function TERMS_LENGTH() view returns (uint256)",
@@ -390,14 +427,23 @@ export const questVoteEnforcerAbi = parseAbi([
   "function votingAccountOf(address wallet) pure returns (address)",
   "function votingAccountInitCode(address wallet) pure returns (bytes)",
   "event DelegationUsed(address indexed delegationManager, bytes32 indexed delegationHash, bytes32 indexed questId, address wallet, address redeemer)",
+  "event AdminSet(address indexed admin, bool listed)",
 ]);
 
-/** Every error `QuestVoteEnforcer` (and its `Ownable2Step`) reverts with, for readable preflight reasons. */
+/**
+ * Every error `QuestVoteEnforcer` declares, and those of its OpenZeppelin
+ * parents a call from the app can meet (`Ownable2Step`, `Pausable`), for
+ * readable preflight reasons.
+ */
 export const questVoteEnforcerErrorsAbi = parseAbi([
   "error OwnableUnauthorizedAccount(address account)",
   "error OwnableInvalidOwner(address owner)",
+  "error EnforcedPause()",
+  "error ExpectedPause()",
   "error ZeroAddress()",
+  "error NoCodeAt(address account)",
   "error ZeroTermId()",
+  "error TermNotCreated(bytes32 termId)",
   "error TooManyAdmins(uint256 count, uint256 max)",
   "error AdminUnchanged(address admin, bool listed)",
   "error RenounceDisabled()",
@@ -421,10 +467,14 @@ export const questVoteEnforcerErrorsAbi = parseAbi([
   "error ScheduleTripleNotPositive(bytes32 tripleId)",
   "error NotAnAdmin(address account)",
   "error ScheduleNotHeld(bytes32 tripleId, address admin)",
+  "error ScheduleAdminsDiffer(address startsOnAdmin, address endsOnAdmin)",
   "error OutsideDelegationWindow(bytes32 questId, uint256 start, uint256 end, uint256 timestamp)",
   "error DelegationAlreadyUsed(bytes32 delegationHash, bytes32 questId)",
   "error ManagerLinkNotFromVotingAccount(address delegator, address votingAccount)",
   "error DelegateLinkDisabled(bytes32 delegateLink)",
+  "error NotTheTimelock(address account)",
+  "error NotThePauser(address account)",
+  "error NotDelegationManager(address caller)",
 ]);
 
 type Reads = Pick<PublicClient, "readContract">;

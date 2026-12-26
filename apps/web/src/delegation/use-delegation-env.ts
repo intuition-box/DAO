@@ -126,7 +126,7 @@ export function useDelegationEnv() {
 
   /**
    * A wallet's manager links as `activeManager` reads them: those published
-   * under `has delegation manager` (ADR 0053), plus the one this browser keeps
+   * under `has delegation account` (ADR 0053), plus the one this browser keeps
    * until the indexer serves it (ADR 0071).
    */
   const managerLinks = useCallback(async (): Promise<ManagerLinkReader> => {

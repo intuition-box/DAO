@@ -42,7 +42,7 @@ import type { WalletCall } from "./voting-account";
  * carries the chains through the delegation account, the triple naming the
  * delegate's wallet (ADR 0041); version 1 is the wallet model, unreadable to
  * the version-2 readers (ADR 0047). A manager link is published as `(wallet,
- * has delegation manager, L)` instead (ADR 0053). The account-link triple ties
+ * has delegation account, L)` instead (ADR 0053). The account-link triple ties
  * a wallet to its voting account (spec/plan/delegation-account.md "Ontology").
  */
 
@@ -549,7 +549,7 @@ export function prepareManagerPublication({
 }: PrepareArgs & { publication: ManagerPublication }): Promise<PublishPlan> {
   if (publication.kind === "manager-link")
     throw new Error(
-      "A manager link is published under has delegation manager (ADR 0053)",
+      "A manager link is published under has delegation account (ADR 0053)",
     );
   return prepareClaim(
     args,
@@ -562,7 +562,7 @@ export function prepareManagerPublication({
 /**
  * The transactions that publish a wallet's manager link as `(wallet, has
  * delegation account, L)`, `L` the atom of its pinned v2 payload (ADR 0053):
- * `predicateId` is the manifest's `has delegation manager`. Pinned, created
+ * `predicateId` is the manifest's `has delegation account`. Pinned, created
  * and previewed as `preparePublication`.
  */
 export function prepareManagerLinkPublication({
@@ -571,7 +571,7 @@ export function prepareManagerLinkPublication({
 }: PrepareArgs & { publication: ManagerPublication }): Promise<PublishPlan> {
   if (publication.kind !== "manager-link")
     throw new Error(
-      "Only a manager link is published under has delegation manager (ADR 0053)",
+      "Only a manager link is published under has delegation account (ADR 0053)",
     );
   return prepareClaim(
     args,
@@ -581,7 +581,7 @@ export function prepareManagerLinkPublication({
   );
 }
 
-/** Which side of the triple the payload's atom stands on: subject (`delegates to`) or object (`has delegation manager`). */
+/** Which side of the triple the payload's atom stands on: subject (`delegates to`) or object (`has delegation account`). */
 type ClaimOrder = "thing-first" | "account-first";
 
 async function prepareClaim(
@@ -702,7 +702,7 @@ export type AccountLinkTriple = {
 /**
  * `(wallet, has voting account, VA)`, only when the manifest names its
  * predicate (`deployed.predicates`): the app never invents a term id. The DA
- * is named by the published manager link, `(wallet, has delegation manager,
+ * is named by the published manager link, `(wallet, has delegation account,
  * L)`, not by a triple of its own (ADR 0053).
  */
 export function accountLinkTriples({

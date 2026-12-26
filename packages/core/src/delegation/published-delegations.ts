@@ -57,9 +57,9 @@ export type PublishedContext = {
    */
   publisher?: Address | null;
   /**
-   * The `has delegation manager` predicate's term_id (the manifest's
+   * The `has delegation account` predicate's term_id (the manifest's
    * `predicates.hasDelegationManagerId`): manager links are published as
-   * `(wallet, has delegation manager, L)` (ADR 0053). Without it no manager
+   * `(wallet, has delegation account, L)` (ADR 0053). Without it no manager
    * link is read, so no chain through the delegation account rebuilds.
    */
   managerPredicateId?: Hex | null;
@@ -613,7 +613,7 @@ async function managerChainOf(
       !!p && p.delegation.hash.toLowerCase() === authority;
     let parent: ManagerPublication | null = null;
     if (link.kind === "delegation") {
-      // a delegation stands on its owner's manager link, published under has delegation manager (ADR 0053)
+      // a delegation stands on its owner's manager link, published under has delegation account (ADR 0053)
       parent =
         (await managerLinksPublished(ctx, link.from)).find(isParent) ?? null;
     } else {
@@ -877,7 +877,7 @@ const managerLinkRowsSchema = z.object({
 
 /**
  * The manager links published for `wallet`, newest first: the objects of its
- * `(wallet, has delegation manager, L)` triples (ADR 0053) whose payload is a
+ * `(wallet, has delegation account, L)` triples (ADR 0053) whose payload is a
  * manager link signed by that wallet, published by it or by the Quest
  * publisher holding a position (ADR 0027), and passing
  * `checkManagerPublication`. None without the predicate's term_id.
@@ -921,7 +921,7 @@ async function managerLinksPublished(
 
 /**
  * The `ManagerLinkReader` `activeManager` takes (ADR 0036): the manager links
- * published for a wallet under `has delegation manager` (ADR 0053), each
+ * published for a wallet under `has delegation account` (ADR 0053), each
  * naming one of its DAs. `activeManager` checks the wallet's signature and
  * that the link is live.
  */

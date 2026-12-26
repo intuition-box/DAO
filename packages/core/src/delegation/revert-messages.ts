@@ -94,14 +94,19 @@ const RELOAD =
   "Reload the page and retry; if it persists, the app built a call the enforcer refuses.";
 const RESIGN = "Its signer must sign a new one.";
 
-/** `Error(string)` reasons of the standard enforcers a Quest delegation carries (delegation-framework v1.3.0). */
+/**
+ * `Error(string)` reasons of the standard enforcers a Quest chain carries
+ * (delegation-framework v1.3.0): a delegation's expiry, and the manager link's
+ * three caveats (ADR 0130).
+ */
 const ENFORCER: Record<string, string> = {
   "TimestampEnforcer:expired-delegation": "This delegation has expired.",
   "TimestampEnforcer:early-delegation": "This delegation is not valid yet.",
-  "AllowedMethodsEnforcer:method-not-allowed":
-    "This vote calls a method the self-delegation does not allow.",
   "AllowedTargetsEnforcer:target-address-not-allowed":
     "A vote only calls the MultiVault.",
+  "AllowedMethodsEnforcer:method-not-allowed": "A vote only deposits.",
+  "AllowedCalldataEnforcer:invalid-calldata":
+    "A vote only deposits for the voting account’s own wallet.",
 };
 
 /** EntryPoint v0.7 refusals of a user operation, by the AA code its reason opens on. */
@@ -146,6 +151,8 @@ const CUSTOM: Record<string, (args: readonly unknown[]) => string> = {
     "This quest has no timestamp schedule: delegated votes need one.",
   ScheduleTripleMissing: () =>
     "This quest has no timestamp schedule: delegated votes need one.",
+  ScheduleAdminsDiffer: () =>
+    "This quest’s start and end are held by two different admins: delegated votes need both from one.",
   ScheduleTripleNotPositive: () =>
     `This quest’s schedule is not a claim the enforcer reads. ${RELOAD}`,
   InvalidTimestamp: () =>
@@ -172,12 +179,26 @@ const CUSTOM: Record<string, (args: readonly unknown[]) => string> = {
   RenounceDisabled: () =>
     "The enforcer’s ownership cannot be renounced, only transferred.",
   ZeroAddress: () => "The enforcer needs a non-zero address.",
+  NoCodeAt: ([account]) =>
+    `The enforcer’s DelegationManager is a contract; ${String(account)} holds no code.`,
   ZeroTermId: () =>
-    "The enforcer needs the collection, best of, starts_on and ends_on atoms.",
+    "The enforcer needs the DAO, the collection, best of, starts_on and ends_on terms.",
+  TermNotCreated: ([termId]) =>
+    `The enforcer needs the DAO and the collection created on the MultiVault; ${String(termId)} is not.`,
   TooManyAdmins: ([count, max]) =>
     `The enforcer lists at most ${String(max)} admins at deployment, not ${String(count)}.`,
   AdminUnchanged: ([admin, listed]) =>
     `${String(admin)} is already ${listed ? "listed" : "not listed"}.`,
+  // QuestVoteEnforcer: its Timelock, its pause and its caller (ADRs 0110, 0117, 0122)
+  EnforcedPause: () => "The DAO has paused votes through delegation accounts.",
+  ExpectedPause: () => "The enforcer is not paused.",
+  NotTheTimelock: ([account]) =>
+    `Only the enforcer’s Timelock upgrades it; ${String(account)} is not the Timelock.`,
+  NotThePauser: ([account]) =>
+    `Only the enforcer’s pauser pauses or unpauses it; ${String(account)} is not the pauser.`,
+  // the enforcer's NotDelegationManager(address) and the framework's NotDelegationManager(): one cause
+  NotDelegationManager: () =>
+    `Only the DelegationManager runs this step. ${RELOAD}`,
   // DelegationAccount, voting account, MultiVault
   CannotUseADisabledDelegation: () => "This delegation was revoked.",
   AlreadyDisabled: () => "This delegation is already revoked.",

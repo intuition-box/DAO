@@ -260,7 +260,7 @@ afterEach(() => {
 });
 
 describe("publishThroughManager: a manager link (ADR 0053)", () => {
-  it("writes (wallet, has delegation manager, L), L the pinned v2 payload, with the publisher’s position", async () => {
+  it("writes (wallet, has delegation account, L), L the pinned v2 payload, with the publisher’s position", async () => {
     setup();
     const outcome = await publishThroughManager(payload(linkOf(a)), a.wallet);
     if (!outcome.ok) throw new Error(outcome.message);
@@ -349,7 +349,7 @@ describe("publishThroughManager: a manager link (ADR 0053)", () => {
     ]);
   });
 
-  it("refuses with predicate-missing where the manifest names no has delegation manager", async () => {
+  it("refuses with predicate-missing where the manifest names no has delegation account", async () => {
     setup({
       predicates: { hasVotingAccountId: HAS_VA, hasDelegationManagerId: null },
     });
@@ -357,7 +357,7 @@ describe("publishThroughManager: a manager link (ADR 0053)", () => {
       await publishThroughManager(payload(linkOf(a)), a.wallet),
     ).toMatchObject({
       ok: false,
-      refusal: { kind: "predicate-missing", label: "has delegation manager" },
+      refusal: { kind: "predicate-missing", label: "has delegation account" },
       status: 422,
     });
     expect(state.sent).toEqual([]);
@@ -580,7 +580,7 @@ describe("withdrawRevoked: version-2 claims (ADRs 0027, 0039, 0053, 0054)", () =
     expect(redeemed()).toEqual([relayed.tripleId]);
   });
 
-  it("withdraws from a manager link published under has delegation manager once it is disabled", async () => {
+  it("withdraws from a manager link published under has delegation account once it is disabled", async () => {
     const link = linkRow(a);
     setup({ rows: [link], disabled: [a.link.hash] });
     held(link);

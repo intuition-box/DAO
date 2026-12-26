@@ -1,0 +1,68 @@
+# Who shaped the enforcer v2
+
+This file records who shaped `QuestVoteEnforcer` v2 as it is deployed on Intuition mainnet 1155:
+its implementation, its proxy and its Timelock. The commit that deployed them, recorded in
+`packages/core/deployments/1155.json` ([spec ADR 0127](../spec/adr/0127-the-enforcers-graph-and-manifest-have-scripts-of-their-own.md)),
+holds this file as it was written for that deployment
+([spec ADR 0149](../spec/adr/0149-the-deployed-commit-names-who-shaped-the-enforcer.md)). Each
+line links to the work it credits.
+
+## The three contracts
+
+The deployment made three contracts. Only the implementation is this repository's code: the proxy
+and the Timelock are OpenZeppelin's, unchanged, which the deploy script sets up and hands to the
+DAO's Safe.
+
+| Contract | Address on 1155 | Its code | Shaped by, in the sections below |
+| --- | --- | --- | --- |
+| The implementation, `QuestVoteEnforcer`: the caveat every Quest delegation runs | `0x07710ab2f3c2Bf0552332c688732482EDf1e6b98` | [`src/QuestVoteEnforcer.sol`](src/QuestVoteEnforcer.sol), on OpenZeppelin Contracts Upgradeable 5.0.2 and MetaMask's Delegation Framework 1.3.0, as [`soldeer.lock`](soldeer.lock) pins them | Wieedze with Claude; AmateurGenius's reviews (#81, #83); Jérémy's decisions on the admin list and the domains ([spec ADRs 0133](../spec/adr/0133-the-daos-safe-owns-the-admin-list.md) and [0134](../spec/adr/0134-the-daos-domains-hang-from-its-triple-by-is-domain-of.md)); chenyiheng162-byte's review; the Trail of Bits passes and the reviewer passes |
+| The proxy, an `ERC1967Proxy`: the address every delegation names, which an upgrade keeps | `0x22AD5425b1e64e48D57f869C84b09853c31EdDC6` | OpenZeppelin Contracts 5.0.2, as the Delegation Framework 1.3.0 vendors it. Its upgrade rule, UUPS through the Timelock alone, is in the implementation | Wieedze's proposal ([#60](https://github.com/intuition-box/DAO/pull/60)); AmateurGenius's review of the options ([#82](https://github.com/intuition-box/DAO/pull/82), [spec ADR 0110](../spec/adr/0110-the-enforcer-is-upgradeable-behind-a-timelock.md)) |
+| The Timelock, a `TimelockController`: the delay an upgrade waits | `0x834307EAC7E3012e0B8f47200F0c518F69e1B696` | OpenZeppelin Contracts 5.0.2, deployed with a delay of 0, the Safe as its only proposer, canceller and executor, and no admin ([`script/DeployQuestVoteEnforcer.s.sol`](script/DeployQuestVoteEnforcer.s.sol), [spec ADR 0119](../spec/adr/0119-the-deploy-script-hands-the-timelock-and-the-pause-to-the-safe.md)) | AmateurGenius's review of the options (#82, spec ADR 0110); Jérémy's decisions on the Safe and the delay ([spec ADRs 0131](../spec/adr/0131-the-daos-safe-on-intuition-starts-at-one-signature-of-three.md) and [0132](../spec/adr/0132-the-upgrade-delay-starts-at-zero-and-the-safe-raises-it-to-seven-days.md)); chenyiheng162-byte's points on #60; the reviewer's finding A-1, which keeps the raise of the delay until no operation is pending ([spec ADR 0141](../spec/adr/0141-the-safe-raises-the-upgrade-delay-only-once-no-operation-is-pending.md)) |
+
+Most of this work reached the code through reviews and proposals that the lead developer applied.
+Git alone does not show it: before this file, 94 commits touched `contracts/`. Wieedze made 92 of
+them, co-written with Claude. Jérémy made one, the rename to "delegation account"
+([spec ADR 0098](../spec/adr/0098-the-delegation-manager-is-renamed-delegation-account.md)), and
+Saulo one, the spelling of a name.
+
+## Changed the contract
+
+| Who | What | Where it landed |
+| --- | --- | --- |
+| Wieedze, the lead developer, with Claude | Wrote the contract, its deploy scripts and its tests | [Pull request #100](https://github.com/intuition-box/DAO/pull/100) |
+| AmateurGenius | Reviewed the options for an upgradeable enforcer ([#82](https://github.com/intuition-box/DAO/pull/82)) | UUPS behind a Timelock the Safe drives ([spec ADR 0110](../spec/adr/0110-the-enforcer-is-upgradeable-behind-a-timelock.md)) |
+| AmateurGenius | Compared the predicates between domain levels ([#81](https://github.com/intuition-box/DAO/pull/81)) | `is domain of` and `is subdomain of`, chosen with this comparison at the meeting of 2026-12-22 ([spec ADR 0134](../spec/adr/0134-the-daos-domains-hang-from-its-triple-by-is-domain-of.md)) |
+| AmateurGenius | First review of the enforcer and its security review ([#83](https://github.com/intuition-box/DAO/pull/83)) | F2: both dates of a delegated vote come from one admin ([spec ADR 0121](../spec/adr/0121-both-dates-of-a-delegated-vote-come-from-one-admin.md)). F4: only the canonical `DelegationManager` runs the hook ([spec ADR 0122](../spec/adr/0122-only-the-canonical-delegation-manager-runs-the-hook.md)). F3: the framework's caveats bound the manager link ([spec ADR 0130](../spec/adr/0130-the-manager-link-carries-three-of-the-frameworks-caveats.md)). F6: an own vote is on the default curve ([spec ADR 0128](../spec/adr/0128-an-own-vote-is-on-the-default-curve-too.md)) |
+| Jérémy ([jeremie-olivier](https://github.com/jeremie-olivier)) | Decided with the lead developer, at the meeting of 2026-12-22: the DAO's Safe at one signature of three, the upgrade delay from 0 to 7 days, the Safe owning the admin list, the domain tree, and the reference pull request | Spec ADRs [0131](../spec/adr/0131-the-daos-safe-on-intuition-starts-at-one-signature-of-three.md), [0132](../spec/adr/0132-the-upgrade-delay-starts-at-zero-and-the-safe-raises-it-to-seven-days.md), [0133](../spec/adr/0133-the-daos-safe-owns-the-admin-list.md), [0134](../spec/adr/0134-the-daos-domains-hang-from-its-triple-by-is-domain-of.md), [0135](../spec/adr/0135-outside-work-on-the-contracts-goes-through-one-reference-pull-request.md) |
+| Three passes with Trail of Bits' skills, run by Claude | Maturity and audit readiness, a contract review, and the secure workflow, on 2026-12-22. No critical or high; both mediums fixed | [`audits/2026-12-22.md`](audits/2026-12-22.md); spec ADRs 0128 and 0130 |
+| The `contract-reviewer` agent (Claude) | The reviewer passes and their findings, from A-1 to C-4, with their fixes | [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md), its last sections |
+
+## Changed its tests or its CI
+
+| Who | What | Where it landed |
+| --- | --- | --- |
+| Intellihackz | CI builds and tests `contracts/` on every pull request ([#98](https://github.com/intuition-box/DAO/pull/98), for issue #89) | Merged into `dev` on 2026-12-22 |
+| chenyiheng162-byte | Confirmed finding F-3 by running the fork suites: `delegation.fork.test.ts` ran none of its seven tests ([comment](https://github.com/intuition-box/DAO/pull/100#issuecomment-7966598809)) | The suite is removed ([`368171e6`](https://github.com/intuition-box/DAO/commit/368171e6)) |
+| axionaut | Removes the same suite in [#84](https://github.com/intuition-box/DAO/pull/84) | `368171e6` does what #84 does |
+
+## Reviewed it, with no change
+
+| Who | What |
+| --- | --- |
+| chenyiheng162-byte | [Review at `6c0afae0`](https://github.com/intuition-box/DAO/pull/100#pullrequestreview-6469565286): the unit and fork suites, the storage layout check, the deploy script's chain checks, and 21 one-line mutations, all caught. `contracts/src`, `contracts/script` and `contracts/test` are the same at the deployed commit |
+| chenyiheng162-byte | [Two points on #60](https://github.com/intuition-box/DAO/pull/60#issuecomment-7983239217): the admin list sits outside the Timelock, which [spec ADR 0133](../spec/adr/0133-the-daos-safe-owns-the-admin-list.md) chose, and the note's lines that #100 made out of date |
+
+## Proposed, compared after the deployment
+
+No proposal lands before the deployment. After it, the proposals for each finding are compared
+and the best one lands
+([spec ADR 0147](../spec/adr/0147-nobody-takes-a-finding-and-the-best-proposal-lands-after-the-deployment.md)).
+A proposal that lands names its author in its commit, with a `Co-authored-by` line, and moves to
+the sections above.
+
+| Finding | Who | Proposal |
+| --- | --- | --- |
+| F-5 | AmateurGenius | [`3d77d518`](https://github.com/AmateurGenius/DAO/commit/3d77d518), [comment](https://github.com/intuition-box/DAO/pull/100#issuecomment-7972609656) |
+| C-3 | AmateurGenius | [`d44cadf6`](https://github.com/AmateurGenius/DAO/commit/d44cadf6), [comment](https://github.com/intuition-box/DAO/pull/100#issuecomment-7988060423) |
+| U-5 | chenyiheng162-byte | [`b6633c87`](https://github.com/chenyiheng162-byte/DAO/commit/b6633c87433c0d449a4e1a359e721f23291f7cdf), [comment](https://github.com/intuition-box/DAO/pull/100#issuecomment-7974412560) |
+| Offsets | chenyiheng162-byte | The diff in [this comment](https://github.com/intuition-box/DAO/pull/100#issuecomment-7974559248) |

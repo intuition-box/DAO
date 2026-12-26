@@ -440,7 +440,7 @@ describe.skipIf(!RPC)(
               capPerQuest: LINK_CAP,
               manager: state.manager,
             });
-            publish(address, await signManagerLink(wallet, link, CHAIN));
+            publish(address, await signManagerLink(wallet, link, config));
             break;
           }
           case "forward-budget":
@@ -1219,7 +1219,7 @@ describe.skipIf(!RPC)(
           capPerQuest: LINK_CAP,
           manager: v2,
         }),
-        CHAIN,
+        config,
       );
       publish(m.address, linkV2);
       const active = await activeManager({ config, client, links }, m.address);
@@ -1274,7 +1274,7 @@ describe.skipIf(!RPC)(
             capPerQuest: LINK_CAP,
             manager: v2,
           }),
-          CHAIN,
+          config,
         ),
       );
 

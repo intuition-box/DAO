@@ -8,7 +8,7 @@ The `contracts` folder is a Foundry project, separate from the bun workspace: `b
 <Facts>
   <Fact value="0.8.23" label="solc, pinned, optimizer at 200 runs" />
   <Fact value="512" label="runs per fuzz test" />
-  <Fact value="128 x 128" label="invariants: runs of calls" />
+  <Fact value="128 x 256" label="invariants: runs of calls" />
 </Facts>
 
 ## What is in the folder
@@ -23,15 +23,22 @@ The `contracts` folder is a Foundry project, separate from the bun workspace: `b
     </Folder>
     <Folder name="script" defaultOpen>
       <File name="DeployQuestVoteEnforcer.s.sol" />
+      <File name="RaiseUpgradeDelay.s.sol" />
     </Folder>
     <Folder name="test" defaultOpen>
       <File name="QuestVoteEnforcer.t.sol" />
       <File name="QuestVoteEnforcer.invariant.t.sol" />
+      <File name="QuestVoteEnforcer.faults.t.sol" />
+      <File name="QuestVoteEnforcer.upgrade.t.sol" />
+      <File name="QuestVoteEnforcer.layout.t.sol" />
+      <File name="DeployQuestVoteEnforcer.t.sol" />
+      <File name="RaiseUpgradeDelay.t.sol" />
       <Folder name="fork" />
-      <Folder name="mocks">
-        <File name="MockMultiVault.sol" />
-      </Folder>
+      <Folder name="mocks" />
+      <Folder name="utils" />
     </Folder>
+    <Folder name="storage-layout" />
+    <Folder name="audits" />
     <File name="SECURITY_REVIEW.md" />
     <File name="foundry.toml" />
     <File name="remappings.txt" />
@@ -40,18 +47,25 @@ The `contracts` folder is a Foundry project, separate from the bun workspace: `b
   </Folder>
 </Files>
 
-| Path                                             | What it is                                                                                                      |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `src/QuestVoteEnforcer.sol`                      | The one contract Quest deploys.                                                                                 |
-| `src/interfaces/IMultiVault.sol`                 | The part of the Intuition MultiVault interface the enforcer reads.                                              |
-| `script/DeployQuestVoteEnforcer.s.sol`           | The deployment script.                                                                                          |
-| `test/QuestVoteEnforcer.t.sol`                   | Unit and fuzz tests.                                                                                            |
-| `test/QuestVoteEnforcer.invariant.t.sol`         | Invariant tests.                                                                                                |
-| `test/fork/`                                     | Three suites that run on a fork of the testnet: the enforcer, the deployment script, and the DelegationManager. |
-| `test/mocks/MockMultiVault.sol`                  | The vault used by the unit tests.                                                                               |
-| `SECURITY_REVIEW.md`                             | The security review of the enforcer: threat model, findings, test and coverage results.                         |
-| `foundry.toml`, `remappings.txt`, `soldeer.lock` | Compiler settings and dependencies.                                                                             |
-| `.env.example`                                   | The variables for the fork tests and the deployment.                                                            |
+| Path                                                                 | What it is                                                                                                                                                          |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/QuestVoteEnforcer.sol`                                          | The enforcer, the one contract Quest writes. It runs behind an ERC-1967 proxy.                                                                                      |
+| `src/interfaces/IMultiVault.sol`                                     | The part of the Intuition MultiVault interface the enforcer reads.                                                                                                  |
+| `script/DeployQuestVoteEnforcer.s.sol`                               | The deployment script.                                                                                                                                              |
+| `script/RaiseUpgradeDelay.s.sol`                                     | Prints the two transactions the DAO's Safe sends to raise the upgrade delay from 0 to 7 days, and sends nothing.                                                    |
+| `test/QuestVoteEnforcer.t.sol`                                       | Unit and fuzz tests.                                                                                                                                                |
+| `test/QuestVoteEnforcer.invariant.t.sol`                             | Invariant tests.                                                                                                                                                    |
+| `test/QuestVoteEnforcer.faults.t.sol`                                | Invariant tests on mostly valid votes, each with at most one fault, among admin delistings, disabled links, curve changes, pauses and upgrades.                     |
+| `test/QuestVoteEnforcer.upgrade.t.sol`                               | Upgrades through a real `TimelockController`: who may upgrade, when, to what, and what survives.                                                                    |
+| `test/QuestVoteEnforcer.layout.t.sol`                                | Pins the storage: the ERC-7201 slot and each member at its offset.                                                                                                  |
+| `test/DeployQuestVoteEnforcer.t.sol`, `test/RaiseUpgradeDelay.t.sol` | The two scripts, without a fork: the settings pinned on 1155, and the raise's checks.                                                                               |
+| `test/fork/`                                                         | Suites on a fork of 13579 (the enforcer, the deployment script, the DelegationManager, the MultiVault) and of 1155 (the launch, the raise's log reader).            |
+| `test/mocks/`, `test/utils/`                                         | The stand-ins the unit tests use (the vault, the DelegationManager, later versions of the enforcer), the proxy deployment every suite drives, and the layout probe. |
+| `storage-layout/`                                                    | The committed storage layout, and `check.sh`, which compares a build with it.                                                                                       |
+| `audits/`                                                            | The reports of the security passes on the enforcer.                                                                                                                 |
+| `SECURITY_REVIEW.md`                                                 | The security review of the enforcer: threat model, findings, test and coverage results.                                                                             |
+| `foundry.toml`, `remappings.txt`, `soldeer.lock`                     | Compiler settings and dependencies.                                                                                                                                 |
+| `.env.example`                                                       | The variables for the fork tests and the deployment.                                                                                                                |
 
 ## QuestVoteEnforcer
 
@@ -60,7 +74,7 @@ The `contracts` folder is a Foundry project, separate from the bun workspace: `b
 <Compare>
 <Side title="A delegate may only" tone="good">
 
-- deposit,
+- deposit, on the vault's default curve,
 - on entries of one quest,
 - for the owner's wallet,
 - up to the cap,
@@ -70,9 +84,10 @@ The `contracts` folder is a Foundry project, separate from the bun workspace: `b
 </Side>
 <Side title="What a developer must know" tone="plain">
 
-- It holds no funds and is not upgradeable. A fix is a new deployment.
-- Its owner (two-step ownership) keeps a list of quest admins with `setAdmin(address, bool)`. A schedule counts for delegates only while a listed admin holds shares on it.
-- Its parameters are fixed at deployment: the MultiVault, four atom ids (the collection, `best of`, `starts_on`, `ends_on`) and the delegation window offsets, 3 days after the start and 1 day before the end.
+- It holds no funds. Delegations name its ERC-1967 proxy, which only a `TimelockController` upgrades, after its delay: 0 at the launch, 7 days once the DAO's Safe raises it with `script/RaiseUpgradeDelay.s.sol`. The Safe is the Timelock's only proposer, canceller and executor.
+- Its owner, the DAO's Safe (two-step ownership, never renounced), keeps a list of quest admins with `setAdmin(address, bool)`. A schedule counts for delegates only while a listed admin holds shares on it.
+- Its pauser, the DAO's Safe, stops every vote through it with `pause()` until `unpause()`. Votes sent from a wallet directly go on.
+- Its settings are set once, by `initialize` inside the proxy's deployment: the MultiVault, the DelegationManager, the DAO triple, five atom ids (the collection, `best of`, `is subdomain of`, `starts_on`, `ends_on`) and the delegation window offsets, 3 days after the start and 1 day before the end.
 
 </Side>
 </Compare>
@@ -92,7 +107,7 @@ What the limits mean for participants is in [Delegation](/docs/delegation), and 
 
 ### Install the dependencies
 
-Once, before the first build. Soldeer fetches the Delegation Framework v1.3.0 and forge-std 1.11.0 into `contracts/dependencies`.
+Once, before the first build. Soldeer fetches the Delegation Framework v1.3.0, OpenZeppelin Contracts Upgradeable 5.0.2 and forge-std 1.11.0 into `contracts/dependencies`.
 
 ```bash
 cd contracts && forge soldeer install
@@ -109,7 +124,7 @@ cd contracts && forge soldeer install
 cd contracts && forge build
 ```
 
-The output goes to `contracts/out`. The app's `delegation.fork.test.ts` reads the enforcer's bytecode from there. The solc version is the one the Delegation Framework pins.
+The output goes to `contracts/out`. The solc version is the one the Delegation Framework pins.
 
 </Step>
 <Step>
@@ -140,7 +155,7 @@ CI runs `forge soldeer install`, `forge build`, `forge test` and `forge coverage
 
 ## Fork suites
 
-The suites in `test/fork` are skipped unless `INTUITION_TESTNET_RPC` is set. Run them against a local anvil fork, one file at a time.
+The suites in `test/fork` are skipped unless their RPC is set: `INTUITION_TESTNET_RPC` for the suites on 13579, `INTUITION_MAINNET_RPC` for the two on 1155. Run them one file at a time.
 
 <Steps>
 <Step>
@@ -163,36 +178,50 @@ cd contracts && INTUITION_TESTNET_RPC=http://127.0.0.1:8545 forge test --match-p
 `INTUITION_FORK_BLOCK` forks at a given block instead of the node's latest.
 
 </Step>
+<Step>
+
+### Run the suites on 1155
+
+The launch suite runs on a local fork of 1155: the Safe sends the graph batch, the script deploys with the settings it pins, then the Safe schedules a quest, a delegate and the owner vote on it, and the Safe pauses and upgrades the enforcer.
+
+```bash
+anvil --fork-url https://rpc.intuition.systems/http --port 8547
+cd contracts && INTUITION_MAINNET_RPC=http://127.0.0.1:8547 forge test --match-path test/fork/MainnetLaunch.fork.t.sol
+```
+
+`INTUITION_MAINNET_FORK_BLOCK` forks at a given block. The raise's log reader forks block 12848864 itself, so it needs an RPC that has that block, such as the public one:
+
+```bash
+cd contracts && INTUITION_MAINNET_RPC=https://rpc.intuition.systems/http forge test --match-path test/fork/RaiseUpgradeDelay.fork.t.sol
+```
+
+</Step>
 </Steps>
 
 ## Deploy
 
-The deployment script is `script/DeployQuestVoteEnforcer.s.sol`. It reads everything from the environment, listed in `contracts/.env.example`. See [Environment variables](/docs/developers/environment) for each name.
+The deployment script is `script/DeployQuestVoteEnforcer.s.sol`. It deploys the implementation, a `TimelockController` whose delay starts at 0, and the ERC-1967 proxy that delegations name, initialized in its own deployment. The account the command line names with `--sender` signs the three transactions in its browser wallet (`--browser`) and keeps no role: the script reads no key. Its variables are listed in `contracts/.env.example`. See [Environment variables](/docs/developers/environment) for each name.
 
-| It reads                                                                                                               | It logs                                                                    |
-| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| The deployer's key, the expected chain id, the MultiVault address, the four atom ids, the owner and the admin wallets. | The chain id, the enforcer's address, the vault, the owner and the admins. |
+| It reads                                                                                                                                                                                            | It logs                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| On 1155, `EXPECTED_CHAIN_ID` only: every other setting is a constant of the script. On 13579, also the MultiVault, the six term ids, the account that stands in for the Safe and the admin wallets. | The chain id, the deployer, the proxy, the implementation, the Timelock and its delay, the Safe, the pauser, the DAO and `is subdomain of` ids, the vault, the DelegationManager, the owner and the admins. On 1155 also that the settings are pinned, and the Safe's threshold, signers, modules, singleton, guard and fallback handler. |
 
 <Accordions>
 <Accordion title="The mistakes the script protects against">
 
-- A missing variable stops it before anything is broadcast.
-- It refuses to run if the RPC's chain is not `EXPECTED_CHAIN_ID`.
-- It checks that the MultiVault address holds code and that each of the four ids is a created atom on that vault. No id is invented: read them from the indexer by label and check them on chain.
-- The window offsets are constants of the script, not inputs.
+- It refuses to run unless the chain is `EXPECTED_CHAIN_ID`, and refuses a chain id that `--chain`, `--chain-id` or `FOUNDRY_CHAIN_ID` sets apart from the RPC's, which forge signs for.
+- On 1155 it compares every setting with its own constants before it reads the chain. It then refuses an account that is not a Safe, and a Safe whose signers are not the three pinned, in any order, or that has a module.
+- It checks that the MultiVault and the DelegationManager hold code, that the five ids it reads as atoms are created atoms on that vault, and that the DAO id is a created triple. No id is invented: read them from the indexer by label and check them on chain.
+- The window offsets, the upgrade delay and the DelegationManager are constants of the script, not inputs.
 
 </Accordion>
 </Accordions>
 
 <Callout type="info">
-  The repository does not record the command line used for the deployment.
-  `test/fork/DeployQuestVoteEnforcer.fork.t.sol` is the place to check the
-  script still works before you use it.
-</Callout>
-
-<Callout type="warn">
-  `DEPLOYER_PRIVATE_KEY` is a secret. Keep it in `contracts/.env`, which git
-  ignores, and never commit it.
+  Without `--broadcast` the script only simulates and prints its log. Check the
+  log, then broadcast with `--browser --broadcast --slow`; the commands are in
+  `contracts/.env.example`. `test/fork/MainnetLaunch.fork.t.sol` rehearses the
+  launch on a fork of 1155.
 </Callout>
 
 ## Where deployed addresses are recorded
@@ -207,15 +236,15 @@ Each deployment is recorded in a manifest inside the app: `packages/core/deploym
 
 The app validates these fields and refuses a manifest that fails:
 
-| Field                                                | Meaning                                               |
-| ---------------------------------------------------- | ----------------------------------------------------- |
-| `chainId`                                            | Must equal the chain in the file name.                |
-| `multivault`                                         | Must equal the app's MultiVault for that chain.       |
-| `questVoteEnforcer`                                  | The deployed enforcer.                                |
-| `collectionId`, `bestOfId`, `startsOnId`, `endsOnId` | The four atom ids the enforcer pins.                  |
-| `deployBlock`                                        | The block of the deployment. Log scans start there.   |
-| `publisher`                                          | Optional. The Quest publisher's wallet on that chain. |
+| Field                                                | Meaning                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `chainId`                                            | Must equal the chain in the file name.                                                |
+| `multivault`                                         | Must equal the app's MultiVault for that chain.                                       |
+| `questVoteEnforcer`                                  | The deployed enforcer.                                                                |
+| `collectionId`, `bestOfId`, `startsOnId`, `endsOnId` | Four of the ids the enforcer pins; it also pins `is subdomain of` and the DAO triple. |
+| `deployBlock`                                        | The block of the deployment. Log scans start there.                                   |
+| `publisher`                                          | Optional. The Quest publisher's wallet on that chain.                                 |
 
 The file also records the owner, the admins listed at deployment, the deployment transaction, the window offsets in seconds, and the predicate atoms the delegation account uses (`hasVotingAccountId`, `hasDelegationManagerId`).
 
-Sources: `contracts/foundry.toml`, `contracts/remappings.txt`, `contracts/.env.example`, `contracts/src/QuestVoteEnforcer.sol`, `contracts/script/DeployQuestVoteEnforcer.s.sol`, `contracts/SECURITY_REVIEW.md`, `packages/core/deployments/13579.json`, `packages/core/src/delegation/deployments.ts`, `quest-vote-enforcer.ts`, `spec/adr/0014`, `spec/adr/0019`.
+Sources: `contracts/foundry.toml`, `contracts/remappings.txt`, `contracts/.env.example`, `contracts/src/QuestVoteEnforcer.sol`, `contracts/script/DeployQuestVoteEnforcer.s.sol`, `contracts/script/RaiseUpgradeDelay.s.sol`, `contracts/storage-layout/check.sh`, `contracts/test/`, `contracts/SECURITY_REVIEW.md`, `packages/core/deployments/13579.json`, `packages/core/src/delegation/deployments.ts`, `quest-vote-enforcer.ts`, `spec/adr/0014`, `spec/adr/0019`, `spec/adr/0110`, `spec/adr/0132`, `spec/adr/0138`, `spec/adr/0140`.

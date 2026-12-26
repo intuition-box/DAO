@@ -1,5 +1,17 @@
 # QuestVoteEnforcer security review
 
+> NOTE: the sections up to "The upgradeable enforcer and the DAO level" review the enforcer as it
+> was before spec ADR 0110: no proxy, settings in immutables, two domain levels, a `beforeHook`
+> any caller could run, and schedule witnesses that could name two admins. Where they differ,
+> that section describes the enforcer as it is now. Spec ADRs 0128-0130 then removed the owner's
+> path, put every vote on the default curve as a deposit, and bounded the manager link with three
+> of the framework's caveats; the section "Own votes on the default curve" records that change.
+> Spec ADRs 0131-0137 then set the launch: the Safe at one signature of three keeps the admin list
+> and pauses, the delay starts at 0, a quest is one of the quests by `is subdomain of`, the ids are
+> to be pinned and one launch wallet deploys. The last section records them, with the Trail of Bits
+> proofs that became tests. Each earlier statement a later change overturns carries a line saying
+> so.
+
 **Scope:** `src/QuestVoteEnforcer.sol`, `src/interfaces/IMultiVault.sol`,
 `script/DeployQuestVoteEnforcer.s.sol`
 **Date:** 2026-12-06, branch `feat/quest-vote-enforcer` (from `feat/voting-account` `8f67e2f0`)
@@ -10,7 +22,9 @@ Framework v1.3.0 (`bfbdf979`, OpenZeppelin 5.0.2 inside it), forge-std 1.11.0
 at the end: Slither triage, entry points, maturity scorecard, property review, verdict)
 
 `QuestVoteEnforcer` is the caveat every Quest delegation carries: the self-delegation, voice
-delegations and relays (see "Shared use across relays"). Its state-changing entry points are `beforeHook`, called
+delegations and relays (see "Shared use across relays"; the self-delegation is retired by spec
+ADR 0012, and since spec ADR 0033 the manager link is the root of every chain). Its
+state-changing entry points are `beforeHook`, called
 by a `DelegationManager` before each execution, and `setAdmin`, called by the owner. It holds no
 funds and transfers no value. It replaces the `QuestScope` MVP of closed PR #16 (schedule
 registry, per-wallet cast flag); none of that logic remains.
@@ -27,7 +41,7 @@ therefore compiled to `STATICCALL`:
 | `calculateTripleId(s, p, o)` | each entry; the collection triple; each schedule triple |
 | `getCounterIdFromTripleId(t)` | each entry whose term id is not the positive triple |
 | `isTermCreated(t)` | the collection triple; each schedule atom and triple |
-| `getBondingCurveConfig()` | delegated executions: the default curve |
+| `getBondingCurveConfig()` | delegated executions: the default curve (every vote since spec ADR 0128) |
 | `calculateAtomId(data)` | each schedule witness |
 | `getVaultType(t)` | each schedule triple (after `isTermCreated`, since it reverts on unknown ids) |
 | `getShares(admin, t, curve)` | each schedule triple |
@@ -37,7 +51,8 @@ The only write (the use flag) comes after every read, and nothing is called afte
 execution itself runs after `beforeHook` returns; a redemption (owner path only) pays the
 owner's wallet, which could re-enter `redeemDelegations`, but flags only go from false to true,
 so a nested execution sees the same or stricter state. `setAdmin` makes no external call. No
-`nonReentrant`: clean pass.
+`nonReentrant`: clean pass. Since spec ADR 0129 the enforcer accepts no redemption at all: every
+execution it lets through is a deposit, which pays the wallet nothing.
 
 ### Access control
 
@@ -51,6 +66,9 @@ so a nested execution sees the same or stricter state. `setAdmin` makes no exter
 Owner versus delegate is `_redeemer == terms.wallet`, where `_redeemer` is the
 DelegationManager's `msg.sender` and `wallet` is signed by the delegator. The leaf delegate must
 be `msg.sender` (or `ANY_DELEGATE`), so the owner path is reachable only by the wallet itself.
+Spec ADR 0129 removed the owner path: a vote is either the own vote (the delegation manager a
+manager link names redeems that link, spec ADR 0033) or delegated, and a redeemer equal to the
+wallet is delegated like any other.
 
 ### Who can set a delegation's use flag (griefing)
 
@@ -93,7 +111,8 @@ earlier than `DELEGATE_CLOSES` cannot underflow (`test_RevertWhen_EndIsBeforeThe
   (`InvalidReceiver`).
 - Delegated: deposit only (`DelegateCannotRedeem`), execution value at most `capPerQuest`
   (`CapExceeded`), every paired curve id is the live default (`CurveNotDefault`,
-  `CurveCountMismatch`).
+  `CurveCountMismatch`). Since spec ADRs 0128 and 0129 the deposit-only and curve checks apply to
+  every vote, own votes included; the cap stays a delegated vote's.
 - Constructor: zero vault (`ZeroAddress`), any zero atom id (`ZeroTermId`), more than 16 admins
   (`TooManyAdmins`), a zero or duplicate admin (`ZeroAddress`, `AdminUnchanged`), zero owner
   (`OwnableInvalidOwner`). The offsets are not range-checked in the contract; the deploy script
@@ -108,7 +127,9 @@ earlier than `DELEGATE_CLOSES` cannot underflow (`test_RevertWhen_EndIsBeforeThe
 - Anyone can create `(quest, best of, collection)` or `(quest, best of, <any atom>)`. Neither widens
   a domain (ADR 0031: the domain is compared by id) nor opens a delegated vote: the gate on the
   delegated path is the pair of admin-held schedule triples, so a collection voice reaches exactly
-  the quests an admin schedules.
+  the quests an admin schedules. Since spec ADR 0134 a quest is one of the quests when
+  `(quest, is subdomain of, Intuition.box Quest)` exists, not `best of`; anyone can create that
+  triple too, and an admin's dates still decide which quests get a window.
 - If a listed admin holds shares on two `starts_on` (or `ends_on`) triples of one quest, the
   redeemer may witness either: the window is the most permissive pair. There is no on-chain
   guard: the enforcer relies on the app (step 3) redeeming the admin's shares from outdated
@@ -139,7 +160,8 @@ default curve and admin shares. The admin list is the trusted input:
   delist the real admins (stops delegated voting). No funds are at risk. Ownership cannot be
   renounced.
 - **Governance changes the default curve**: delegates must use the new one, and schedules held
-  on the old curve stop counting (see "Vault facts relied on").
+  on the old curve stop counting (see "Vault facts relied on"). Since spec ADR 0128 own votes
+  must use it too.
 
 ### DoS via unbounded loops
 
@@ -179,6 +201,9 @@ Measured on the fork of 13579 (vault 0x2Ece, `forge test -vvvv` traces, 2026-12-
 | Delegated, one deposit, cold vault reads (first hook in the call) | 107,674 |
 | Delegated, one deposit, warm vault reads (later hooks in the same call) | 70,663-70,674 |
 | Relay chain: relay link + root link | 107,663 + 70,674 |
+
+The owner row measures the owner's path, which spec ADR 0129 removed; the last section gives the
+gas as it is now.
 
 A whole delegated vote (`redeemDelegations`, one deposit) costs about 399,000 gas; a relay chain
 about 516,000; a delegate's own voice plus two carried voices in one call about 1,007,000.
@@ -303,7 +328,7 @@ the deploy script alone (`--filter-paths "dependencies|test|src"`) has none.
 
 | Detector | Count | Location | Triage |
 | --- | --- | --- | --- |
-| `uninitialized-local` (medium) | 2 | `_decodeVote` `receiver_` (L369); `beforeHook` `defaultCurveId_` (L285) | False positive. `receiver_` is assigned on both accepted branches and the third reverts. `defaultCurveId_` is read only on the delegated path, which assigns it at L289; the owner path returns at L295 before `_validateWindow` |
+| `uninitialized-local` (medium) | 2 | `_decodeVote` `receiver_` (L369); `beforeHook` `defaultCurveId_` (L285) | False positive. `receiver_` is assigned on both accepted branches and the third reverts. `defaultCurveId_` is read only on the delegated path, which assigns it at L289; the owner path returns at L295 before `_validateWindow`. Since spec ADR 0128 every vote assigns it before any read, and Slither no longer reports it |
 | `unused-return` (medium) | 2 | `getBondingCurveConfig()` registry (L289); `_mode.decode()` selector and payload (L347) | False positive. The registry is not needed; the mode selector and payload are ignored as the framework's own `CaveatEnforcer` modifiers ignore them |
 | `calls-loop` (low) | 2 | `_validateEntries` (L401-402) | Accepted. View calls to the immutable vault, at most `MAX_TERMS_PER_CALL = 32` iterations; a reverting vault reverts the vote, which is the intended outcome |
 | `timestamp` (low) | 1 | `_validateWindow` (L428) | Accepted. Day-scale windows (ADR 0002); seconds of drift do not matter |
@@ -441,6 +466,7 @@ ERC1967Proxy to the canonical HybridDeleGatorImpl, owner = wallet), else
 receiver = wallet, entries of the quest, domain; no window, no cap, no use flag. Redeemed through
 a longer chain, it checks a delegated vote (window, default curve, its cap as the owner's total
 per execution) and sets no use flag: the links above it set theirs. 96-byte terms behave as before.
+Since spec ADR 0128 an own vote is also on the default curve.
 
 **Checklist deltas.** Reentrancy: no new external call (`votingAccountOf` is `pure`). Access
 control: the manager link binds `terms.wallet` to the delegator for the first time, so a stranger
@@ -480,7 +506,9 @@ each stop the chains they should and no others.
   wallet (receiver checked; transfers out and redeems refused, pinned by
   `test_Fork_RevertWhen_OwnVoteSendsTheBudgetElsewhere`). The shares are the wallet's, which can
   withdraw them; the loss is the vault's fees and the misplaced votes. Bounded by the budget the
-  user chose (ADR 0033).
+  user chose (ADR 0033). This finding missed one loss, which spec ADR 0128 closed: on a
+  progressive curve, after an accomplice bought the same term, the accomplice sold into the price
+  the key's deposit raised (Trail of Bits pass of 2026-12-22, M-1; last section).
 - **Info: removing a key voids every delegation it signed.** `MultiSigDeleGator` checks ERC-1271
   against its signers at redemption time, so `removeSigner(key)` invalidates the key's
   delegations and relays at once (`test_Fork_RemovingAKeyVoidsTheDelegationsItSigned`). Useful
@@ -541,6 +569,8 @@ The derivation is anchored by two SDK-computed vectors (unit) and the live 13579
   manager reverts `ZeroAddress`. `terms.manager` is not checked against the wallet's DM: the wallet
   signs it, and a wrong one only gives the owner's own account the delegated path.
 - **Front-running / MEV:** clean. Own votes have no window and no order dependence; nothing new.
+  The Trail of Bits pass of 2026-12-22 found one dependence, an own vote placed on a progressive
+  curve after an accomplice's purchase (M-1), which spec ADR 0128 closed (last section).
 - **Signature replay:** clean. The manager link is an ordinary EIP-712 delegation; its revocation
   (`disableDelegation` from the VA) stops own votes and every chain through it (fork).
 - **Oracles:** clean. Own votes read no schedule; delegated votes through the manager link read it
@@ -580,6 +610,9 @@ The derivation is anchored by two SDK-computed vectors (unit) and the live 13579
 - **I-2 the invariant suite does not drive manager links.** Its handler calls only the 96-byte
   delegated and owner paths. An invariant "a 128-byte link never sets a flag, and its own-vote
   branch is reached only with `redeemer == manager`" would cover sequences the unit tests do not.
+  Partly met with spec ADRs 0128-0130 (last section): the handler casts own votes through a
+  128-byte link, and two invariants check their rules and that they set no flag. A manager link
+  redeemed by anyone but its manager is still pinned by unit tests only.
 - **I-3 own votes from a longer chain.** The plan says an own vote "is a chain of one link"; the
   enforcer does not count links. A chain whose leaf delegate is the owner's DM gets the own-vote
   treatment on the manager link while its other links keep every delegated check: harmless, but
@@ -1019,3 +1052,2028 @@ this check. The server was stopped after the run.
 
 - The Quest publisher publishing with its own wallet (no publisher wallet exists yet).
 - The routes' client-side rendering and hooks in a browser (server render only, above).
+
+## The upgradeable enforcer and the DAO level (2026-12-22, spec ADRs 0110, 0112-0119, 0121-0123)
+
+**Scope:** `src/QuestVoteEnforcer.sol` as a UUPS implementation behind an ERC-1967 proxy, the
+7-day `TimelockController`, the Safe's pause, the DAO level, `script/DeployQuestVoteEnforcer.s.sol`
+**Branch:** `feat/enforcer-v2` from `3c0bc0d3` (ADR 0110)
+**Since spec ADRs 0131-0133:** the delay starts at 0 and the Safe raises it to 7 days, and the
+Safe, at one signature of three, also keeps the admin list (last section).
+**Toolchain:** solc 0.8.23, optimizer 200 runs, `via_ir = false`; OpenZeppelin Contracts
+Upgradeable 5.0.2 (Soldeer), whose `@openzeppelin/contracts` imports resolve to the copy inside
+the Delegation Framework v1.3.0; forge 1.7.1; Slither 0.11.5
+
+The enforcer's rules are those of the sections above, with four changes: a delegation's domain
+may also be the DAO (ADR 0112); every hook reverts while the Safe has paused it (ADR 0117); only
+the DelegationManager of the settings, the canonical v1.3.0 one, runs the hook (ADR 0122); and
+both schedule witnesses of a delegated vote name one admin (ADR 0121). The settings that were
+immutables are now set once by `initialize`, inside the proxy's deployment, and the
+DelegationManager is one of them. Delegations name the proxy. The quests level is the existing
+`Intuition.box Quest` atom (ADR 0123), a setting like the others: no code change.
+
+### Threat model checklist (security.md), for this change
+
+**Reentrancy.** The external calls are the MultiVault's views (`isTermCreated`,
+`calculateTripleId`, `getCounterIdFromTripleId`, `calculateAtomId`, `getVaultType`, `getShares`,
+`getBondingCurveConfig`) and the DelegationManager's `disabledDelegations`, all declared `view` or
+`pure`, so compiled as `STATICCALL`; since ADR 0122 the DelegationManager asked is always the
+one of the settings, the only caller. `beforeHook` still writes once, the use flag, after every
+call. `initialize` reads `isTermCreated` and the DelegationManager's code size before its writes
+and runs once. The only `delegatecall` is OpenZeppelin's `ERC1967Utils.upgradeToAndCall`, into
+the implementation the Timelock names, after `_authorizeUpgrade`. No value moves.
+
+**Access control.**
+
+| Function | Who | Enforced by |
+| --- | --- | --- |
+| `initialize` | the proxy's deployment, once | `initializer`; the implementation's constructor runs `_disableInitializers` |
+| `beforeHook` | the DelegationManager of the settings only (ADR 0122), inside a redemption | `whenNotPaused` first, then `onlyDelegationManager` (`NotDelegationManager(caller)`), then the checks above |
+| `setAdmin` | the owner (the co-founder's wallet, ADR 0005), also while paused | `onlyOwner` |
+| `transferOwnership`, `acceptOwnership` | the owner, then the pending owner | `Ownable2StepUpgradeable`; `renounceOwnership` reverts `RenounceDisabled` |
+| `pause`, `unpause` | the pauser (the Safe) | `onlyPauser`, `NotThePauser(account)` |
+| `upgradeToAndCall` | the Timelock, through the proxy only | `onlyProxy` (`UUPSUnauthorizedCallContext`), `_authorizeUpgrade` (`NotTheTimelock(account)`), the target's `proxiableUUID` |
+| Timelock `schedule`, `cancel`, `execute` | the Safe | `PROPOSER_ROLE` (with `CANCELLER_ROLE`) and `EXECUTOR_ROLE`, nobody else |
+| Timelock `updateDelay`, `grantRole`, `revokeRole` | the Timelock itself, after its own delay | admin `address(0)`; `TimelockUnauthorizedCaller` |
+
+The owner can neither upgrade nor pause; the Timelock and the pauser have no setter (ADR 0115).
+Nor has the DelegationManager: only an upgrade changes it. The first pass's rows for
+`beforeHook` ("Access control" and "Entry points": anyone, flags namespaced by caller, unit test
+`test_Delegate_FlagsAreNamespacedByManager`) describe the enforcer before ADR 0122; that test is
+replaced by the refusal tests listed under "Decided after PR #83".
+
+**Integer arithmetic.** No `unchecked`, no division; the window sums are unchanged. The namespace
+slot is a constant, derived offline and pinned by a test.
+
+**Input validation.** `initialize` refuses a zero vault, DelegationManager, Timelock or pauser
+(`ZeroAddress`), a DelegationManager with no code (`NoCodeAt`, fuzzed over accounts without
+code), a zero DAO, collection, `best of`, `starts_on` or `ends_on` id (`ZeroTermId`), a zero
+owner (`OwnableInvalidOwner`), more than 16 admins (`TooManyAdmins`), a zero or repeated admin,
+and a DAO or collection that is not a created term (`TermNotCreated`). The offsets stay unchecked
+(ADR 0008: 3 days and 1 day, constants of the script). The contract does not check that the DAO
+is a triple, nor that the DelegationManager is the canonical one; the deploy script names the
+canonical address as a constant and refuses it without code. In `beforeHook`, a delegated vote's
+two schedule witnesses must name one account (`ScheduleAdminsDiffer`, ADR 0121), compared before
+either is read on the vault; each is then checked as before (listed, holding shares on its
+triple, on the default curve). The owner's path and own votes read no witness. Since spec ADR
+0129 there is no owner's path: the wallet's vote reads both witnesses, as a delegate's does.
+
+**Front-running / MEV.** The proxy is initialized in its own constructor: no window to initialize
+it first. A queued upgrade is public for 7 days (`CallScheduled` on the Timelock); since spec ADR
+0132, only once the Safe has raised the delay, and at 0 it lands as soon as it is scheduled. A delegate who
+sees a pause in the mempool can still vote before it lands, as at any time in the window; no
+order dependency is new.
+
+**Signature replay.** Unchanged. An upgrade keeps the proxy's address, so every signed delegation
+stays valid across it: that is the point of ADR 0110, and its cost (below).
+
+**Oracles / external data.** The admins' authority narrows (ADR 0121): a delegated vote's window
+is always one listed admin's start and that same admin's end, so two admins' dates can no longer
+combine into a window neither of them set. A compromised admin still opens or shifts windows with
+a pair of its own (as before), and the owner removes it with `setAdmin(admin, false)`. The Safe
+is a new trusted party, within the delay. The DelegationManager of the settings is trusted to
+call the hook only inside a redemption it checked (signatures, revocations, the chain's order):
+the canonical v1.3.0 contract, the one every delegation's EIP-712 domain names.
+
+**DoS via unbounded loops.** `initialize` loops over at most 16 admins; no other new loop. The
+pause is a deliberate stop the Safe controls; votes from the wallet directly stay open.
+
+**Upgradeability.** Now applies; see "Proxy and storage" below.
+
+**Events.** `initialize` emits `Initialized(1)`, `OwnershipTransferred`, `SettingsInitialized`
+(whose `Config` now carries the DelegationManager) and one `AdminSet` per admin; `pause` and
+`unpause` emit `Paused` and `Unpaused`; an upgrade emits `Upgraded`; the Timelock emits
+`CallScheduled`, `CallExecuted`, `Cancelled`, `MinDelayChange` and its role events. `setAdmin`
+and the ownership transfer are as before. `DelegationUsed` now comes only from a redemption
+through the DelegationManager of the settings, whose address is its `delegationManager` topic:
+nobody can emit one with values of their choice by calling the hook directly, which the first
+pass's finding L-1 described ("Events" above). Filtering on that topic and pairing each event
+with the `RedeemedDelegation` of its transaction stays harmless. No silent write.
+
+### What a compromised Safe can do, and what members do then
+
+- **Pause at once.** Every vote through the enforcer stops: own votes through the manager link,
+  delegated votes and relays. No TRUST moves and no rule changes; a vote from the wallet
+  directly keeps working. The Safe alone can unpause.
+- **Queue an upgrade, visible for 7 days.** (Since spec ADR 0132, once the Safe raises the delay;
+  at 0 the upgrade lands at once.) After the delay, a new implementation can change any
+  rule. Its worst case is a `beforeHook` that accepts everything. Under a manager link that
+  carries the enforcer alone, the redeemer of any live chain
+  can then make the voting account execute any call, including calls to itself, which
+  `HybridDeleGator` accepts for `transferOwnership`, `addKey` and its own upgrade
+  (`onlyEntryPointOrSelf`, framework `DeleGatorCore.sol:106-109,526`,
+  `HybridDeleGator.sol:149,242`). Every voting account that has not revoked its manager link can
+  be taken over by a redeemer of one of its chains (its own manager, a delegate, a relay), its
+  budget with it, and, once the auto-refill of ADR 0012 exists, what the refill lets it pull.
+  Positions on the wallet stay out of reach while the voting account is approved for deposits
+  only; one approved for both (as the fork fixture is) could have them redeemed back into TRUST
+  on the wallet, not taken. Since spec ADR 0130 the manager link also carries three of the
+  framework's caveats, which no upgrade changes: through it the voting account calls only the
+  MultiVault's `deposit` and `depositBatch` for the owner's wallet. Such a version still lets the
+  redeemer deposit the whole budget for the owner, on any term and curve, at any time ("What a
+  hostile version can still do", last section).
+- **Change the Timelock's delay or roles**: only through the Timelock, so also 7 days ahead and
+  visible. The one exception is its own roles, which it can renounce at once (`renounceRole`
+  needs no delay): paused, then without its roles, the enforcer stays paused for good. That
+  stops delegated voting through it and moves no TRUST; votes from the wallet directly go on.
+- **Members react within the 7 days** (since spec ADR 0132, once the Safe raises the delay; at 0
+  nothing waits, and only ADR 0130's caveats bound an upgrade): ADR 0110 has the app show a queued upgrade on the
+  delegations page; a member
+  revokes everything (the voting account disables the manager link, which stops every voice
+  through it, ADR 0039) or moves the budget out of the voting account to the wallet. The Safe's
+  honest signers can cancel while the threshold is theirs.
+- **The 7 days hold only if members see every queued operation**, not only upgrades: every
+  `CallScheduled` of the Timelock, `scheduleBatch` decoded, including `updateDelay` and
+  `grantRole` on the Timelock itself. A queued `updateDelay(0)` is the first half of an upgrade
+  with no delay. ADR 0110's "a queued upgrade" is narrower than this; the app's view needs all of
+  them.
+- **A lost Safe** (threshold out of reach): nobody can unpause or upgrade. The enforcer stays as
+  it is; if it was paused, delegated voting through it stops for good, and the way out is a new
+  enforcer with new signatures (ADR 0005's posture).
+
+A compromised owner can still list a rogue admin, which opens or shifts windows (as before); it
+cannot upgrade or pause.
+
+### Proxy and storage
+
+- **Implementation.** Its constructor disables initializers; `initialize` on it reverts
+  `InvalidInitialization`; it holds no state (layout test). `upgradeToAndCall` on it reverts
+  `UUPSUnauthorizedCallContext`, even from the Timelock; `proxiableUUID` answers on it only. No
+  `selfdestruct`, no `delegatecall` in the enforcer's own code.
+- **A delegation that names the implementation** never votes: its DelegationManager setting is
+  zero, so every caller reverts `NotDelegationManager(caller)` before any check, the proxy's
+  DelegationManager included (fuzzed over the caller and the execution target). A manifest
+  pointing at the implementation fails closed.
+- **Upgrade targets.** One without `proxiableUUID` reverts `ERC1967InvalidImplementation`; one
+  naming another slot reverts `UUPSUnsupportedProxiableUUID` (both through the real Timelock).
+- **Storage.** The enforcer's state is one struct at `erc7201:intuition-box.storage.QuestVoteEnforcer`
+  (`0x50f8e1063597247dabef0b58ece0d81fcb066aeac7bef7646176dc0d59b2ba00`, ADR 0114). The
+  OpenZeppelin parents keep theirs at their own namespaces (`Ownable` `0x9016…9300`,
+  `Ownable2Step` `0x237e…2c00`, `Pausable` `0xcd5e…3300`, `Initializable` `0xf0c5…6a00`). No
+  namespace and no ERC-1967 slot falls inside the enforcer's 12 slots, and `CaveatEnforcer`
+  declares no storage. `forge inspect QuestVoteEnforcer storageLayout` lists no variable, and
+  neither it nor `slither-check-upgradeability` sees inside the struct: a version that swaps
+  `timelock` and `pauser` passes both (contract review, below). `storage-layout/check.sh`
+  therefore diffs two baselines, the sequential layout (empty) and the struct's members with
+  their slots, offsets and types, read through `test/utils/QuestVoteEnforcerLayoutProbe.sol`; the
+  swap fails it, an appended member shows as added lines. `test/QuestVoteEnforcer.layout.t.sol`
+  reads every member at its offset on the proxy (ADR 0118). The V2 mock inherits V1's layout, so
+  the survival tests below cannot catch a layout break; the layout checks do. The
+  DelegationManager setting (ADR 0122) is member 11, appended after `used` as the append-only
+  rule wants, so no member moved. Since spec ADR 0134 `subdomainOfId` is member 12, appended after
+  it in the same way (`dd007b0f`). Nothing was deployed yet, and the struct baseline was
+  regenerated in the same commit (`3df3b383`): its diff adds that member, its type and the
+  struct's new size (384 bytes), and nothing else. The layout test pins offset 11
+  (`test_Layout_DelegationManagerIsAppendedAtOffset11`); its earlier offset assertions are
+  unchanged, and its overlap check now covers 12 slots.
+- **Survival.** On a V2 mock (`test/mocks/QuestVoteEnforcerV2Mock.sol`) reached through the
+  Timelock: the settings, the Timelock, the pauser, the owner, the pending owner, the admins,
+  the pause and the use flags survive; `initialize` cannot run again. On the 13579 fork, with
+  the real DelegationManager, a delegation signed and used before the upgrade stays used, and one
+  signed before votes after it (`test_Fork_Upgrade_ADelegationSignedBeforeVotesAfter`).
+- **A version's setup.** OpenZeppelin's `reinitializer` has no access control: a version upgraded
+  without its setup in the `upgradeToAndCall` data would let anyone run the setup first and
+  choose its values. The V2 mock's `initializeV2` shows the pattern a version follows, a
+  `reinitializer(2)` that also refuses any caller but the Timelock, run as the data of the
+  scheduled call: it runs there, a stranger is refused (fuzzed), a second run reverts
+  `InvalidInitialization`.
+- **Value.** TRUST sent with an upgrade reverts: `ERC1967NonPayable` with no setup, and
+  `FailedInnerCall` with a setup, which is not payable (both through the real Timelock).
+- **Timelock.** Executing before the 7 days reverts `TimelockUnexpectedOperationState`; a shorter
+  delay reverts `TimelockInsufficientDelay`; anyone but the Safe gets
+  `AccessControlUnauthorizedAccount` (fuzzed); a cancelled upgrade never lands; the delay changes
+  only through the Timelock, after the current delay.
+- **The deploy script** deploys the implementation, the Timelock (admin `address(0)`, the Safe as
+  proposer, canceller and executor) and the proxy with its `initialize` call; the deploying key
+  keeps no role (fork test). The DelegationManager is its constant `DELEGATION_MANAGER`, the
+  canonical v1.3.0 `0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3`, not an environment variable; the
+  script refuses a chain where it has no code (`NoCodeAt`, fork test) and logs it (ADR 0122).
+  On 1155 it refuses a Safe address without code (`NoCodeAt`), a
+  wallet upgraded with EIP-7702 whatever its delegate answers, since its own key still signs
+  alone, an account whose code answers no `getThreshold()` (both `NotASafe`), and a Safe that
+  fewer than 2 signers drive (`SafeThresholdTooLow`), then logs the threshold and the signers
+  (ADR 0119). Since spec ADR 0131 it checks who signs, not how many: the Safe's owners are the
+  three named signers, at any threshold, and it has no module (last section). Only the script
+  holds the 7-day delay at deployment (0 since spec ADR 0132): `initialize` accepts any Timelock
+  address.
+
+### The DAO level and the pause
+
+- `_validateDomain` keeps the collection check first, then accepts the quest, the collection or
+  the DAO, each compared with a setting (ADR 0112). Refused, with tests: the DAO's
+  counter-triple, the `intuition.box` atom, a created triple linking the collection or the quest
+  to the DAO, and any other id, created or not (fuzzed). A relay naming the DAO under a one-quest
+  delegation still meets its parent's check (fork). The invariant suite drives a DAO-scoped
+  delegation beside two collection-scoped ones.
+- A DAO-level delegation covers whatever the enforcer accepts under `DAO_ID` when it is
+  redeemed. After a 7-day upgrade, a later version could extend it to values or budget lines
+  with no new signature, and read its `capPerQuest` and per-quest flag in a new way. ADR 0112
+  means the DAO level to grow ("values, budget lines and members accept it once their enforcers
+  exist"); members should be told so when they sign.
+- The pause is OpenZeppelin's `PausableUpgradeable` (ADR 0116), checked first in `beforeHook`
+  (ADR 0117), before the caller (ADR 0122): a paused enforcer answers `EnforcedPause` to any
+  caller (`test_RevertWhen_PausedBeforeTheCallerIsChecked`). Tests: paused own, delegated and
+  wallet-redeemed votes revert `EnforcedPause`
+  whatever the hook carries (fuzzed); unpausing lets them through; the use flags stay; only the
+  pauser pauses and unpauses; `setAdmin` and upgrades work while paused and an upgrade keeps the
+  pause. On the fork: a paused delegated vote, self-delegation (since spec ADR 0129 the wallet
+  redeeming a delegation from its voting account, a delegated vote) and manager-link own vote
+  revert, the browser key's user operation reports `EnforcedPause`, and a deposit from the wallet
+  directly lands. The invariant campaign pauses, unpauses and upgrades at random: no vote passes
+  while paused, and no pause or upgrade clears a use flag. Its two implementations share V1's
+  code and layout, so that second invariant guards V1's own code; a later version's layout is
+  `storage-layout/check.sh`'s to check.
+
+### Slither (0.11.5)
+
+`forge build --force --build-info`, then
+`slither . --ignore-compile --filter-paths "dependencies|test|script"`: 40 results, no high.
+Rerun after ADRs 0121 and 0122: the one new result is the `DELEGATION_MANAGER()` getter's name.
+
+| Detector | Count | Triage |
+| --- | --- | --- |
+| `uninitialized-local` (medium) | 2 | False positive, as before (`receiver_`, `defaultCurveId_`) |
+| `unused-return` (medium) | 2 | False positive, as before (curve registry, mode selector and payload) |
+| `calls-loop` (low) | 2 | Accepted, as before: view calls to the vault of the settings, at most 32 iterations |
+| `timestamp` (low) | 1 | Accepted, as before: day-scale windows |
+| `assembly` (info) | 1 | Accepted: `_getStorage` sets the namespace's slot, the ERC-7201 idiom OpenZeppelin uses, `memory-safe` |
+| `naming-convention` (info) | 32 | Accepted: `_`-prefixed parameters (the framework's style), the getters that keep the immutables' names and `DELEGATION_MANAGER()`, a setting named like them (ADR 0113) |
+
+`slither-check-upgradeability . QuestVoteEnforcer --new-contract-name QuestVoteEnforcerV2Mock
+--proxy-name ERC1967Proxy --ignore-compile --foundry-compile-all`: 26 detectors, 2 informational
+results, both "needs to be initialized by `initialize`" (for the implementation and the V2 mock):
+expected, the proxy's deployment runs it and a V2 must not run it again. The same two after ADRs
+0121 and 0122, the appended member unseen as the struct is (below). Nothing on function
+shadowing or selector collisions with the proxy. Its variable-order and missing-variable
+detectors compare sequential storage, empty here: they cannot see the namespaced struct, which
+`storage-layout/check.sh` covers (see "Proxy and storage").
+
+Three tool facts for the next run: crytic-compile skips `test/` and `script/` sources unless
+`--foundry-compile-all` is passed, so the V2 mock and the proxy are "not found" without it; the
+build info that `forge test --match-test none` writes covers only part of the sources here
+(22 of 105), so `forge build --force --build-info` comes first; and `forge inspect … storageLayout`
+fails with "storage layout missing from artifact" after a build that did not ask for layouts,
+and adding `extra_output = ["storageLayout"]` to `foundry.toml` does not invalidate the cache, so
+one `forge build --force` follows that change.
+
+### Gas
+
+`beforeHook` as the DelegationManager pays it (the proxy's frame): before (`3c0bc0d3`, the fixed
+enforcer), behind the proxy (ADRs 0110-0119), and now (ADRs 0121, 0122, commit `67b962e0`):
+
+| Path | Before | Proxy | Now |
+| --- | --- | --- | --- |
+| Unit, owner, one deposit | 15,368 | 29,513 | 31,686 |
+| Unit, owner, DAO domain | - | 30,739 | 32,912 |
+| Unit, own vote through the manager link | 20,697 | 34,848 | 37,021 |
+| Unit, delegated, first use | 84,612 | 105,461 | 107,729 |
+| Unit, delegated with a live delegate link | 85,280 | 106,141 | 108,409 |
+| Unit, manager-link delegated, twice | 65,434 / 40,934 | 86,583 / 43,583 | 88,851 / 43,851 |
+| Unit, domain refused | 14,493 | 30,748 | 32,921 |
+| Unit, paused | - | 2,131 | 2,131 |
+| Unit, witnesses from two admins refused | - | - | 27,398 |
+| Unit, another DelegationManager refused | - | - | 10,854 |
+| Fork, owner self-delegation | 26,154 | 35,811 | 37,984 |
+| Fork, delegated, cold vault reads | 113,738 | 130,087 | 132,355 |
+| Fork, relay chain (relay link + root link) | 113,752 + 74,238 | 130,073 + 76,587 | 132,341 + 76,855 |
+| Fork, own vote through the manager link, twice | 32,377 / 18,877 | 42,040 / 20,540 | 44,213 / 20,713 |
+
+The three owner rows measure the owner's path, which spec ADR 0129 removed; the last section
+gives the gas as it is now.
+
+Behind the proxy, the cost is the settings read from storage instead of bytecode (a cold `SLOAD`
+each, 2,100 gas), the pause flag, and the proxy's `delegatecall`; the first call of a transaction
+also pays the cold implementation slot and address. ADR 0122 adds one cold `SLOAD`, the
+DelegationManager setting, to the first hook of a transaction (+2,173), and a warm one to each
+later hook (+173); ADR 0121's comparison adds 95 to a delegated vote and runs before the window's
+vault reads, so a pair from two admins is refused before them. Whole tests on the fork, before
+and now: a delegated vote 490,491 → 516,222 (+5.2%), a relay chain 654,491 → 684,804 (+4.6%),
+three voices in one call 1,169,348 → 1,207,416 (+3.3%), the DM suite's linked delegation
+1,568,514 → 1,613,230 (+2.9%); ADRs 0121 and 0122 account for 0.3% to 0.5% of that. Deployment:
+the implementation 3,123,189 gas and 15,481 bytes (was 10,652 bytes at 2026-12-06, 13,040 bytes
+at `3c0bc0d3`, 15,299 bytes before ADRs 0121 and 0122), the Timelock 1,432,006, the proxy with
+`initialize` (two admins) 396,032, of which the new setting's write is most of the 23,466 added
+(execution gas of the deploy script's fork test).
+
+### Tests
+
+| Suite | Tests |
+| --- | --- |
+| `test/QuestVoteEnforcer.t.sol` | 184 (fuzz at 512 runs) |
+| `test/QuestVoteEnforcer.upgrade.t.sol` | 23, with a real `TimelockController` |
+| `test/QuestVoteEnforcer.layout.t.sol` | 8 |
+| `test/QuestVoteEnforcer.invariant.t.sol` | 8 invariants (128 runs of 256 calls) + 2 unit |
+| `test/fork/QuestVoteEnforcer.fork.t.sol` | 47 |
+| `test/fork/DeployQuestVoteEnforcer.fork.t.sol` | 24 |
+| `test/fork/DelegationManager.fork.t.sol` | 29 |
+
+All pass; the fork suites ran one file at a time against a local anvil fork of 13579. `forge
+coverage --no-match-path 'test/fork/*'`: `src/QuestVoteEnforcer.sol` 100% lines (200/200),
+statements (258/258), branches (51/51), functions (38/38). `forge build` reports no compiler or
+forge-lint warning. `storage-layout/check.sh` passes on the regenerated baseline.
+
+### Findings of this pass
+
+| ID | Severity | Finding | Status |
+| --- | --- | --- | --- |
+| U-1 | Info | `upgradeToAndCall` is payable, and the proxy could never send back TRUST left in it | Closed: no value can land with this code, pinned by `test_RevertWhen_TheUpgradeCarriesValue` (`ERC1967NonPayable`) and `test_RevertWhen_TheUpgradeAndItsSetupCarryValue`; it reopens only if a version adds a payable function |
+| U-2 | Info | A wrong Timelock address at `initialize` can never be corrected: only it could authorize the upgrade that fixes it | The deploy script deploys the Timelock in the same run and logs it; check the log before announcing the proxy |
+| U-3 | Info | A lost Safe threshold freezes the enforcer as it is, paused or not | See above; the Safe's signers and threshold are decided before mainnet (ADR 0110) |
+| U-4 | Info | `DAO_ID` and `COLLECTION_ID` are inside signed terms: an upgrade that changes either stops the delegations naming the old id | Both ids final at the mainnet deployment (ADR 0112); the collection is the existing `Intuition.box Quest` atom (ADR 0123) |
+| U-5 | Low | ADR 0110 requires CI to compare the storage layout between versions, and no CI job runs `forge` at all (`.github/workflows/ci.yml` runs the bun checks only): neither the suites, nor `storage-layout/check.sh`, nor `slither-check-upgradeability` (I-1 of the first pass) | Open: required before the first upgrade, or a written deferral by the user; the commands are ready, the wiring is outside this change's files |
+
+### Decided after PR #83 (spec ADRs 0121-0123, accepted by the user on 2026-12-22)
+
+This pass had left two points open, pending a decision: `beforeHook` accepted any caller, and a
+vote could carry schedule witnesses held by two different admins. Both are now closed in the
+code. The threat-model items they touch (access control, input validation, oracles, events) are
+walked above.
+
+- **Schedule witnesses from two admins** (PR #83 finding 2, medium; ADR 0121). Each witness was
+  checked alone, so a redeemer could pair one admin's start with another admin's later end. That
+  pair votes in a window neither admin set.
+  - *Mitigation.* A delegated vote reverts `ScheduleAdminsDiffer(startsOnAdmin, endsOnAdmin)`
+    unless both witnesses name the same account. The comparison runs first in check 5b, before
+    either triple is read, and each triple is then checked as before. The owner's path and own
+    votes read no witness. Since spec ADR 0129 the wallet's vote is delegated and reads both.
+  - *Unit tests.* A mixed pair reverts in both orders, even when each admin holds a valid pair
+    of its own (`test_RevertWhen_ScheduleWitnessesNameTwoAdmins`,
+    `test_RevertWhen_ScheduleWitnessesNameTwoAdminsTheOtherWayRound`). It also reverts when the
+    two admins' dates would open a window neither set
+    (`test_RevertWhen_TwoAdminsDatesWouldOpenAWindowNeitherSet`). Each admin's own pair votes
+    (`test_Delegate_VotesOnEitherAdminsOwnPair`), and an admin who holds the start but not the
+    end is refused (`test_RevertWhen_AdminHoldsTheStartButNotTheEnd`). Two fuzz tests cover any
+    two accounts, and one admin's pair against a mixed one. The owner and own votes ignore mixed
+    witnesses. Since spec ADR 0129 a mixed pair from the wallet is refused like a delegate's
+    (`test_RevertWhen_WalletNamesTwoAdmins`).
+  - *Fork test.* A second admin is listed: a mixed pair reverts, then that admin's own pair votes
+    (`test_Fork_RevertWhen_ScheduleWitnessesComeFromTwoAdmins`).
+  - *Mainnet today.* Nothing breaks. `0x868f…Daf0` holds both dates of quests 1 and 2 on the
+    default curve. `0xf500…6a19` holds them on curve 2 only, which the enforcer does not count
+    (read on chain, ADR 0121).
+  - *Left to the app.* It must take both witnesses from one admin.
+    `packages/core/src/delegation/delegation-window.ts` picks the first valid candidate of each
+    date separately, so it would pair two admins once two hold a quest's dates on the default
+    curve.
+- **Any caller of the hook** (PR #83 finding 4; ADR 0122). A caller other than the
+  DelegationManager wrote flags under its own address, which nobody read. It could also emit
+  `DelegationUsed` events naming real wallets, hashes and quests.
+  - *Mitigation.* `beforeHook` reverts `NotDelegationManager(caller)` for any caller but the
+    DelegationManager of the settings, after the pause and before anything the hook carries is
+    read. `initialize` sets that DelegationManager once and refuses zero or an address without
+    code. `DELEGATION_MANAGER()` reads it, and the deploy script names the canonical address.
+    The flags keep their key (`msg.sender`, now always that manager), so `isUsed` and
+    `DelegationUsed` keep their shape.
+  - *Unit tests.* Any other caller is refused, with a vote the manager would pass and with any
+    data at all (fuzz). So are another manager with code and the wallet itself, and a paused
+    enforcer answers the pause first. `initialize` refuses a zero manager and any account
+    without code (fuzz). A zero delegate link calls nothing on the manager, and the
+    implementation refuses every caller.
+  - *Fork tests.* The enforcer names the canonical manager. A chain signed for a second v1.3.0
+    DelegationManager, deployed on the fork, reverts `NotDelegationManager` when that manager
+    redeems it (`test_Fork_RevertWhen_AnotherDelegationManagerRedeems`). The deploy script uses
+    the constant and refuses a chain without the framework.
+- **The quests level** (ADR 0123) needs no code change. `COLLECTION_ID` is the existing
+  `Intuition.box Quest` atom: `0x70e9055f0120aafbcea9d002f814de8b2bfdd45440a7b1c4497e8f0d39cb9f6c`
+  on 1155, created and an atom, read on chain at block 12834773. The
+  `(quest, best of, Intuition.box Quest)` claims of quests 1 and 2 are created triples, so both
+  pass the collection check as they are. Since spec ADR 0134 they need
+  `(quest, is subdomain of, Intuition.box Quest)` instead, which the graph script creates.
+
+### Contract review of this pass (2026-12-22)
+
+The `contract-reviewer` agent passed the change, report only: no critical, high or medium
+finding, five low and seven informational ones, each handled below. It reproduced the test
+counts, the coverage, the gas and the Slither triage of that commit (before ADRs 0121 and
+0122), and proved two points with throwaway tests outside the repository: a version that swaps
+`timelock` and `pauser` passes
+`slither-check-upgradeability` and the sequential baseline, then hands the Safe an upgrade with
+no delay; and value sent with an upgrade always reverts.
+
+| ID | Severity | Finding | Disposition |
+| --- | --- | --- | --- |
+| R-1 | Low | The mainnet Safe guard accepted any account with code, a wallet upgraded with EIP-7702 included (ADR 0106): one key could take the pause and the upgrades | Fixed: `getThreshold()` of 2 or more on 1155, and no EIP-7702 designator, which the reviewer's second pass showed passing with a delegate answering 2 (ADR 0119), with fork tests |
+| R-2 | Low | Neither `forge inspect` nor `slither-check-upgradeability` sees inside the ERC-7201 struct; only the slot test caught a swap, and the same change could edit it | Fixed: the struct baseline in `check.sh`, append-only in review (ADR 0118). Before the first upgrade, a fork test upgrades the deployed proxy (procedure, step 2) |
+| R-3 | Low | The upgrade procedure left a version's `reinitializer` open to anyone between the upgrade and the setup | Fixed: the procedure, and the V2 mock's guarded setup with its tests |
+| R-4 | Low | ADR 0110's "CI compares the storage layout between versions" is not met | Open (U-5) |
+| R-5 | Low | The NatSpec of `QuestNotInDomain` predated ADR 0112; once on mainnet, fixing it takes an upgrade | Fixed |
+| R-6 | Info | U-1 cannot happen with this code | U-1 closed, pinned by two tests |
+| R-7 | Info | A compromised Safe's worst case was understated: a version accepting everything takes over every voting account that has not revoked | Fixed in "What a compromised Safe can do" |
+| R-8 | Info | The 7 days protect members only if they see every queued Timelock operation, `updateDelay` and `grantRole` included | Documented there; open for the app. Since spec ADR 0132 nothing waits until the Safe raises the delay |
+| R-9 | Info | Only the script holds the 7-day delay at deployment: `initialize` accepts any Timelock | Documented; the deployment is broadcast with `--slow` and read back ("Deployment"). The script's delay is 0 since spec ADR 0132 |
+| R-10 | Info | The sections before this addendum still say "no proxy" and "immutables" | Fixed: a note at the top |
+| R-11 | Info | ADRs 0113-0119 are still "Proposed" | Open: the user accepts them before mainnet |
+| R-12 | Info | A DAO-level delegation means what the code accepts when it is redeemed, not when it is signed | Documented in "The DAO level and the pause"; open for the app's copy |
+
+It also found two weak tests, both fixed: the paused user operation now pins `EnforcedPause`
+from `UserOperationRevertReason`, and the zero-target implementation test pins its empty revert.
+It asked for pause and upgrade actions in the invariant campaign, which now has them.
+
+### Deployment
+
+1. Run `script/DeployQuestVoteEnforcer.s.sol` without `--broadcast` and check its log: the Safe,
+   its threshold and signers, the DAO id, the MultiVault, the DelegationManager, the owner and
+   the admins.
+2. Broadcast with `--broadcast --slow`, so each of the three transactions is sent once the one
+   before it is mined.
+3. Read back from the chain: the proxy's ERC-1967 implementation slot, its `timelock()`,
+   `pauser()`, `owner()`, `DAO_ID()`, `COLLECTION_ID()` (on 1155 the `Intuition.box Quest` atom
+   `0x70e9…9f6c`, ADR 0123) and `DELEGATION_MANAGER()` (`0xdb9B…7dB3`, ADR 0122); the
+   Timelock's `getMinDelay()` of 7 days (0 since spec ADR 0132, until the Safe raises it), the Safe's proposer, canceller and executor roles, and
+   no role for the deployer or `address(0)`. Verify the three contracts on the explorer.
+
+### Upgrade procedure
+
+1. Write the new version: new state is appended to `QuestVoteEnforcerStorage` (ADR 0114), set by a
+   `reinitializer(n)` that also refuses any caller but the Timelock, as the V2 mock's
+   `initializeV2` does; `_authorizeUpgrade` stays the Timelock's.
+2. Check it: `forge test`, `forge coverage`, `storage-layout/check.sh`, whose diff may only add
+   members after the last one, the layout test extended to the appended members with its existing
+   assertions unchanged, `slither-check-upgradeability` against the live implementation, and the
+   fork suites. Before the first upgrade, add a fork test that writes every member on the
+   deployed proxy, upgrades it through the Timelock and reads every member back: the mocks share
+   V1's layout by construction and cannot catch a layout break.
+3. Deploy the implementation (nothing to initialize) and verify it on the explorer.
+4. The Safe schedules `upgradeToAndCall(newImplementation, data)` on the Timelock, target the
+   proxy, the Timelock's delay (0 at the launch, 7 days once raised, spec ADR 0132), `predecessor` zero, a fresh `salt`, with the version's setup as `data`,
+   never as a later call. Members see it for 7 days.
+5. After the delay, the Safe executes it; read the ERC-1967 implementation slot
+   (`0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc`) and the `Upgraded`
+   event. In an emergency, the Safe pauses first, then follows the same steps.
+
+### Verdict
+
+Ready for the testnet rehearsal: the `contract-reviewer` pass found no critical, high or medium
+issue, and its findings are fixed or listed above. ADRs 0121-0123, accepted by the user on
+2026-12-22, close the two points PR #83 left open and fix the quests level to the existing
+`Intuition.box Quest` atom (`0x70e9…9f6c` on 1155, read on chain); the changes they brought have
+not had a `contract-reviewer` pass yet. Mainnet also needs the Safe on 1155 with its signers and
+a threshold of 2 or more, the final DAO term id, the user's acceptance of ADRs 0113-0119, and the
+user's confirmation. Before the first upgrade: the CI job (U-5) and the fork test from the
+deployed proxy (R-2).
+
+## Final reviewer pass before the testnet rehearsal (2026-12-22, commit `e7ede859`)
+
+**Reviewed:** 2026-12-22
+**Commit:** `e7ede859` on `feat/enforcer-v2`; its contract, script, test and layout sources are
+those of `67b962e0`
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `src/QuestVoteEnforcer.sol`, `src/interfaces/IMultiVault.sol`,
+`script/DeployQuestVoteEnforcer.s.sol`, `storage-layout/`, the suites and their mocks. Since the
+previous pass (`c8c4b09b`) the code changed for ADRs 0121 and 0122; ADR 0123 changed none. ADRs
+0120 and 0124, on `feat/enforcer-upgradeable`, were read for the threat model.
+**Toolchain:** forge 1.7.1, solc 0.8.23, Slither 0.11.5; OpenZeppelin 5.0.2 in both copies
+
+The pass found no critical, high or medium issue: two low findings (F-1, F-2) and three
+informational ones (F-3 to F-5), none of which blocks the testnet rehearsal. Every check below ran
+and passed, the three fork suites included.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 112 files, no compiler or forge-lint warning |
+| `forge test` | 225 pass, 0 fail: `QuestVoteEnforcer.t.sol` 184, `QuestVoteEnforcer.upgrade.t.sol` 23, `QuestVoteEnforcer.layout.t.sol` 8, `QuestVoteEnforcer.invariant.t.sol` 10 (8 invariants at 128 runs of 256 calls, and 2 unit tests); the fork suites skip without an RPC |
+| The fork suites, one file at a time, against a local `anvil --fork-url https://testnet.rpc.intuition.systems/http` (block 10,248,563) | `QuestVoteEnforcer.fork.t.sol` 47, `DeployQuestVoteEnforcer.fork.t.sol` 24, `DelegationManager.fork.t.sol` 29: 100 pass, 0 fail |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (258/258), branches (51/51), functions (38/38) |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| `slither . --foundry-compile-all --filter-paths "dependencies\|test\|script"` | 40 results, no high, with the detectors and counts triaged under "Slither (0.11.5)" above |
+| `slither-check-upgradeability . QuestVoteEnforcer --proxy-name ERC1967Proxy --foundry-compile-all` | 12 detectors, 1 informational result: the implementation "needs to be initialized by `initialize`" |
+| The same, with `--new-contract-name QuestVoteEnforcerV2Mock` | 26 detectors, 2 informational results, that message for each contract; no shadowing and no selector collision |
+
+### Gas
+
+`beforeHook` in the proxy's frame, read from `-vvvv` traces, reproduces the ten unit rows of the
+"Now" column above, from 2,131 gas for a paused vote to 108,409 for a live delegate link; the
+owner's row is `test_Owner_CounterTriplePasses` (31,686; spec ADR 0129 removed the path, and the
+test now runs as `test_Delegate_CounterTriplePasses`). The four whole fork tests that section
+cites reproduce too, from 516,222 for a delegated vote to 1,613,230 for the linked delegation of
+the DM suite; its fork rows and deployment figures were not traced again. `forge test
+--gas-report` (unit suites) puts the implementation's deployment at 3,427,081 gas for 15,737
+bytes of init code, and `forge build --sizes` gives 15,481 bytes of runtime code, 9,095 under the
+EIP-170 limit. `initialize` costs at most 342,233 gas, `setAdmin` 26,683, `pause` 25,924,
+`unpause` 8,761 and `upgradeToAndCall` at most 22,588. On the fork, the deploy script's `run`
+costs 5,141,254 gas for its guards and its three deployments.
+
+### Threat model (security.md), on the final code
+
+**Reentrancy: clean.** `beforeHook` calls only `view` and `pure` functions of the MultiVault and
+of the settings' DelegationManager, all compiled to `STATICCALL`. Its one write, the use flag,
+follows them (`src/QuestVoteEnforcer.sol:636-640`). The only `delegatecall` is OpenZeppelin's
+`upgradeToAndCall`, after `_authorizeUpgrade`.
+
+**Access control: clean.** Slither's `vars-and-auth` printer ties `upgradeToAndCall` to the
+Timelock, `pause` and `unpause` to the pauser, and `beforeHook` to the settings'
+DelegationManager. `setAdmin` and the ownership transfer go through OpenZeppelin's `_checkOwner`.
+The three hooks `CaveatEnforcer` leaves empty (`beforeAllHook`, `afterHook`, `afterAllHook`)
+write and emit nothing, so they need no guard.
+
+**Integer arithmetic: clean.** No `unchecked`, no division; ADR 0121 adds an address comparison.
+
+**Input validation: clean.** ADR 0121's comparison runs before either witness is read on the vault
+(`src/QuestVoteEnforcer.sol:742-744`), and `initialize` refuses a zero or codeless
+DelegationManager (`:323-328`). A chain gives each link its own caveat args, which the
+delegation's hash does not cover (`CAVEAT_TYPEHASH` is `Caveat(address enforcer,bytes terms)`),
+so the manager link and the delegation under it may witness two different admins. Each link still
+needs `block.timestamp` inside its own admin's whole window, and the term ids pin one quest for
+every link (`_validateEntries`), so ADR 0121 holds link by link.
+
+**Front-running / MEV: clean.** The caller check adds no ordering dependency.
+
+**Signature replay: clean.** The enforcer verifies no signature, and the proxy keeps its address
+across upgrades.
+
+**Oracles / external data: unchanged.** One listed admin's start and end bound a delegated vote's
+window. A compromised admin, or an owner who lists one, opens or shifts windows and moves no
+TRUST, and `setAdmin(admin, false)` removes it.
+
+**DoS via unbounded loops: clean.** The bounds stay 32 term ids, 12 digits and 16 initial admins,
+and no loop is new.
+
+**Upgradeability.** The five properties `security.md` names hold:
+
+- `_authorizeUpgrade` passes for the Timelock only (`src/QuestVoteEnforcer.sol:621-623`), and
+  `upgradeToAndCall` runs through the proxy only.
+  `testFuzz_RevertWhen_UpgradeByAnyoneButTheTimelock`, `test_RevertWhen_TheOwnerUpgrades`,
+  `test_RevertWhen_TheSafeUpgradesWithoutTheTimelock` and
+  `test_RevertWhen_UpgradeToAndCallRunsOnTheImplementation` pin it.
+- `initialize` runs once, inside the proxy's constructor
+  (`script/DeployQuestVoteEnforcer.s.sol:147-150`), and never on the implementation, whose
+  constructor disables initializers (`src/QuestVoteEnforcer.sol:303-305`). Three tests pin it:
+  twice on the proxy, once on the implementation, and again after an upgrade.
+- The storage is one ERC-7201 namespace: `cast index-erc7201 intuition-box.storage.QuestVoteEnforcer`
+  gives `STORAGE_LOCATION` (`:283`), and the probe lists 12 members at slots 0-11, with
+  `delegationManager` at 11. Recomputed, the four OpenZeppelin namespaces and the three ERC-1967
+  slots fall outside slots 0-11. The 13579 manifest lists only the fixed enforcer `0xEF4b…28C6` of
+  2026-12-08, so the baseline regenerated for ADR 0122 replaced no deployed layout. The rule's
+  wording is F-2.
+- A delegation signed before an upgrade still votes after it. On the fork,
+  `test_Fork_Upgrade_ADelegationSignedBeforeVotesAfter` keeps a used collection voice used across
+  the upgrade and votes with a DAO voice signed before it; a unit test does the same.
+- With ADR 0124's Safe (2 signatures of 3, no funds), two stolen keys pause at once and queue an
+  upgrade that lands 7 days later at the earliest, as "What a compromised Safe can do, and what
+  members do then" describes. A module on that Safe needs no key at all (F-1). Since spec ADRs 0131
+  and 0132 the Safe is one of three and the delay starts at 0: one stolen key pauses and upgrades at
+  once, until the signers raise the threshold and the delay.
+
+**Events: clean.** The use flag pairs with `DelegationUsed` (`src/QuestVoteEnforcer.sol:575-576`),
+the admin list with `AdminSet` (`:647-648`) and the settings with `SettingsInitialized` (`:356`).
+OpenZeppelin emits `Initialized`, the ownership events, `Paused`, `Unpaused` and `Upgraded`.
+
+### Revert paths
+
+The contract declares 35 custom errors and raises each of them, and every revert site in its own
+code has a named test that asserts the selector (F-5 covers two inherited ones). The errors of
+ADRs 0121 and 0122 are asserted with their arguments. `ScheduleAdminsDiffer` has 6 assertions:
+both orders, the window neither admin set, an end holder who is not listed, and two fuzz tests
+over any two accounts. `NotDelegationManager` has 7: any caller (fuzzed, no flag written), any
+data (fuzzed), another manager with code, the wallet itself, and 3 on the implementation.
+`NoCodeAt` has 2 in `initialize`, one of them fuzzed over accounts without code, and 3 in the
+deploy fork suite. The invariant campaign witnesses one admin and always calls as the
+DelegationManager, so ADRs 0121 and 0122 rest on those fuzz tests. Neither rule depends on state
+carried between calls, which a fuzz over one call covers.
+
+### Maturity scorecard, refreshed (Trail of Bits, 0-4)
+
+The framework caps a category at Moderate while one of its Moderate requirements is unmet.
+
+| Category | Rating | Evidence |
+| --- | --- | --- |
+| Arithmetic | Satisfactory (3) | As on 2026-12-06: no `unchecked`, no division, the parser bounded to 12 digits, the window written without subtraction, both edges fuzzed |
+| Auditing | Moderate (2) | An event for every write, and `DelegationUsed` now comes only from the canonical manager; nothing yet shows members every queued Timelock operation (R-8), and no monitoring plan is written |
+| Authentication / access controls | Satisfactory (3) | Upgrades through the Timelock only, the Safe as pauser, the canonical manager as the only caller, each refusal fuzzed; the owner is still one wallet |
+| Complexity management | Satisfactory (3) | 775 lines, one check per private function, five parents whose state, where they have any, sits in their own namespaces |
+| Decentralization | Moderate (2) | An upgrade needs 2 of 3 Safe signers and 7 days, inside which members can revoke; one wallet, the owner, changes the admin list at any time, which opens or shifts windows and moves no TRUST. Since spec ADRs 0131-0133: one signature of three, a delay of 0 at the launch, and the Safe keeps the admin list |
+| Documentation | Satisfactory (3) | ADRs 0110-0124, NatSpec on every external function and event, this record; F-2 is one stale rule, and no `contracts/README` gives the build and the fork setup |
+| Transaction ordering risks | Satisfactory (3) | As on 2026-12-06: the first use among a delegate and its sub-delegates is the only race, and schedules are read live |
+| Low-level manipulation | Satisfactory (3) | Strong (4) on 2026-12-06: one `memory-safe` assembly line now sets the ERC-7201 slot, OpenZeppelin's idiom, and the layout test reads every member at its slot |
+| Testing and verification | Moderate (2) | Satisfactory (3) on 2026-12-06 with the same gap: 325 tests, 100% coverage, 8 invariants and 100 fork tests, and no CI job runs any of them (U-5) |
+
+The average is 2.7 of 4; a CI job for the suites (U-5) lifts testing to Satisfactory.
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| F-1 | Low | `script/DeployQuestVoteEnforcer.s.sol:182-190` (`_checkSafe`) | A Safe v1.4.1 runs any call an enabled module sends through `execTransactionFromModule`, with no signature. A Safe created on 1155 with a module, enabled by the `to` and `data` of its `setup` or later, passes `_checkSafe`, which reads `getThreshold()` only. The log shows its threshold and signers and omits its modules. The module's holder then pauses every vote at once, and schedules and executes upgrades, which still wait 7 days: one party in control, which ADR 0119's guard exists to refuse | On 1155, `_checkSafe` also calls `getModulesPaginated(address(0x1), 1)`, refuses a non-empty page and logs it; or step 3 of "Deployment" reads it before the proxy is announced. Same class as R-1. Whether the three signers are three independent people is the user's check (ADR 0124): no read on chain shows it. Fixed in `a64673cd` (spec ADR 0131): no module, and the owners are the three named signers. The DAO's Safe is a Safe 1.3.0, whose modules work the same |
+| F-2 | Low | `src/QuestVoteEnforcer.sol:120-121` and `:125-126`, `storage-layout/check.sh:7-8`, ADR 0114 (line 27), ADR 0118 (line 30), step 2 of "Upgrade procedure" above | The append-only rule says a later version adds members "after `used`", and `delegationManager` now follows `used`, at slot 11. A version that inserts its member between the two moves `delegationManager` to slot 12, which holds zero, so every vote through the enforcer reverts `NotDelegationManager` until a second upgrade, 7 days later. `check.sh` and `test_Layout_DelegationManagerIsAppendedAtOffset11` catch the move, and no CI job runs them (U-5). The NatSpec ships in the verified source, so fixing it after the deployment takes an upgrade | Write "after the last member, `delegationManager` since ADR 0122" in those places before the mainnet deployment; ADRs 0114 and 0118 are still Proposed, so they can change. Fixed in `dd007b0f`: each place says "after the last one" |
+| F-3 | Info | `packages/core/scripts/setup-mainnet.ts:395-414`, `packages/core/src/delegation/delegation.fork.test.ts:484-498` | Both still deploy the enforcer with the old constructor's arguments `(config, owner, admins)`, from a `Config` without `delegationManager`. viem 2.58.10's `encodeDeployData` throws `AbiConstructorParamsNotFoundError`, since the implementation's constructor takes none, so `setup-mainnet.ts --with-enforcer` stops at its step 2 and the fork test fails in its setup. Neither would deploy the proxy or the Timelock (ADR 0119's consequence) | Deploy only with `script/DeployQuestVoteEnforcer.s.sol`, and port or remove the enforcer step of both. After the rehearsal, `packages/core/deployments/13579.json` records the proxy, the implementation, the Timelock, the pauser, `DAO_ID` and the DelegationManager |
+| F-4 | Info | `packages/core/src/delegation/delegation-window.ts:128-142` | Still the case at `e7ede859`, as "Decided after PR #83" records: the app takes each date's first valid witness on its own. Once two listed admins hold dates of one quest on the default curve, it can pair them, and the vote reverts `ScheduleAdminsDiffer`. It fails closed; the 13579 manifest lists two admins today | Take both witnesses from one admin before the rehearsal, or keep each rehearsal quest's dates with one admin |
+| F-5 | Info | `test/QuestVoteEnforcer.t.sol:753-764` (`test_OwnershipTransfersInTwoSteps`, the happy path only) | No test asserts the inherited refusals of `transferOwnership` by anyone but the owner and of `acceptOwnership` by anyone but the pending owner. Both are OpenZeppelin 5.0.2's, unmodified, and they guard the role that keeps the admin list | Two unit tests asserting `OwnableUnauthorizedAccount(caller)`, so a later version that overrides either function cannot drop the check unseen |
+
+Open from earlier passes, unchanged at `e7ede859`: U-5 (Low: `.github/workflows/ci.yml` runs no
+`forge`, no `check.sh` and no Slither), R-8 (the app's view of every queued Timelock operation),
+R-11 (ADRs 0113-0119 still Proposed) and R-12 (the app's copy for a DAO-level delegation).
+
+### Verdict
+
+**PASS.** This pass covers the code of ADRs 0121 and 0122, which the verdict above left without a
+`contract-reviewer` pass, and nothing it found blocks the testnet rehearsal. Before the mainnet
+deployment, a change fixes F-1 and F-2 or the user accepts them in writing. F-2 sits in the
+contract's NatSpec, so a later fix takes an upgrade, and F-1 is one more read in the script or in
+the read-back. Re-reviewing a comment-only fix of F-2 takes `forge build`, `check.sh` and the
+diff. Mainnet still needs ADR 0124's Safe, the final DAO term id, the user's acceptance of ADRs
+0113-0119 and the user's confirmation.
+
+## Own votes on the default curve, no owner path, the manager link bounded by the framework (2026-12-22, spec ADRs 0128-0130)
+
+**Scope:** `src/QuestVoteEnforcer.sol` (`beforeHook`, `_validateCurves` and their NatSpec), the
+unit, invariant and fork suites, `test/mocks/PermissiveEnforcerMock.sol`
+**Commits:** `b8209af5` (ADR 0129), `1190023c` (ADR 0128) and `45fff16c` (ADR 0130) on
+`feat/enforcer-v2`, measured against `0918330a`, which adds the three ADRs
+**Toolchain:** forge 1.7.1, solc 0.8.23, Slither 0.11.5
+
+The user accepted the three ADRs on 2026-12-22, after the Trail of Bits pass of that day and its
+findings M-1, M-2 and I-2. Every vote through the enforcer now deposits for the wallet on the
+vault's default curve, and a vote is one of two kinds:
+
+- The own vote: the delegation manager that a manager link names redeems that link (ADR 0033).
+  It now meets the curve check (ADR 0128), and it still has no window, no cap and no use flag.
+- The delegated vote: every other redemption, the owner's wallet included (ADR 0129). It meets
+  the cap, the curve, one admin's schedule and the window, and a link other than a manager link
+  is used once per quest.
+
+The owner's path, which skipped the curve, the cap, the window and the flag and let the wallet
+redeem, is gone. The manager link also carries three of the framework's caveats after
+`QuestVoteEnforcer` (ADR 0130), which bound every vote whatever version of the enforcer runs. They
+need no contract code, and the fork suites build the link with them. No error, selector, event or
+storage member changed, and `storage-layout/check.sh` passes against the committed baselines.
+
+`beforeHook` (`src/QuestVoteEnforcer.sol:537-578`) checks, in this order:
+
+1. The pause, the caller, the mode, a live delegate link, and the execution: the MultiVault as
+   target, a vote method, the wallet as receiver, 1 to 32 terms, one entry per term.
+2. A manager link's delegator is the wallet's voting account.
+3. Every vote deposits: `redeem` and `redeemBatch` revert `DelegateCannotRedeem` whoever redeems.
+4. A delegated vote stays under its cap, and every vote is on the default curve, read live.
+5. The entries and the domain. The own vote stops here.
+6. The schedule and the window; then, on a link other than a manager link, the use flag and
+   `DelegationUsed`.
+
+### Threat model checklist (security.md), for this change
+
+**Reentrancy: clean.** No external call is new: the own vote now reads `getBondingCurveConfig`,
+a `STATICCALL` that delegated votes already made. The use flag is still the only write, after
+every read. Every execution the enforcer accepts is a deposit, which pays the wallet nothing, and
+the three stock enforcers' hooks are `pure`.
+
+**Access control: clean.** The own vote needs a 128-byte link from `votingAccountOf(terms.wallet)`
+and `terms.manager` as the redeemer. Every other redeemer meets the delegated checks, the wallet
+included. `testFuzz_Wallet_HasTheOutcomeOfADelegate` runs one execution under two delegations
+with the same terms, one redeemed by the wallet and one by a delegate, at times around the window
+and for values up to twice the cap: both get the same outcome and the same revert data. A wallet
+that signed a manager link naming itself as the manager would cast own votes from its voting
+account, for itself, on the default curve and inside the domain, which it can already do from the
+wallet directly. The app builds the link with `delegate == terms.manager`, the wallet's
+delegation manager (L-1 of the manager-link pass).
+
+**Integer arithmetic: clean.** Nothing new.
+
+**Input validation: clean.** Every vote is a deposit (`DelegateCannotRedeem(redeemer, wallet)`)
+on the vault's live default curve (`CurveNotDefault(curveId, defaultCurveId)`,
+`CurveCountMismatch(curves, terms)`), for the wallet, on entries of the quest, inside the domain.
+A delegated vote also stays under its cap and inside one admin's window. The own vote's and the
+delegated vote's `DelegateCannotRedeem` sites are now one, so the contract raises its 35 errors
+from 39 sites, each pinned by a test that asserts its selector.
+
+**Front-running / MEV: one path closed.** In the Trail of Bits pass (M-1), a stolen signer of the
+delegation account deposited the owner's budget on a progressive curve after an accomplice bought
+the same term, and the accomplice sold into the raised price: 1 TRUST in, 2.635 out of a 5 TRUST
+budget. On the fork the same own vote on curve 2 now reverts `CurveNotDefault(2, 1)`, and the
+voting account's balance and the wallet's curve-2 shares stay as they were
+(`test_Fork_RevertWhen_OwnVoteIsOnAnotherCurve`). Curve 2 is the "Offset Progressive Curve" of the
+13579 registry, whose `count()` is 3 (read on 2026-12-22). A stolen signer can still deposit the
+owner's budget for the owner on the default curve within the link's domain: the Low of the
+manager-link pass, bounded by the budget.
+
+**Signature replay: unchanged.** The three caveats change the manager link's hash, and with it
+every delegate link that names it (ADR 0039). Members sign new manager links for v2 anyway, since
+the enforcer's address is in their terms.
+
+**Oracles / external data: unchanged.** The own vote reads the default curve live, as a delegated
+vote does, so a governance change of the default curve moves own votes too
+(`test_OwnVote_FollowsALiveDefaultCurveChange`).
+
+**DoS via unbounded loops: unchanged.** `_validateCurves` now also runs on own votes, over at
+most 32 term ids.
+
+**Upgradeability: the worst case narrows**, as the next section shows. The storage layout and the
+upgrade path are unchanged.
+
+**Events: unchanged.** `DelegationUsed` keeps its fields, and its `redeemer` is now the owner's
+wallet when the wallet redeems a delegation
+(`test_Fork_Wallet_VotesInTheWindowAndUsesTheDelegation`). The own vote still writes and emits
+nothing. No silent write.
+
+### What a hostile version can still do (ADR 0130)
+
+Every chain ends at a manager link, and the framework runs every caveat of every link on the
+execution, so a manager link that carries the four caveats bounds every vote through it. The
+three stock enforcers are not behind the proxy, and no upgrade changes them. On 2026-12-22 their
+code hashes were the same on 13579 and 1155, and the DM fork suite's `setUp` asserts them on the
+fork.
+
+The fork suite upgrades the proxy to `test/mocks/PermissiveEnforcerMock.sol`, whose every hook
+passes, then replays M-2 with a delegation from Max to Saulo signed before the upgrade
+(`test_Fork_APermissiveVersionCanOnlyDepositForTheOwner`). Saulo approves Max's voting account on
+the vault first, so the vault alone would take a deposit in his name:
+
+| Execution that Saulo's delegation manager redeems | Refused by |
+| --- | --- |
+| The voting account's whole balance sent to Saulo's wallet | `AllowedTargetsEnforcer:target-address-not-allowed` |
+| `transferOwnership(saulo)` on the voting account itself | `AllowedTargetsEnforcer:target-address-not-allowed` |
+| `redeem` of Max's shares | `AllowedMethodsEnforcer:method-not-allowed` |
+| `deposit` or `depositBatch` for Saulo's wallet | `AllowedCalldataEnforcer:invalid-calldata` |
+| `deposit` for Max's wallet | nothing: it lands |
+
+After the refusals the voting account keeps its balance and its owner. The control,
+`test_Fork_APermissiveVersionDrainsALinkWithoutTheCaveats`, runs the same version under a manager
+link that carries the enforcer alone, and the whole balance goes to Saulo's wallet.
+
+Such a version still lets any redeemer of a chain under a live manager link deposit the voting
+account's whole balance for the owner, on any term and curve, at any time and as often as the
+balance allows. The positions are the wallet's, which can withdraw them, and the loss is the
+vault's fees, the price rise a progressive curve hands to an earlier buyer, and the misplaced
+votes. `AllowedCalldataEnforcer` pins only the receiver, since `depositBatch` keeps its term ids
+and curve ids in arrays that no fixed offset reaches (ADR 0130). Watching the Timelock for 7 days
+stays the members' defense against such a version; since spec ADR 0132, those days exist only
+once the Safe raises the delay.
+
+The caveats bound only the chains whose manager link carries them. On this branch
+`buildManagerLink` (`packages/core/src/delegation/manager-link.ts`) still builds a manager link
+with the enforcer alone, `signManagerLink` and `delegateLinkOf` refuse any other, and `linkOwner`
+(`packages/core/src/delegation/chain-verification.ts`) accepts only `[QuestVoteEnforcer]` or
+`[QuestVoteEnforcer, TimestampEnforcer]`. The control test above therefore describes a manager
+link as the app builds it today (see "Open points").
+
+### The invariant campaign
+
+The handler gains an `ownVote` action: the wallet's delegation manager redeems the manager link on
+either quest, for up to ten caps, a deposit or a redemption, on the default curve or another, at
+any time. Its `delegated` action now draws the wallet among the redeemers, and another curve on
+one call in eight. Ten invariants hold over 128 runs of 256 calls, with no revert:
+
+| Invariant | Rule |
+| --- | --- |
+| `invariant_NoRedemption` (was `NoDelegatedRedemption`) | No redemption is accepted, whoever redeems (ADRs 0033, 0129) |
+| `invariant_NoVoteOffTheDefaultCurve` (new) | No vote is accepted on another curve (ADR 0128) |
+| `invariant_AnOwnVoteFollowsItsRules` (new) | An own vote is accepted exactly when the enforcer is unpaused and the execution deposits on the default curve |
+| `invariant_AnOwnVoteNeverSetsAFlag` (was `OwnerNeverSetsAFlag`) | An own vote sets no use flag (ADR 0033) |
+| The other six | As before: one use per delegation and quest; no delegated vote outside the window, above the cap or on an unlisted admin's schedule; no vote while paused; no flag cleared |
+
+`afterInvariant` checks that every run accepted delegated votes and own votes. The handler counts
+each own vote whose outcome differs from its rules, and an invariant asserts that the count is
+zero. It counts because Foundry treats a failed assertion inside a handler as one more revert
+while `fail_on_revert` is off, and the run still passes. A throwaway probe on forge 1.7.1 showed
+it: a handler whose every call fails its assertion gives "reverts: 10" over 10 calls and a passing
+invariant. The old handler's `assertTrue(accepted, "owner refused")` could therefore never fail a
+run (Info, fixed by the count).
+
+I-2 of the manager-link pass is partly met: the campaign casts own votes through a 128-byte link
+and checks they set no flag. A manager link redeemed by anyone but its manager is still pinned by
+unit tests only (`test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent`,
+`test_RevertWhen_WalletRedeemsTheManagerLinkBeforeTheWindow`).
+
+### Tests
+
+| Suite | Tests | Against `0918330a` |
+| --- | --- | --- |
+| `test/QuestVoteEnforcer.t.sol` | 197 (fuzz at 512 runs) | 184 before: 9 removed, 22 added |
+| `test/QuestVoteEnforcer.upgrade.t.sol` | 23 | unchanged |
+| `test/QuestVoteEnforcer.layout.t.sol` | 8 | unchanged |
+| `test/QuestVoteEnforcer.invariant.t.sol` | 10 invariants + 2 unit | 8 invariants before |
+| `test/fork/QuestVoteEnforcer.fork.t.sol` | 48 | 47 before: 3 owner tests replaced by 4 |
+| `test/fork/DeployQuestVoteEnforcer.fork.t.sol` | 24 | unchanged |
+| `test/fork/DelegationManager.fork.t.sol` | 33 | 29 before: 4 added |
+
+The unit tests follow the decisions:
+
+- ADR 0129. The wallet as redeemer votes inside the window and uses the delegation
+  (`test_Wallet_VotesInTheWindowAndUsesTheDelegation`). It is refused a second vote on the quest,
+  a vote after a delegate used the delegation, a vote outside the window, a vote with no schedule,
+  witnesses from two admins, a deposit above the cap or on another curve, and `redeem` and
+  `redeemBatch` (`DelegateCannotRedeem(wallet, wallet)`). A manager link that the wallet redeems
+  is delegated as well (`test_RevertWhen_WalletRedeemsTheManagerLinkBeforeTheWindow`).
+- ADR 0128. An own vote on another curve reverts `CurveNotDefault`, once and fuzzed over every
+  other curve id. A batch of two on the default curve passes, a batch with one other curve
+  reverts, and so does one with fewer curves than terms (`CurveCountMismatch(1, 2)`). After the
+  vault's default moves to curve 2, curve 1 reverts and curve 2 passes.
+- The tests of checks 1 to 3 that ran through the owner's path now run through a delegate in the
+  window (`test_Delegate_BatchOf32TermsPasses`, `test_Delegate_CounterTriplePasses`, the domain
+  and outside-the-quest refusals) or through the manager link
+  (`test_OwnVote_DomainEqualToTheQuestPasses`). `test_Owner_DomainEqualToTheDaoPasses` is deleted,
+  since `test_OwnVote_DaoDomainPasses` and `test_Delegate_DaoDomainVotesOnceOnEachQuest` cover it.
+
+In the enforcer fork suite, the wallet that redeems a delegation from its voting account votes
+inside the window, emits `DelegationUsed` with itself as redeemer and is refused the reuse. It is
+also refused after the closing, and refused `redeem` with `DelegateCannotRedeem(wallet, wallet)`
+even with the vault approval set to both; from the wallet directly it then votes and withdraws.
+Every manager link the DM suite builds or forges carries the four caveats, and
+`test_Fork_ManagerLink_CarriesTheFrameworksThreeCaveatsInOrder` checks them byte for byte against
+ADR 0130's table.
+
+### Gas
+
+`beforeHook` in the proxy's frame, read from `-vvvv` traces, before (`0918330a`, which matches the
+"Now" column of "The upgradeable enforcer and the DAO level") and now (`45fff16c`):
+
+| Path | Before | Now |
+| --- | --- | --- |
+| Unit, own vote through the manager link | 37,021 | 40,205 |
+| Unit, own vote, DAO domain | 39,141 | 42,325 |
+| Unit, own vote on a counter-triple | 37,916 | 41,100 |
+| Unit, own vote, two terms on the default curve | - | 42,640 |
+| Unit, own vote on another curve, refused | - | 30,271 |
+| Unit, owner, one deposit | 31,686 | no owner path |
+| Unit, owner, DAO domain | 32,912 | no owner path |
+| Unit, the wallet's vote, delegated | - | 107,600 |
+| Unit, the wallet's redemption, refused | - | 18,300 |
+| Unit, delegated, first use | 107,729 | 107,600 |
+| Unit, delegated with a live delegate link | 108,409 | 108,280 |
+| Unit, manager-link delegated, twice | 88,851 / 43,851 | 88,722 / 43,722 |
+| Unit, domain refused | 32,921 | 36,164 |
+| Unit, paused | 2,131 | 2,131 |
+| Unit, witnesses from two admins refused | 27,398 | 27,271 |
+| Unit, another DelegationManager refused | 10,854 | 10,854 |
+| Fork, the wallet's vote through a delegation (the owner's path before) | 37,984 | 132,226 |
+| Fork, delegated, cold vault reads | 132,355 | 132,226 |
+| Fork, relay chain (relay link + root link) | 132,341 + 76,855 | 132,212 + 76,726 |
+| Fork, own vote through the manager link, twice | 44,213 / 20,713 | 50,031 / 22,531 |
+
+The own vote's curve read costs 3,184 gas in the unit suite, and 5,818 cold or 1,818 warm on the
+fork. A delegated vote costs 129 less without the comparison with the wallet. The domain refusal
+now runs as a delegated vote, which reads the curve before the domain.
+
+Whole fork tests, before and now: a delegated vote 516,222 → 516,071, a relay chain 684,804 →
+684,546, and three voices in one call 1,207,416 → 1,269,271 (+5.1%), since the delegate's own
+voice there now runs as a delegated vote, with its window, schedule reads and flag. Against
+`1190023c`, ADR 0130 moves Z's eight relayed voices in one user operation, as the Brief test
+measures them around the operation, from 5,037,468 to 5,633,986 (+11.8%). It moves the DM suite's
+linked delegation from 1,612,663 to 1,960,875 (+21.6%), a whole test that also counts the suite's
+own storage of the longer links in `managerLinkOf`.
+
+The `redeemDelegations` frame of an own vote gives the on-chain cost of the three caveats, against
+`1190023c`: 352,482 → 420,667 for the first redemption of a transaction (+68,185) and 162,812 →
+223,497 for a later one (+60,685). Of the 60,685, the twelve hook calls spend 21,456 in their own
+frames: 3,197, 4,140 and 3,289 in the targets', methods' and calldata enforcers' `beforeHook`, and
+1,152, 1,218 and 1,240 in each one's `beforeAllHook`, `afterHook` and `afterAllHook`. The other
+39,229 are spent in the DelegationManager's own frame, where it encodes those calls and decodes
+and hashes the longer delegation. The first redemption also pays 7,500 for the three enforcers'
+cold accounts.
+
+Deployment (`forge test --gas-report`, unit suites): the implementation costs 3,405,019 gas for
+15,635 bytes of init code (3,427,081 and 15,737 before), and `forge build --sizes` gives 15,379
+bytes of runtime code (15,481 before), 9,197 under the EIP-170 limit. `initialize`, `setAdmin`,
+`pause`, `unpause` and `upgradeToAndCall` cost what the final reviewer pass recorded.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 113 files, no compiler or forge-lint warning |
+| `forge test` | 240 pass, 0 fail; the 3 fork suites skip without an RPC |
+| The fork suites, one file at a time, against a local `anvil --fork-url https://testnet.rpc.intuition.systems/http` (block 10,250,968) | `QuestVoteEnforcer.fork.t.sol` 48, `DeployQuestVoteEnforcer.fork.t.sol` 24, `DelegationManager.fork.t.sol` 33: 105 pass, 0 fail |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100% lines (196/196), statements (252/252), branches (49/49), functions (38/38) |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| `slither . --foundry-compile-all --filter-paths "dependencies\|test\|script"` | 39 results, no high: `uninitialized-local` 1 (`receiver_`; the `defaultCurveId_` result is gone), `unused-return` 2, `calls-loop` 2, `timestamp` 1, `assembly` 1, `naming-convention` 32, triaged as before |
+| `slither-check-upgradeability . QuestVoteEnforcer --proxy-name ERC1967Proxy --foundry-compile-all` | 12 detectors, 1 informational result, as before |
+| The same, with `--new-contract-name QuestVoteEnforcerV2Mock` | 26 detectors, 2 informational results, as before |
+
+### Open points
+
+- The app side of ADR 0130, outside `contracts/`: the core builds, signs and verifies manager
+  links with the enforcer alone ("What a hostile version can still do"), and the ADR also names
+  the publisher (`apps/web/src/delegation/publisher.server.ts`). They must build and accept the
+  four caveats, in ADR 0130's order and with its terms, before members sign v2 manager links.
+  `packages/core/src/delegation/revert-messages.ts` has no sentence for
+  `AllowedCalldataEnforcer:invalid-calldata`.
+- No `contract-reviewer` pass has covered this change yet.
+- This change touches none of the findings that earlier passes left open: U-5, R-8, R-11, R-12,
+  and F-1 to F-5.
+
+## The launch settings, `is subdomain of` and the Trail of Bits proofs (2026-12-22, spec ADRs 0131-0137)
+
+**Scope:** `src/QuestVoteEnforcer.sol` (`Config`, the namespaced struct, `initialize`,
+`SUBDOMAIN_OF_ID`, `_validateDomain` and their NatSpec), `script/DeployQuestVoteEnforcer.s.sol`,
+`script/RaiseUpgradeDelay.s.sol`, `storage-layout/`, the unit, upgrade, layout and fork suites, and
+the new `test/QuestVoteEnforcer.faults.t.sol` and `test/fork/MultiVault.fork.t.sol` with their mocks
+**Commits:** `dd007b0f` (ADR 0134), `9d9a66ff` (ADR 0132), `a64673cd` (ADRs 0131, 0133),
+`bc0ec0e5`, `1b67b498` and `db0593a9` (ADR 0135), and `7cb78bcc` (NatSpec only) on
+`feat/enforcer-v2`, measured against `fbb9bc43`
+**Toolchain:** forge 1.7.1, solc 0.8.23, Slither 0.11.5
+
+The enforcer gains one setting, and with it one change in what it accepts: a quest is one of the
+quests when `(quest, is subdomain of, collection)` exists (ADR 0134), where the check read
+`(quest, best of, collection)`, which a proposal no admin has scheduled also has. The user and
+Jérémy set the launch at their meeting of 2026-12-22 (ADRs 0131-0134), and the user accepted ADRs
+0135-0137 the same day. Besides ADR 0134, three of them reach this branch:
+
+- The DAO's Safe keeps the admin list (ADR 0133), besides the pause and the Timelock's three roles.
+- The Timelock's delay starts at 0, and the Safe raises it to 7 days with two transactions that a
+  new script prints (ADR 0132).
+- On 1155 the deploy script requires the Safe's signers to be exactly the three named, at any
+  threshold, and no module (ADR 0131), where it required a threshold of 2.
+
+ADR 0135 turns the Trail of Bits passes of the day into tests: a fault campaign, a fork suite of
+what the MultiVault decides for the enforcer, and one skipped proof per open finding.
+`audits/2026-12-22.md` owns the findings and where each one stands. ADRs 0136 (the ids pinned in the
+deploy script) and 0137 (one launch wallet in an encrypted keystore) are decided and not built: see
+"Open points".
+
+### What changed
+
+**`is subdomain of` (ADR 0134).** `Config` and the namespaced struct gain `subdomainOfId`, appended
+after `delegationManager` at slot 12: the struct grows from 384 to 416 bytes, no member moves, and
+both baselines in `storage-layout/` carry it. `initialize` refuses a zero id with `ZeroTermId`
+(`test_RevertWhen_InitializeSubdomainOfIsZero`), and `SUBDOMAIN_OF_ID()` returns it.
+`_validateDomain` computes `calculateTripleId(quest, subdomainOfId, collection)` where it used
+`bestOfId`, and still reverts `QuestNotInCollection(quest)`, whose selector is unchanged. The entry
+check keeps `best of`: a term that links the entry to the quest by `is subdomain of` is refused
+`NotAQuestEntry` (`test_RevertWhen_TermLinksTheEntryBySubdomainOf`). A proposal, `(quest, best of,
+collection)` alone, is refused to an own vote (`test_RevertWhen_OwnVoteIsOnAProposal`) and to a
+delegated vote, even inside an admin's window; the same delegated vote passes once the subdomain
+triple exists (`test_Delegate_AProposalVotesOnlyOnceItIsASubdomainOfTheQuests`, and its fork twin
+`test_Fork_AProposalVotesOnlyOnceItIsASubdomainOfTheQuests`). The fork suites create their own `is
+subdomain of` fixture atom until the graph script creates the real one. The deploy script reads
+`SUBDOMAIN_OF_TERM_ID` and refuses an id that is not an atom
+(`test_RevertWhen_SubdomainOfIsNotAnAtom`).
+
+**The delay starts at 0 (ADR 0132).** `UPGRADE_DELAY` is 0, so an upgrade lands in the block the
+Safe schedules it (`test_Launch_AnUpgradeLandsAsSoonAsTheSafeSchedulesIt`).
+`script/RaiseUpgradeDelay.s.sol` reads `TIMELOCK_ADDRESS` and prints, without sending, the Safe's
+two transactions: `schedule` of `updateDelay(7 days)` on the Timelock itself with its current delay,
+then `execute`, with the operation id the Timelock records. It refuses a Timelock that already waits
+7 days or more (`DelayAlreadyRaised`). The upgrade suite sends the two printed transactions back to
+back: the delay becomes 7 days, an upgrade scheduled with less is refused
+`TimelockInsufficientDelay`, and one scheduled with 7 days executes only once they have passed
+(`test_Launch_TheSafeRaisesTheDelayToSevenDaysThenAnUpgradeWaits`).
+
+**The Safe keeps the admin list (ADR 0133), and its signers are checked on 1155 (ADR 0131).** The
+script passes the Safe as `initialize`'s owner, and `ENFORCER_OWNER_ADDRESS` is gone. On 1155,
+`_checkSafe` keeps its refusals of an address with no code, a wallet upgraded with EIP-7702 and code
+that answers no threshold, and replaces `SafeThresholdTooLow` with two:
+
+- `SafeSignersDiffer(safe, expected, signers)` when the Safe's owners are not exactly
+  `SAFE_SIGNER_ADDRESSES`, in any order. Another, an extra or a repeated address is refused, and
+  so is an empty list (`test_RevertWhen_TheSafeHasAnotherSignerOnMainnet`,
+  `…HasAFourthSignerOnMainnet`, `…TheEnvironmentListsASignerTwiceOnMainnet`,
+  `…NoSignerIsGivenOnMainnet`).
+- `SafeHasModule(safe, module)` when the first page of `getModulesPaginated` is not empty: a module
+  executes through the Safe with no signature (L-1 of pass 3, F-1 of pass 2,
+  `test_RevertWhen_TheSafeHasAModuleOnMainnet`).
+
+A Safe at 1 of 3 and one at 2 of 3 both deploy (`test_Deploy_OnMainnetWithTheDaosOneOfThreeSafe`,
+`…WithATwoOfThreeSafe`). The script then logs the Safe's threshold, signers, singleton, guard and
+fallback handler, read from its storage, for the signers to compare with ADR 0131, which records
+the DAO's Safe `0x73AA…9658` as read on 2026-12-22. On testnet, which has no Safe,
+`SAFE_SIGNER_ADDRESSES` may stay unset (`test_Deploy_OnTestnetReadsNoSigner`).
+
+No error selector, event or role of the enforcer changed. The contract now has 39 functions in its
+coverage report, one more than before: `SUBDOMAIN_OF_ID`.
+
+### Threat model checklist (security.md), for this change
+
+**Reentrancy: clean.** No external call is new: `_validateDomain` makes the same two view calls to
+the MultiVault with another predicate id, and the use flag stays the only write, after every read.
+`RaiseUpgradeDelay` sends nothing, and the deploy script's new reads of the Safe run before its
+first broadcast.
+
+**Access control: the owner is now the Safe.** `setAdmin` and the two-step ownership transfer need a
+Safe transaction, where they needed one wallet's signature (pass 1's "Owner", fixed). At 1 of 3
+(ADR 0131), one signer's key still holds each of the Safe's powers: the pause, the admin list and,
+while the delay is 0, an upgrade in one block. `_authorizeUpgrade` passes for the Timelock only, as
+before. The Timelock changes its delay only through itself: the Safe cannot set it directly
+(`test_RevertWhen_TheSafeChangesTheDelayDirectly`), and once raised, a shorter delay waits the
+current one (`test_Timelock_DelayChangesOnlyAfterTheCurrentDelay`).
+
+**Integer arithmetic: clean.** Nothing new.
+
+**Input validation: one gap stays open.** The new id is checked non-zero by the contract and an atom
+by the script, as the others are. On 1155 the script still takes the collection, the DAO and the
+predicates from the environment, so a wrong `COLLECTION_TERM_ID` deploys an enforcer for other
+quests (L-2, open until ADR 0136 pins them;
+`test_OpenFinding_L2_RefusesAnotherCollectionOnMainnet` is skipped until then). The offsets are
+still not range-checked in `initialize` (pass 1's "Offsets"); the script passes constants.
+
+**Front-running / MEV: unchanged in kind.** Anyone can create `(quest, is subdomain of,
+collection)`, as anyone could create `(quest, best of, collection)`, so anyone can make a proposal
+one of the quests. That gives an own vote on it, which is the owner's choice inside its own domain,
+and no delegated vote: a delegated vote still needs one listed admin's shares on both dates and the
+window, which only an admin opens. ADR 0134 has the app create the triple when an admin schedules
+a quest. L-3 is unchanged: an admin holding two schedules of one quest opens the gap between them to
+delegates (`test_Fork_OpenFinding_L3_NoDelegatedVoteBetweenTwoSchedulesOfOneAdmin`, skipped).
+
+**Signature replay: unchanged.** No term names the predicate, so no signed delegation changes.
+
+**Oracles / external data: unchanged.** The subdomain triple is read for its existence, as `best of`
+was; no shares on it are read. The admins' positions on the schedule triples remain the only
+authority.
+
+**DoS via unbounded loops: unchanged.** The script's signer comparison runs over the Safe's owners
+and the environment's list, which it compares only at equal lengths.
+
+**Upgradeability: one member appended; the worst case is a fast upgrade.** `subdomainOfId` follows
+the append-only rule, `storage-layout/check.sh` passes, and the fault campaign upgrades to a
+version that appends one more member and checks every setting and that member across calls
+(`invariant_StorageSurvivesUpgrades`). A proxy initialized by an earlier version holds no
+`subdomainOfId`: upgraded to this code without a reinitializer, it would read 0 and refuse every vote
+with `QuestNotInCollection`, so it fails closed. The rehearsal and the launch both run the deploy
+script, which creates a new proxy (ADR 0136). While the delay is 0, a stolen signer key upgrades at once and members get no notice. ADR 0130's
+three caveats bound that version: no TRUST leaves a voting account, and every deposit lands on its
+owner's wallet ("What a hostile version can still do"). Nothing watches the Timelock yet.
+
+**Events: unchanged.** `initialize` writes `subdomainOfId` with the other settings, under
+OpenZeppelin's `Initialized`. No new state-changing function.
+
+### The proofs as tests (ADR 0135)
+
+**The fault campaign** (`test/QuestVoteEnforcer.faults.t.sol`) adapts the campaign that pass 1
+wrote after the existing one missed 7 of the 9 bugs it injected. Each call builds one vote: a delegation, a
+linked delegation or a manager link, on the DAO, the quests or one quest, FOR or AGAINST, under one
+of two admins' schedules, redeemed by the wallet, its delegation manager, a delegate or a
+sub-delegate, with at most one of twelve faults. The handler predicts the outcome from the rules,
+and ghost counters record every accepted vote that broke one. Other actions warp, list and delist an
+admin, disable a delegate link, move the default curve, pause and unpause, and upgrade the proxy, once to
+`test/mocks/QuestVoteEnforcerV3Mock.sol`, which appends a member at slot 13, and then to new copies
+of the same code. Eight invariants hold over 128 runs of 256 calls:
+
+| Invariant | Rule |
+| --- | --- |
+| `invariant_EveryVoteIsOnAnEntryOfOneOfTheQuestsInItsDomain` | No accepted vote is outside its domain, on a proposal, for another receiver, or on a term that is not an entry of its quest (ADRs 0005, 0031, 0134) |
+| `invariant_EveryVoteDepositsOnTheDefaultCurve` | No redemption and no other curve, whoever redeems (ADRs 0128, 0129) |
+| `invariant_DelegatedVotesKeepTheirLimits` | No delegated vote above its cap, on two admins' or an unlisted admin's schedule, or outside the window |
+| `invariant_ADisabledDelegateLinkNeverVotes` | ADR 0039 |
+| `invariant_AManagerLinkComesOnlyFromTheVotingAccount` | ADR 0033 |
+| `invariant_NothingIsAcceptedWhilePaused` | ADR 0110 |
+| `invariant_FlagsAreExactlyTheDelegatedUses` | The flags, read through `isUsed` and on the raw slot, are the delegated uses through a delegation, once per quest, never cleared |
+| `invariant_StorageSurvivesUpgrades` | Slots 0 to 12 but the two mappings keep their values, and so does the member the V3 mock appends |
+
+`afterInvariant` requires every run to accept delegated votes and own votes. The campaign also
+passes with `FOUNDRY_INVARIANT_FAIL_ON_REVERT=true`, with no revert in any action. The campaign's
+call metrics first showed a bug in the handler, not the contract: a `vm.prank` placed before
+`upgradeToAndCall(address(new QuestVoteEnforcer()), "")` went to the `new`, so every same-code
+upgrade reverted `NotTheTimelock` (651 reverts of `govern` in one campaign) and none ran. The handler now deploys first, and
+`test_HandlerUpgradesBothWays` checks both upgrades. Four more unit tests keep the handler honest:
+a clean vote passes on every path, each fault is refused with its own check's error, an own vote
+passes above the cap on either schedule, and a used delegation, a disabled delegate link, a
+delisted admin and the pause each refuse with their own error.
+
+**What the MultiVault decides** (`test/fork/MultiVault.fork.t.sol`, ADR 0135). The hook reads a
+vote's receiver, term ids and curve ids, and leaves the rest to the vault. Eight fork tests against
+13579 pin what it does, listed in `audits/2026-12-22.md`: an exact `msg.value`, no extra curve
+ids, the receiver's approval, no redemption for a deposit-only sender, no deposit of zero, and a
+batch that may name one term twice.
+
+**The open findings, skipped until fixed.** Each test asserts the fixed behavior and calls
+`vm.skip(true, reason)`, so the suites pass while the reason names the finding. Run unskipped on
+the fork, each one fails with "next call did not revert as expected", which proves the finding:
+
+| Finding | Test | Fixed by |
+| --- | --- | --- |
+| L-2 | `test_OpenFinding_L2_RefusesAnotherCollectionOnMainnet` (`DeployQuestVoteEnforcer.fork.t.sol`) | ADR 0136, in the deploy script |
+| L-3 | `test_Fork_OpenFinding_L3_NoDelegatedVoteBetweenTwoSchedulesOfOneAdmin` (`DelegationManager.fork.t.sol`) | The app, which redeems the old schedule before staking the new one; no decision yet |
+| I-1 | `test_Fork_OpenFinding_I1_OneDelegatedVotePerQuestEvenWithoutTheCaveatOnTheDelegation` (`DelegationManager.fork.t.sol`) | After the launch: a flag on the manager link, no decision yet |
+
+M-1 and M-2 were proven and fixed in the previous section, by
+`test_Fork_RevertWhen_OwnVoteIsOnAnotherCurve` and the two permissive-version fork tests.
+
+### Tests
+
+| Suite | Tests | Against `fbb9bc43` |
+| --- | --- | --- |
+| `test/QuestVoteEnforcer.t.sol` | 201 (fuzz at 512 runs) | 197: 4 added (ADR 0134) |
+| `test/QuestVoteEnforcer.upgrade.t.sol` | 29 | 23: 6 added (ADR 0132) |
+| `test/QuestVoteEnforcer.layout.t.sol` | 9 | 8: 1 added (slot 12) |
+| `test/QuestVoteEnforcer.invariant.t.sol` | 10 invariants + 2 unit | unchanged |
+| `test/QuestVoteEnforcer.faults.t.sol` | 8 invariants + 5 unit | new |
+| `test/fork/QuestVoteEnforcer.fork.t.sol` | 49 | 48: 1 added (ADR 0134) |
+| `test/fork/DeployQuestVoteEnforcer.fork.t.sol` | 31 + 1 skipped | 24: ADRs 0131-0134, and L-2 skipped |
+| `test/fork/DelegationManager.fork.t.sol` | 33 + 2 skipped | 33: L-3 and I-1 skipped |
+| `test/fork/MultiVault.fork.t.sol` | 8 | new |
+
+### Gas
+
+Not measured again. The domain check now reads `subdomainOfId`, a slot no earlier check of the call
+reads, where it read `bestOfId`, which the entry check had already read: an estimated 2,000 gas
+more per vote that reaches it (a cold `SLOAD` at 2,100 against a warm one at 100, EIP-2929), own
+votes included. The implementation's size changed by the new getter and setting only.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 118 files, no compiler or forge-lint warning |
+| `forge test` | 264 pass, 0 fail; the 4 fork suites skip without an RPC |
+| The fork suites, one file at a time, against a local `anvil --fork-url https://testnet.rpc.intuition.systems/http` (block 10,255,712) | `QuestVoteEnforcer.fork.t.sol` 49, `DeployQuestVoteEnforcer.fork.t.sol` 31, `DelegationManager.fork.t.sol` 33, `MultiVault.fork.t.sol` 8: 121 pass, 0 fail, 3 skipped (L-2, L-3, I-1) |
+| `FOUNDRY_INVARIANT_FAIL_ON_REVERT=true forge test --match-path test/QuestVoteEnforcer.faults.t.sol` | 13 pass; no revert in 8 × 128 × 256 calls |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (256/256), branches (49/49), functions (39/39); `script/RaiseUpgradeDelay.s.sol` 100%; the deploy script runs in the fork suites only |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| `slither . --foundry-compile-all --filter-paths "dependencies\|test\|script"` | 40 results, no high: `naming-convention` 33 (the one new result is `SUBDOMAIN_OF_ID`, named like the other getters of the settings), `uninitialized-local` 1, `unused-return` 2, `calls-loop` 2, `timestamp` 1, `assembly` 1, triaged as before |
+| `slither-check-upgradeability . QuestVoteEnforcer --proxy-name ERC1967Proxy --foundry-compile-all` | 12 detectors, 1 informational result, as before |
+| The same, with `--new-contract-name QuestVoteEnforcerV2Mock` | 26 detectors, 2 informational results, as before |
+| The same, with `--new-contract-name QuestVoteEnforcerV3Mock` (new) | 26 detectors, 2 informational results, both `initialize-function`: the proxy runs `initialize` inside its deployment, and the V3 mock's `initializeV3` runs through `upgradeToAndCall` |
+
+### Open points
+
+- ADR 0136 is not built: the deploy script still takes every id from the environment on 1155 (L-2).
+  The ids are pinned once the graph script has created them and the user has reviewed them, first
+  on 13579 for the rehearsal, then on 1155.
+- ADR 0137 is not built: the deploy script still reads `DEPLOYER_PRIVATE_KEY`, and the graph script
+  still signs through OWS.
+- `packages/core/scripts/write-enforcer-manifest.ts` (branch `feat/dao-domain-core`) still expects a
+  7-day delay; it must follow ADRs 0131-0133 before it writes the 1155 manifest.
+- L-3 and I-1 stay open with their skipped proofs; the offsets' range check, F-5, U-5 and R-8 are
+  unchanged. Nothing watches the Timelock, the pause or the admin list yet.
+- No `contract-reviewer` pass has covered this change yet.
+
+## Reviewer pass of the assembled branch (2026-12-22, commit `ec440a1b`)
+
+**Reviewed:** 2026-12-22
+**Commit:** `ec440a1b` on `feat/enforcer-v2` (draft pull request #100); its `contracts/` tree is
+that of `73299ed2`, since `ec440a1b` only adds ADR 0138
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `git diff 22007787..HEAD -- contracts/` (22 files, ADRs 0128-0130 and 0131-0137):
+`src/QuestVoteEnforcer.sol`, read whole, `script/DeployQuestVoteEnforcer.s.sol`,
+`script/RaiseUpgradeDelay.s.sol`, `storage-layout/`, the unit, upgrade, layout, invariant and fault
+suites, the four fork suites and their mocks, read against ADRs 0121, 0128-0136 and 0138
+**Toolchain:** forge 1.7.1, solc 0.8.23, Slither 0.11.5; OpenZeppelin 5.0.2
+
+The pass found no critical or high issue, and nothing to change in `src/`: `beforeHook`,
+`_validateDomain`, `initialize` and the namespaced struct do what ADRs 0121, 0128, 0129, 0133 and
+0134 say. One medium finding is in the raise of the delay (A-1): an operation the Safe schedules
+while the delay is 0 and leaves unexecuted stays executable at once after the raise, so ADR 0132's
+"the delay guards itself" holds only for operations scheduled after the raise. The deployment of
+2026-12-28 runs at a delay of 0, where A-1 changes nothing; it is fixed or accepted in writing
+before the Safe sends the raise. Three low findings: the fault campaign does not hold a delegated
+vote to its admin's shares on the default curve, so an enforcer that reads a fixed curve, or no
+shares at all, passes it (A-2); L-2's skipped proof accepts any revert (A-3); on 1155 the deploy
+script recognizes the Safe by what its code answers, and takes the MultiVault from the environment
+(A-4). Three informational ones follow (A-5 to A-7). Every check below ran and passed, and none
+changed a file of the branch: the proofs and the mutants ran on copies outside the repository.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 118 files, solc 0.8.23, no compiler or forge-lint warning |
+| `forge test` | 264 pass, 0 fail: `QuestVoteEnforcer.t.sol` 201, `QuestVoteEnforcer.upgrade.t.sol` 29, `QuestVoteEnforcer.layout.t.sol` 9, `QuestVoteEnforcer.invariant.t.sol` 12 (10 invariants, 2 unit), `QuestVoteEnforcer.faults.t.sol` 13 (8 invariants, 5 unit); the 4 fork suites skip without an RPC |
+| The fork suites, one file at a time, with `INTUITION_TESTNET_RPC=http://127.0.0.1:8545`, a local anvil fork of 13579 (block 10,255,712) | `QuestVoteEnforcer.fork.t.sol` 49, `DeployQuestVoteEnforcer.fork.t.sol` 31 and 1 skipped (L-2), `DelegationManager.fork.t.sol` 33 and 2 skipped (L-3, I-1), `MultiVault.fork.t.sol` 8: 121 pass, 0 fail, 3 skipped |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (256/256), branches (49/49), functions (39/39); `script/RaiseUpgradeDelay.s.sol` 100% (26/26, 27/27, 1/1, 4/4); the deploy script 0% there, since its suite is a fork suite |
+| `storage-layout/check.sh` | Both baselines match, exit 0; `cast index-erc7201 intuition-box.storage.QuestVoteEnforcer` gives `STORAGE_LOCATION` |
+| `slither . --foundry-compile-all --filter-paths "dependencies\|test\|script"` | 40 results from 101 detectors on 118 contracts, no high: `naming-convention` 33, `uninitialized-local` 1, `unused-return` 2, `calls-loop` 2, `timestamp` 1, `assembly` 1, triaged as in the previous sections |
+| `slither-check-upgradeability . QuestVoteEnforcer --proxy-name ERC1967Proxy --foundry-compile-all` | 12 detectors, 1 informational result (`initialize-function`), exit 0 |
+| The same, with `--new-contract-name QuestVoteEnforcerV2Mock` | 26 detectors, 2 informational results, exit 0 |
+| The same, with `--new-contract-name QuestVoteEnforcerV3Mock` | 26 detectors, 2 informational results, both `initialize-function`, exit 0 |
+| `slither . --print vars-and-auth`, on a copy | `beforeHook` is conditioned on the DelegationManager, `upgradeToAndCall` and `_authorizeUpgrade` on the Timelock, `pause` and `unpause` on the pauser. `setAdmin` and the ownership functions show no condition because OpenZeppelin's `_checkOwner` reads `_msgSender()`, which the printer does not follow; `onlyOwner` guards them |
+| `forge test --gas-report --no-match-path 'test/fork/*'`, `forge build --sizes` | 264 pass; the numbers are under "Gas" |
+| The three skipped proofs, unskipped on a copy, on the fork | Each fails "next call did not revert as expected" (L-2, L-3, I-1): the three findings are open, and each test fails for its own. A-3 and A-5 cover what two of them would do after a fix |
+| Seven mutants of `src/`, on copies | M3 (an own vote skips the curve check), M4 (the domain reads `best of`) and M6 (the owner's path restored) fail the fault campaign. M1 (schedule shares read on curve 1), M2 (no holding check), M5 (no `ScheduleTripleNotPositive`) and M7 (every vote on the DAO domain refused) pass it; M2, M5 and M7 fail unit tests, M1 fails none (A-2) |
+| The reviewer's proofs, on a copy | `ReviewerPendingOperation.t.sol`: 3 pass (A-1). `ReviewerScheduleCurve.t.sol`: 2 pass, both fail under M1 and one under M2 (A-2). The fault campaign with A-2's oracle line: 13 pass, and it fails under M1 and under M2 |
+
+### Read against the ADRs
+
+- **`beforeHook`** (`src/QuestVoteEnforcer.sol:554-595`). The pause, then the caller (ADRs 0110,
+  0122), then the mode, the terms and the delegate link (ADR 0039), then check 1 (target, method,
+  receiver, 1 to 32 terms) and the length of the arguments. A manager link must come from the
+  wallet's voting account (ADR 0033), and every redeemer deposits only (ADR 0129). The own vote is a
+  manager link redeemed by the manager its terms name; every other redeemer, the wallet included,
+  is held to the cap (ADR 0129). The default curve, read live, binds every vote, the own vote
+  included (ADR 0128). Then the entries, the domain, and for a delegated vote one admin's schedule
+  on that same curve and the window (ADR 0121). The flag is set only through a delegation, never on
+  a manager link (ADR 0033). As the ADRs say.
+- **`_validateDomain`** (`:744-754`). `(quest, is subdomain of, collection)` must exist, then the
+  domain is the quest, the collection or the DAO (ADRs 0112, 0134); both refusals keep their
+  selectors. It runs before the own vote returns (A-7).
+- **`initialize`** (`:327-373`). It refuses a zero address, a DelegationManager with no code, a
+  zero id (the new one included), more than 16 admins, and a DAO or a collection that does not
+  exist; OpenZeppelin's `__Ownable_init` refuses a zero owner. It is `initializer`, run inside the
+  proxy's deployment, and the implementation's constructor disables initializers.
+- **The namespaced struct** (`:134-150`). `subdomainOfId` is appended at offset 12, after
+  `delegationManager`; no member moved, and both baselines and
+  `test_Layout_SubdomainOfIsAppendedAtOffset12` agree.
+- **The deploy script, against ADRs 0131-0133 and 0138.** On 1155 the owners are exactly the three
+  signers, at any threshold, with no module (ADR 0131). The Safe is the owner, the pauser and the
+  Timelock's only proposer, canceller and executor, and the Timelock has no admin (ADRs 0132,
+  0133); the delay is 0 (ADR 0132). For ADR 0138: every check of `deploy` runs before the broadcast
+  (`script/DeployQuestVoteEnforcer.s.sol:145-163` against `:167`), and the deploying account keeps
+  no role (`:170`, `:172`). `run` still reads `DEPLOYER_PRIVATE_KEY` (`:114`), as known.
+- **`RaiseUpgradeDelay`, against ADR 0132.** The two transactions are right when nothing else is
+  queued: `schedule` of `updateDelay(7 days)` with the current delay, then `execute`, refused once
+  the delay is 7 days. A-1 covers an operation already queued.
+- **The fault campaign's oracle.** It judges each accepted vote against the rules and requires every
+  run to accept own and delegated votes; it never judges a refusal. Of the rules a delegated vote
+  keeps, it models all but one: the witnessed admin's shares on the default curve (A-2).
+- **NatSpec and custom errors.** Every external and public function and every event of `src/` and
+  of both scripts has NatSpec. No `require` with a string in `src/`, `script/`, the mocks or the
+  test utilities, no `TODO` and no `console.log` in `src/`, no em or en dash in the changed
+  sources. One statement is wrong: `RaiseUpgradeDelay`'s "From then on every upgrade, and every
+  later change of the delay, waits the 7 days" (A-1).
+
+### Threat model (security.md), for this diff
+
+**Reentrancy: clean.** The hook's external calls are `view` calls, compiled as `STATICCALL`, to the
+MultiVault (`getBondingCurveConfig`, `calculateTripleId`, `getCounterIdFromTripleId`,
+`isTermCreated`, `getVaultType`, `calculateAtomId`, `getShares`) and to the DelegationManager
+(`disabledDelegations`); the one write, the flag, follows them (`src/QuestVoteEnforcer.sol:593`).
+`RaiseUpgradeDelay` sends nothing, and the deploy script reads everything before its broadcast.
+
+**Access control: as ADRs 0131-0133 say, and one gap in the raise.** `beforeHook` answers the
+canonical DelegationManager only; `setAdmin` and the two-step ownership transfer answer the Safe,
+and `renounceOwnership` reverts; `pause` and `unpause` answer the pauser, the Safe;
+`_authorizeUpgrade` answers the Timelock only, whose only proposer, canceller and executor is the
+Safe and which has no admin. At 1 of 3, one signer key holds each of these powers (ADR 0131). An
+operation queued before the raise keeps its zero delay after it (A-1).
+
+**Integer arithmetic: clean.** No `unchecked` and no division; the window is written without
+subtraction and the parser is bounded; the diff adds no arithmetic.
+
+**Input validation: clean in the contract, two gaps in the deploy script.** `initialize` checks
+every id, address and count as listed above, and the hook verifies every witness of `_args` against
+the vault. On 1155 the script takes the ids (L-2, known), the Safe and the MultiVault (A-4) from the
+environment. The offsets are still not range-checked in `initialize` (known).
+
+**Front-running / MEV: unchanged.** The only order dependence is still the first use among a
+delegate and its sub-delegates. Anyone can create `(quest, is subdomain of, collection)`, which
+gives no delegated vote without an admin's window. A queued Timelock operation is public, and only
+the Safe executes it.
+
+**Signature replay: unchanged.** No new signed payload; ADR 0134 changes no term.
+
+**Oracles / external data: unchanged authority, one untested rule.** The listed admins' shares on
+the schedule triples, on the vault's default curve read live (ADR 0121), stay the only authority. A
+compromised admin opens or shifts windows and moves no TRUST, and the Safe removes it with
+`setAdmin(admin, false)`. No test fails when the shares are read on a fixed curve (A-2).
+
+**DoS via unbounded loops: clean.** The hook's loops are bounded by `MAX_TERMS_PER_CALL` (32),
+`initialize`'s by `MAX_INITIAL_ADMINS` (16); the script compares three signers with three.
+
+**Upgradeability: clean in the code, one gap in the raise.** The storage is ERC-7201 and
+append-only (`check.sh`, the layout test, both `slither-check-upgradeability` runs); the
+constructor disables initializers; `initialize` runs once, inside the proxy's deployment;
+`_authorizeUpgrade` and the V3 mock's `reinitializer(3)` pass for the Timelock only; a delegation
+signed before an upgrade still votes after it (`invariant_StorageSurvivesUpgrades` and the upgrade
+suite). A compromised Safe can do what ADRs 0130-0133 say, bounded by ADR 0130's three caveats,
+which the DM fork suite checks byte for byte. A-1 adds that an operation it queued before the raise
+skips the 7 days after it.
+
+**Events: every write emits, and one ABI change is unrecorded (A-6).** `SettingsInitialized` in
+`initialize`, `AdminSet` in `_setAdmin`, `DelegationUsed` after the flag, and OpenZeppelin's
+`Initialized`, `OwnershipTransferStarted`, `OwnershipTransferred`, `Paused`, `Unpaused` and
+`Upgraded`. `SettingsInitialized`'s topic changed with `Config`.
+
+### Gas
+
+`forge test --gas-report`, unit suites: the implementation's deployment costs 3,424,069 gas for
+15,723 bytes of init code (3,405,019 and 15,635 at ADRs 0128-0130), and `forge build --sizes` gives
+15,467 bytes of runtime code (15,379), 9,109 under the EIP-170 limit. In the implementation's frame,
+`beforeHook` costs from 1,502 to 151,493 gas, median 37,100, over 150,825 calls; `initialize` at
+most 364,768 (342,233 at the final reviewer pass: one more setting, a cold `SSTORE`); `setAdmin` at
+most 26,683, `pause` 25,880, `unpause` 8,761; `upgradeToAndCall` at most 42,507, where the V3 mock's
+`initializeV3` writes the member it appends. The Timelock's `schedule` costs at most 56,321,
+`execute` 66,877, `updateDelay` 21,638.
+
+`beforeHook` in the proxy's frame, from `-vvvv` traces, against the "Now" column of the ADRs
+0128-0130 section: an own vote on the DAO domain (`test_OwnVote_DaoDomainPasses`) 42,325 → 44,281,
+the wallet's delegated vote (`test_Wallet_VotesInTheWindowAndUsesTheDelegation`) 107,600 → 109,556,
+a delegate's first use (`test_Delegate_VotesInTheWindowAndUsesTheDelegation`) 107,600 → 109,556.
+Also: an own vote on the quest's domain 42,147, a delegated vote on a counter-triple 110,451, an own
+vote on a proposal, refused, 39,562. The 1,956 gas more per vote confirms the previous section's
+estimate for the cold `SLOAD` of `subdomainOfId`.
+
+### Code maturity, against the final reviewer pass's scorecard
+
+Decentralization falls from Moderate (2) to Weak (1) for the launch: one signer key of three
+upgrades the enforcer in one transaction, with no notice (ADRs 0131, 0132), bounded by ADR 0130. It
+returns to Moderate once the Safe has raised the delay, after A-1, and its threshold. Testing stays
+Moderate (2): 264 unit and 121 fork tests and two campaigns, but the campaign misses one rule (A-2)
+and no CI job runs any suite (U-5). The other ratings are unchanged; the average is 2.6 of 4.
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| A-1 | Medium | `script/RaiseUpgradeDelay.s.sol:7-13` (NatSpec) and `:58-78` (`transactions`); ADR 0132, lines 27-28 ("the delay guards itself"); security.md, "Upgradeability" | OpenZeppelin 5.0.2's `execute` requires only that an operation is ready (its timestamp has passed), and `updateDelay` sets the delay of operations scheduled afterwards, never of those already queued. While the delay is 0, an operation the Safe schedules is ready in the same block, and it stays ready until executed or cancelled. One left queued (a signer schedules and stops, a batch is half sent, a stolen key queues a hostile upgrade or `updateDelay(0)` and waits) still executes at once after the script's two transactions, with `getMinDelay()` reading 7 days, by one signature at 1 of 3. Members who read the delay as 7 days of notice get none. Proven on a copy (`ReviewerPendingOperation.t.sol`): a queued `upgradeToAndCall` to a permissive version lands, and a queued `updateDelay(0)` brings the delay back to 0, both right after the raise; a `cancel` first restores the notice | Before printing the raise, the script lists the Timelock's `CallScheduled` ids with no `CallExecuted` and no `Cancelled` (`vm.eth_getLogs` from the deployment block, or `cast logs`), and refuses while one is queued, or prints a `cancel(id)` for each before `schedule`, in the same Safe batch. Correct the NatSpec; record the rule in a new ADR that amends ADR 0132, and in security.md; R-8's view of the Timelock shows every ready operation never executed. Take the salt as a parameter: with the fixed zero salt, a second raise after a later lowering reverts `TimelockUnexpectedOperationState`. The deployment, at a delay of 0, does not wait for it; the raise does |
+| A-2 | Low | `test/QuestVoteEnforcer.faults.t.sol:471` (`_checkThePath`), with `:255-258` (`setCurve`) and `:651` (`_date`); `test/QuestVoteEnforcer.t.sol:1624-1632` | ADR 0121 counts a schedule on the default curve only, and `_scheduleDate` reads the live default (`src/QuestVoteEnforcer.sol:791`). The campaign moves the default to curve 2 on one call in ten while every schedule is held on curve 1, so each delegated vote in that state must be refused `ScheduleNotHeld`; the oracle checks two admins, an unlisted admin, the cap and the window, not the shares. M1, which reads curve 1 whatever the default, passes both campaigns, the 201 unit tests and the 29 upgrade tests; M2, with no holding check, passes both campaigns and fails 3 unit tests; M7, which refuses every vote on the DAO domain, passes the fault campaign, which never judges a refusal. The fork suites never move 13579's default curve. A version that reads a fixed curve would ship unseen and count schedules on a curve governance retired; "The handler predicts the outcome from the rules" says more than the handler does | In `_checkThePath`, count a delegated vote whose witnessed admins do not hold both dates on `_before.defaultCurve` (one line and a helper: the patched campaign passes on this code and fails under M1 and M2 with "two admins or an unlisted one"), and add a fault "a listed admin who holds none of the dates it names". Add the unit pair: the default moved to 2, refused `ScheduleNotHeld` with the schedule on curve 1, accepted with it on curve 2 (both fail under M1). Optionally count the refusals of votes the handler predicts valid |
+| A-3 | Low | `test/fork/DeployQuestVoteEnforcer.fork.t.sol:494` (`test_OpenFinding_L2_RefusesAnotherCollectionOnMainnet`) | The proof expects any revert (`vm.expectRevert()`), and the call it guards also carries the suite's fixture DAO and `is subdomain of` ids and the testnet vault, which pinned 1155 values refuse first. Unskipped today it fails for the right reason, since the deployment succeeds. Unskipped after a fix, it passes whether or not the collection is checked: on a copy whose script pins only the DAO id on 1155, it passes with the collection unchecked | Expect the fix's exact revert, its selector with `COLLECTION_TERM_ID` and the id, and give every other setting its pinned 1155 value, with `vm.mockCall` on `isAtom`, `isTermCreated` and `getVaultType` where the testnet fork lacks the term. It is the only bare `vm.expectRevert()` in `test/` |
+| A-4 | Low | `script/DeployQuestVoteEnforcer.s.sol:102`, `:117`, `:163`, `:190-192`, `:214-224`; ADR 0136 ("beside the MultiVault and the DelegationManager it already names") | On 1155 the script names the DelegationManager but takes `SAFE_ADDRESS` and `MULTIVAULT_ADDRESS` from the environment, and `_checkSafe` recognizes the Safe by what its code answers (`getThreshold`, `getOwners`, `getModulesPaginated`). A typo holds no code and is refused. But anyone can deploy a Safe proxy listing the three signers on another singleton, or a contract that answers those three calls; given as `SAFE_ADDRESS` (an address-poisoning lookalike of `0x73AA...9658`, a pasted address, a changed `.env`), it passes, and its holder becomes the owner, the pauser and the Timelock's only proposer and executor, upgrading at once while the delay is 0, within ADR 0130's bounds. The singleton, guard and fallback handler that ADR 0131 records are logged after the deployment, never compared. A wrong vault fails closed (`InvalidTarget` at `src/QuestVoteEnforcer.sol:690`, and the manager link's `AllowedTargetsEnforcer`) | On 1155, pin `SAFE_ADDRESS` to `0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658` and `MULTIVAULT_ADDRESS` to `0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e` beside ADR 0136's ids, or compare the singleton (`0xfb1bffC9d739B8D520DaF37dF666da4C687191EA`), the guard (none) and the fallback handler (`0x017062a1dE2FE6b99BE3d9d37841FeD19F573804`) before the broadcast. Same class as L-2: one change closes both |
+| A-5 | Info | `test/fork/DelegationManager.fork.t.sol:745-762` (`test_Fork_OpenFinding_L3_NoDelegatedVoteBetweenTwoSchedulesOfOneAdmin`); the L-3 row of "The open findings, skipped until fixed" | The proof expects the enforcer's `OutsideDelegationWindow` while the admin holds both schedules, and its NatSpec and the table name an app fix (redeem the old schedule before staking the new one), which leaves the enforcer accepting that state. Unskipped today it fails for the right reason, but no app fix makes it pass, so it stays skipped once L-3 is fixed | Decide L-3's fix by an ADR. If the app fixes it, its proof goes to the app's tests and this test pins today's acceptance as a documented property; if the enforcer does (a longest session in `_validateWindow`, for example), the test stands |
+| A-6 | Info | This file, "The launch settings, `is subdomain of` and the Trail of Bits proofs", "What changed" ("No error selector, event or role of the enforcer changed") | `Config` gained `subdomainOfId`, so `SettingsInitialized`'s topic changed from `0x349f3f96f6e86ec37bf945920364848f39cfc30424cf85abce4336d1e5bbd266` to `0x9c2034bf695b017fcf94ab3e0785aaf3406e823ded12ad4e6bd5b9cbe1ab8081`, and `initialize`'s selector from `0x7c631dca` to `0xdcd2a39f`; `SUBDOMAIN_OF_ID()` is `0xc3c09bd3`. No file in `apps/` or `packages/` on this branch reads them; a manifest writer or an indexer built on the earlier ABI misses the event | `write-enforcer-manifest.ts` (`feat/dao-domain-core`) reads the new ABI, as it already must follow ADRs 0131-0133 |
+| A-7 | Info | `src/QuestVoteEnforcer.sol:588-589`; ADR 0134, "Consequences" | ADR 0134 names delegated votes only ("gets no delegated vote"), and `_validateDomain` runs before the own vote returns, so an own vote through the delegation account on a quest without `(quest, is subdomain of, Intuition.box Quest)` is refused `QuestNotInCollection` too (`test_RevertWhen_OwnVoteIsOnAProposal`). The code is the stricter reading; a runbook drawn from the ADR's words would miss it | The graph script creates the claim for both mainnet quests before the first vote through the enforcer, own votes included; the next ADR on domains says so |
+
+Open from earlier passes, unchanged at `ec440a1b`: L-2, L-3 and I-1 with their skipped proofs, the
+offsets' range check, F-4, F-5, U-5 and R-8. ADR 0138 superseded ADR 0137 during this pass, and
+neither is built: `run` reads `DEPLOYER_PRIVATE_KEY` and broadcasts with it
+(`script/DeployQuestVoteEnforcer.s.sol:114`, `:167`), where ADR 0138 broadcasts as the sender that
+`--browser` connects.
+
+### Verdict
+
+**PASS** for the deployment of 2026-12-28: no finding is in `src/`, and none changes the code the
+deployment ships. A-1 is fixed, or accepted in writing, before the Safe sends the raise of the
+delay. A-3 and A-4 belong with ADR 0136's build, which the deployment already waits for; A-2 is a
+change to the tests only. Mainnet still needs ADR 0136's pinned ids, ADR 0138's build and the
+user's confirmation in the session.
+
+## Reviewer pass of the deploy script's 1155 pins (2026-12-22, commit `4b46ed21`, spec ADR 0140)
+
+**Reviewed:** 2026-12-22
+**Commit:** `4b46ed21` on `feat/enforcer-v2`, every line number below at that commit. The branch
+has since moved to `9bcdebdb`; the deploy script's only change after `4b46ed21`, in `8b7bbbaf`,
+makes one NatSpec line of `UPGRADE_DELAY` two, so the script's lines after 85 move down by one
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `git diff 33733561..4b46ed21` (11 files, ADR 0140, ADRs 0138 and 0139 amended):
+`script/DeployQuestVoteEnforcer.s.sol`, read whole, `test/DeployQuestVoteEnforcer.t.sol`,
+`test/fork/MainnetLaunch.fork.t.sol`, `test/fork/DeployQuestVoteEnforcer.fork.t.sol`, the deleted
+`test/mocks/SafeMock.sol`, `.env.example` and `audits/2026-12-22.md`, read against ADRs 0131, 0134,
+0136 and 0138-0140; `src/` is unchanged. Every run used a copy of the committed tree
+(`git archive 4b46ed21 contracts`)
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, forge-std 1.11.0, OpenZeppelin 5.0.2
+
+The pins do what ADR 0140 says whenever the EVM runs with chain id 1155: the ten settings, the
+Safe and the admin list are compared with the script's constants before any chain read, then the
+chain is checked, then the Safe, then the account `--sender` names broadcasts. Each dropped pin,
+and the pins moved after the chain reads, fail a test with the exact error. L-2, A-3 and A-4 are
+closed, and A-7 is handled in ADR 0139. One low finding is new: `forge script` lets the command
+line or the environment set the EVM's chain id, which the script reads to know it is on 1155,
+while forge signs for the RPC's chain; a run against 1155 with `EXPECTED_CHAIN_ID` and the EVM's
+chain id both set to 13579 skips the pins and the Safe check and deploys with the environment's
+settings (B-1, proven on a local fork, fix prototyped). One low finding predates this commit: the
+fault campaign's liveness check fails about one run in eight, by chance and not by an enforcer
+defect (B-2). Five informational ones follow (B-3 to B-7). No file of the branch changed but this
+one: the proofs, the mutants and the local fork ran on copies outside the repository.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 119 files, solc 0.8.23, no compiler or forge-lint warning |
+| `forge test`, no RPC | First run: 280 pass, 1 fail, `invariant_FlagsAreExactlyTheDelegatedUses` with "no delegated vote accepted in this run" (B-2). With `cache/invariant` removed: 281 pass, 0 fail, the five fork suites skipped; `DeployQuestVoteEnforcer.t.sol` is 17 of them |
+| The fault campaign, 17 runs with an empty failure cache (the first `forge test`, then the suite alone) | 2 fail, 15 pass (B-2). Seed `0xea5ef9ba56e71cb8643d42e63eab9a28255711f8241f76e2d111443880f24074` fails every time; after a failure, the cached shrunk sequence fails every later run (8 of 8) until `cache/invariant` is removed |
+| That seed's failing run, replayed call by call with a log per vote, and a model of the handler's state run over the same 257 calls | 36 clean delegated attempts, all refused, each while the model has a path closed; no acceptance in a closed state (B-2) |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | 281 pass; `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (256/256), branches (49/49), functions (39/39); `script/RaiseUpgradeDelay.s.sol` 100%; the deploy script 27/102 lines and 14/33 branches from the no-fork suite alone |
+| `forge coverage --match-contract "DeployQuestVoteEnforcer\|MainnetLaunch"`, both RPCs set | 46 pass; the deploy script 100% lines (102/102), statements (154/154), branches (33/33), functions (9/9) |
+| `MainnetLaunch.fork.t.sol`, `INTUITION_MAINNET_RPC=https://rpc.intuition.systems/http` | 11 pass at block 12,848,864, 11 pass at 12,849,610 |
+| `DeployQuestVoteEnforcer.fork.t.sol`, `INTUITION_TESTNET_RPC` the public 13579 RPC | 18 pass |
+| Both `test_Run_*` tests in one invocation, both RPCs set | 2 pass, three times (B-5) |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| The deploy script on a local anvil fork of 1155 (block 12,848,864), the Safe impersonated | Before the Safe's graph batch: refused `NotAnAtom("SUBDOMAIN_OF_TERM_ID", 0x8231…2eea)`. After the batch, sent as the Safe: the simulation logs the pinned settings, and `--sender 0xc634…d551 --unlocked --broadcast --slow` creates the implementation, the Timelock and the proxy from the sender at its nonces 2409 to 2411, at the addresses `cast compute-address` gives, each transaction with chain id 1155; the proxy holds the ten pinned settings and the Safe as owner, pauser and only admin, and the deployer is no admin |
+| B-1 on the same fork | `EXPECTED_CHAIN_ID=13579` and `FOUNDRY_CHAIN_ID=13579`, 1155 settings in the environment and `SAFE_ADDRESS=0x…bEEF`: the log says "chain id 13579" with no pinned line, forge broadcasts for chain 1155, and the enforcer's owner, pauser and Timelock proposer are `0x…bEEF`, an app admin is listed and the Safe is not. With the prototype fix: refused `WrongChain(1155, 13579)` under `FOUNDRY_CHAIN_ID` and under `--chain 13579`, and the normal simulation completes |
+| 24 mutants of the script, on a copy | Under "Do the new tests fail for the right reasons" |
+| `forge test --gas-report` on the unit suites, and the broadcast's receipts | Under "Gas" |
+
+### The pinned values, read again on 1155
+
+Read-only calls through the public RPC at block 12,848,864 and at the latest block, and the mainnet
+indexer for labels, by term id:
+
+- `eth_chainId` is 1155. The MultiVault `0x6E35…Fe7e` holds code, an ERC-1967 proxy. The
+  DelegationManager `0xdb9B…7dB3` answers `NAME` "DelegationManager" and `VERSION` "1.3.0", as on
+  13579.
+- The collection `0x70e9…9f6c` ("Intuition.box Quest"), `best of` `0xda00…2313`, `starts_on`
+  `0x2cb1…8d5c` and `ends_on` `0xe8fc…77d6` are created atoms. The two scheduled quests,
+  `0xa9330e88…dc6b` and `0x0ddf18a2…c0a1`, are atoms with `(quest, best of, collection)` created.
+- `is subdomain of` `0x8231…2eea` is the vault's `calculateAtomId` of the pinned `ipfs://` URI,
+  and the DAO triple `0x4fc0…c6e4` its `calculateTripleId` of `DAO` `0x5dc0…4b52`, the pinned
+  `of` atom and `intuition.box` `0x2cf7…f34c`. None of the three is created yet, as ADR 0140
+  expects. The five predicate files fetched from IPFS hash to their CIDs (sha256) and hold the
+  graph script's names and descriptions.
+- The Safe `0x73AA…9658` is a Safe 1.3.0 L2 proxy with owners `0xc634…d551`, `0xF3c0…4109` and
+  `0x25d5…2BA8` in the pinned order, threshold 1, nonce 0, no module and no guard, singleton
+  `0xfb1b…91EA` and fallback handler `0x0170…3804`. Neither `0x73AA…9658` nor `0x6E35…Fe7e`
+  holds code on 13579, and the testnet vault `0x2Ece…AB91` holds none on 1155, so a testnet
+  `.env` fails closed on 1155.
+
+### Read against the ADRs
+
+- **What reaches `initialize` on 1155.** Whenever `block.chainid` is 1155, `_checkMainnetSettings`
+  (`script/DeployQuestVoteEnforcer.s.sol:281-300`) compares the ten fields of `Config`, the Safe
+  and the admin list with the constants (`:184`), whichever caller reaches `deploy`: `run`, a
+  `--sig` call or a test. `initialize` takes `(config, safe, timelock, safe, admins)` (`:210-211`),
+  and the Timelock is built from constants (`:209`). On `EXPECTED_CHAIN_ID=1155`, `run` reads no
+  other variable (`:137-140`); `test_Run_DeploysWithThePinnedSettingsOnly` sets every other one
+  wrong and gets the pinned enforcer. The one way past the pins is an EVM chain id that is not the
+  RPC's (B-1).
+- **The order.** `WrongChain` (`:182`), the pins (`:184`), the vault's code, the five atoms and
+  the DAO triple (`:185-196`), the DelegationManager's code (`:198-199`), the Safe (`:202`), then
+  the broadcast (`:206`). A wrong setting is named for itself, and the Safe's live state is read
+  last before the broadcast. Moving the pins after the chain reads fails 14 tests.
+- **`--browser --sender <wallet> --broadcast --slow` on Foundry 1.7.1**, from the sources of
+  forge-script 1.7.1 and foundry-wallets 0.1.0, a probe script and the local fork. `run` executes
+  with `msg.sender` set to `--sender`, so `vm.startBroadcast(deployer)` records the three
+  creations from that wallet. Forge connects the browser wallet before the simulation, refuses to
+  broadcast if `--sender` is not the connected account ("No associated wallet for addresses"),
+  gives each transaction the RPC's chain id, and the browser signer refuses another sender or
+  chain than the wallet's; `--slow` sends one transaction at a time and stops when the account's
+  nonce has moved. Without `--sender`, the sender is the connected account. As ADR 0138 intends.
+- **What the commit removes.** No guard and no log line: the log gains "settings: pinned for 1155
+  in the script" and "deployer (holds no role)". The 14 tests that left the testnet suite with
+  `SafeMock` are rerun on the real Safe in `MainnetLaunch.fork.t.sol`, made moot by the pins (the
+  environment's signer list, another contract as the Safe) or, for L-2's proof, replaced by an
+  exact one. One property lost its only test: the signers in any order (B-4).
+- **L-2: closed.** The collection is pinned (`:291`), and
+  `test_RevertWhen_TheCollectionIsNotTheMainnetOne` expects `NotTheMainnetValue("COLLECTION_TERM_ID")`;
+  it fails once the pin is dropped.
+- **A-3: closed.** No bare `vm.expectRevert()` is left in `test/`. Each pin test expects its own
+  error, and the no-fork suite shows that the other settings passed by reaching
+  `NoCodeAt(0x6E35…Fe7e)`, the first chain read.
+- **A-4: closed.** The Safe (`:298`) and the MultiVault (`:286`) are pinned. The Safe's singleton,
+  guard and fallback handler are still logged and not compared: its address is pinned, its proxy
+  code cannot change, and only its own signers can change those three, who already hold every
+  power it has (ADR 0131).
+- **A-7: handled in writing.** ADR 0139 now says that a quest takes own votes through the
+  delegation account only once its `is subdomain of` claim exists, and that the graph script runs
+  on 1155 before the deployment with the app's admins (`--admins`, in
+  `packages/core/scripts/setup-enforcer-graph.ts` on `feat/dao-domain-core` at `41d2f1af`), so the
+  two scheduled quests are filed. `test_Graph_CreatesThePinnedIds` checks both claims after the
+  Safe's batch; no test of this commit casts an own vote on 1155. The ADR was edited in place (B-6).
+- **NatSpec and errors.** `NotTheMainnetValue`, the new constants, `mainnetConfig` and
+  `mainnetSafeSigners` carry NatSpec, the getters with `@return`; the script reverts with custom
+  errors only; no new line passes 120 columns.
+
+### Do the new tests fail for the right reasons
+
+24 mutants of the script on a copy, each against the no-fork suite (17 tests); the five it misses,
+also against `MainnetLaunch.fork.t.sol` (11 tests):
+
+| Mutant | `DeployQuestVoteEnforcer.t.sol` | `MainnetLaunch.fork.t.sol` |
+| --- | --- | --- |
+| Each of the 12 pins dropped: the ten settings, the Safe, the admins | Killed, each by its own test, on the exact error | |
+| The admins compared without the length, or by the length alone | Killed | |
+| The pins after the chain reads | Killed by 14 tests | |
+| The pins on every chain | Killed by `test_Deploy_PinsNothingOnAnotherChain` | |
+| Each setting compared with itself | Killed by 14 tests | |
+| The pinned `is subdomain of` id off by one digit; the pinned signers reordered | Killed by `test_MainnetSettings_AreTheValuesReadOn1155` | |
+| `run` on 1155 reads the environment | Survives | Killed by `test_Run_DeploysWithThePinnedSettingsOnly` |
+| No Safe check | Survives | Killed by 6 tests |
+| The Safe checked against an empty signer list | Survives | Killed by 6 tests |
+| The signers compared in order | Survives | Survives (B-4) |
+| `vm.startBroadcast()` with no account | Survives | Survives; under `run` the default broadcaster is `--sender`, so it is the same |
+
+### Threat model (security.md), for this diff
+
+**Reentrancy: clean.** The script reads the vault, the DelegationManager and the Safe with view
+calls before the broadcast, and makes three creations inside it. `src/` is unchanged.
+
+**Access control: as ADRs 0131, 0133 and 0139 say on 1155, except under B-1.** The Safe is the
+owner, the pauser, the Timelock's only proposer, canceller and executor, and the only admin, and
+the deployer keeps no role (`test_Deploy_TheSafeAloneDrivesTheTimelock`). Under B-1 the
+environment's `SAFE_ADDRESS` and `QUEST_ADMIN_ADDRESSES` take those places.
+
+**Integer arithmetic: clean.** The diff adds no arithmetic.
+
+**Input validation: every setting pinned on 1155, with one way around.** The twelve values are
+compared with constants, then checked on chain; the offsets, the delay and the DelegationManager
+are constants on every chain. The gate reads `block.chainid`, which the command line can set
+(B-1).
+
+**Front-running / MEV: one griefing path, which fails closed.** Anyone can create an atom labeled
+`of` or `is subdomain of` before the Safe's batch is built, and the graph script would reuse it;
+the batch would then create other ids than the pins, and the deployment refuse them (B-3). The
+three creations carry nothing an observer could take.
+
+**Signature replay: unchanged.** No signed payload. Forge signs each transaction for the RPC's
+chain, and the browser wallet for its own.
+
+**Oracles / external data: unchanged.** The listed admin, the Safe alone at the launch, is the
+only authority on windows.
+
+**DoS via unbounded loops: clean.** `_sameSigners` compares three signers with three; the pins
+are straight-line code.
+
+**Upgradeability: unchanged.** `storage-layout/check.sh` matches both baselines. The delay of 0 and
+the Safe as the Timelock's only proposer are constants on 1155 too.
+
+**Events: unchanged.** `src/` emits as before; the script's log gains two lines.
+
+### Gas
+
+`src/` is unchanged, and so is the implementation's deployment, 3,424,069 gas in the unit suites'
+report. On the local fork of 1155 the broadcast used 3,424,069 gas for the implementation,
+1,586,100 for the TimelockController and 490,569 for the proxy and its `initialize`, 5,500,738 in
+all; forge estimated 7,150,958 with its default margin, at a gas price of 0.0134 gwei.
+
+### Code maturity
+
+Unchanged from the previous pass's scorecard. Testing stays Moderate (2): the 1155 path of the
+script is now tested in CI and on a fork of 1155 against the real Safe, and the fault campaign is
+unreliable (B-2).
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| B-1 | Low | `script/DeployQuestVoteEnforcer.s.sol:137-140` (`run`), `:182`, `:184` and `:202` (`deploy`); ADR 0140, "Decision" ("On 1155 `run()` reads `EXPECTED_CHAIN_ID` and no other variable") | `run` takes the pinned path when `EXPECTED_CHAIN_ID` is 1155, and `deploy` pins and checks the Safe when `block.chainid` is 1155. In `forge script`, `--chain`, `--chain-id` and `FOUNDRY_CHAIN_ID` (which forge also loads from `contracts/.env`), like `chain_id` in `foundry.toml`, set `block.chainid`, while forge signs every transaction for the RPC's `eth_chainId`. With `EXPECTED_CHAIN_ID=13579`, the `.env.example` default, and the EVM's chain id set to 13579, a run against 1155 passes `WrongChain`, skips the pins and `_checkSafe`, and deploys on 1155 with every setting from the environment. The chain checks still run on 1155 and only ask that the vault has code and the terms exist: a testnet `.env` fails closed, since the testnet vault has no code there, but 1155 values pass (three testnet ids are 1155 ids already), and with them any `SAFE_ADDRESS` and `QUEST_ADMIN_ADDRESSES`. On the local fork the bypass deployed an enforcer whose owner, pauser and Timelock proposer is `0x…bEEF`, with an app admin listed and the Safe not one. Only the log tells: "chain id 13579" and no "settings: pinned" line, where forge itself prints "Chain 1155" | First in `deploy`, when a fork is active (`try vm.activeFork()`), compare `block.chainid` with the RPC's chain id (`vm.rpc("eth_chainId", "[]")`) and revert `WrongChain(rpcChainId, block.chainid)` when they differ; the no-fork suite runs with no fork and skips it. Prototyped on a copy: the 17 no-fork, 11 mainnet fork and 18 testnet fork tests pass, and the bypass is refused `WrongChain(1155, 13579)` under `FOUNDRY_CHAIN_ID` and under `--chain 13579`. Pin it on the 1155 fork: `vm.chainId(13579)`, then `deploy(deployer, 13579, …)` expects that error. Until it lands, the runbook passes no `--chain` or `--chain-id`, sets no `FOUNDRY_CHAIN_ID` in the shell or `contracts/.env`, and requires "chain id 1155" and "settings: pinned for 1155 in the script" in the simulation's log before anyone signs. Same class as L-2 and A-4 |
+| B-2 | Low | `test/QuestVoteEnforcer.faults.t.sol:708-711` (`afterInvariant`), with `:232-237` (`warp`), `:240-246` (`setAdminListed`), `:250-253` (`disableLink`), `:256-258` (`setCurve`) and `:263-270` (`govern`); `foundry.toml:27-28`. Predates this commit | `afterInvariant` asks every run of 256 calls to accept a delegated vote, but the handler's own actions can keep every delegated path closed for a whole run. The seed above fails: replayed with a log per vote, its run moved the default curve to 2 for calls 2 to 24, disabled link 0 at call 36 and link 1 at call 56 for good, and paused five times over 78 of its 257 calls; its 36 clean delegated attempts were all refused, 16 `EnforcedPause`, 9 `DelegateLinkDisabled`, 5 `ScheduleNotHeld`, 3 `NotAnAdmin`, 3 `OutsideDelegationWindow`. A model of the handler's state over the same calls finds each refusal justified and no acceptance in a closed state: the enforcer is right, and the check passes by chance, failing 2 runs in 17. CI runs the campaign twice per job (`.github/workflows/ci.yml:56-57`), so about one job in five fails on unchanged code, and locally the cached shrunk sequence then fails every run. `foundry.toml`'s comment says every run accepts delegated votes | Judge refusals: for each clean delegated vote the handler predicts the outcome from its ghosts and the state it reads before the hook (pause, listed admin, default curve and the admin's shares, window, link, flag), and an invariant requires that no vote predicted open is refused, A-2's optional last step. `afterInvariant` then requires an accepted delegated vote only of a run with an attempt predicted open. Have `disableLink` replace the disabled link with a fresh hash, so linked delegations keep voting, and correct the comment in `foundry.toml` |
+| B-3 | Info | `script/DeployQuestVoteEnforcer.s.sol:102`, `:109-110`; `packages/core/scripts/setup-enforcer-graph.ts` and `findCanonicalAtomByLabel` (`packages/core/src/intuition/atoms.ts`) on `feat/dao-domain-core` at `41d2f1af` | Two pins exist only once the Safe's batch creates them from the data the graph script pins, and the graph script first takes an existing atom with the exact label (`_eq`), pinning only when there is none. Today no atom on 1155 is labeled exactly `of`, `is domain of`, `is subdomain of`, `has voting account` or `has delegation manager` (only `Of`, capitalized). If one appears before the batch is built, or the pin API returns another CID for the same predicate, the batch creates other ids, and the deployment refuses with `NotAnAtom` or `NotATriple`: it fails closed, and the launch waits for new pins | Before the Safe signs the batch, compare the `DAO_TERM_ID` and `SUBDOMAIN_OF_TERM_ID` the graph script prints with the two pins; or, on 1155, have the graph script use the five pinned URIs rather than a label lookup |
+| B-4 | Info | `script/DeployQuestVoteEnforcer.s.sol:324-334` (`_sameSigners`) and `:206` | `test_Deploy_OnMainnetTakesTheSignersInAnyOrder` left with `SafeMock`, so nothing tests ADR 0131's "in any order" now: the mutant that compares in order passes both suites. It would refuse the real Safe only if its owner list were reordered (a signer removed and added back), so it fails closed. Nothing tests either that the three contracts come from `deployer`; the mutant with no account behaves the same under `run` | On the 1155 fork, `vm.mockCall` the Safe's `getOwners` with the signers reversed and expect the deployment; check that the implementation is at `vm.computeCreateAddress(deployer, nonce)` |
+| B-5 | Info | `test/fork/MainnetLaunch.fork.t.sol:146-158`; `test/fork/DeployQuestVoteEnforcer.fork.t.sol:168-179` | `vm.setEnv` writes the process's environment, which forge's parallel tests share. The two `test_Run_*` tests set `EXPECTED_CHAIN_ID` and nine other variables to different values, so in one invocation with both RPCs set one can read the other's. Three such runs passed; two tests of one suite doing the same collided on a copy (`WrongChain(13579, 1155)`) | Run the fork suites one file at a time, as `.env.example` says, or keep the environment to one of the two tests and have the other call `deploy` |
+| B-6 | Info | ADR 0138, line 35; ADR 0139, lines 49-63 ("Consequences"); `.claude/rules/workflow.md`, "Decisions: always an ADR" | The commit changes the text of two accepted ADRs, 0138 (the test key) and 0139 (own votes need the claim; the graph script runs with `--admins`), where the rule says an accepted ADR is never edited and a new one supersedes it. The changes are right, but neither ADR says it was changed, or by which | Restore both texts and carry the two changes in ADR 0140 ("Supersedes in part"), or add an "Amended by 0140" line to each |
+| B-7 | Info | `apps/web/content/docs/developers/contracts.mdx:170`, `:194`; `apps/web/content/docs/developers/environment.mdx:83`, `:87` | The developer docs still say the script reads everything from the environment and that `DEPLOYER_PRIVATE_KEY` is kept in `contracts/.env`, and list `DEPLOYER_PRIVATE_KEY` and `ENFORCER_OWNER_ADDRESS`, which no script reads | Align both pages with `.env.example`: on 1155 `EXPECTED_CHAIN_ID` alone, no key, `--sender` with `--browser` |
+
+Open from earlier passes, unchanged at `4b46ed21`: A-1 and A-2, which the branch's later
+`8b7bbbaf` (ADR 0141) and `9bcdebdb` address, outside this pass; A-5, A-6, L-3 and I-1 with their
+skipped proofs, the offsets' range check, F-4, F-5 and R-8. `9bcdebdb` keeps `afterInvariant` and
+the handler's closing actions as they are, so B-2 stands there. U-5 is half met: since
+`78f472e5`, which precedes `ec440a1b`, CI's `contracts` job runs `forge build`, `forge test` and
+`forge coverage` on every pull request into `dev` and `main` (`.github/workflows/ci.yml:41-57`),
+so the previous section's "no CI job runs any suite" was out of date; `storage-layout/check.sh`
+and `slither-check-upgradeability` are still not in it.
+
+### Verdict
+
+**PASS** for the deployment of 2026-12-28. On 1155 the pins hold whenever the EVM's chain id is
+the RPC's, the order of the checks is right, and every new test fails for its own reason. B-1 is
+fixed before the broadcast (a dozen lines and one fork test), or the runbook holds its three
+conditions: no `--chain` or `--chain-id`, no `FOUNDRY_CHAIN_ID` in the shell or `contracts/.env`,
+and "chain id 1155" with "settings: pinned for 1155 in the script" in the simulation's log before
+anyone signs. B-2 changes the campaign only and does not gate the deployment. Mainnet still needs
+the Safe's graph batch first, which the script requires (refused before it on the fork), and the
+user's confirmation in the session.
+
+## The fixes of the two reviewer passes and the launch on a fork of 1155 (2026-12-22, spec ADRs 0139-0141)
+
+**Scope:** `script/RaiseUpgradeDelay.s.sol`, `script/DeployQuestVoteEnforcer.s.sol`, the unit,
+fault, raise and fork suites, `foundry.toml`'s comment, `.env.example`, and the developer docs
+`apps/web/content/docs/developers/contracts.mdx` and `environment.mdx`; `src/` is unchanged since
+`ec440a1b`
+**Commits:** `8fdb551f` and `65532757` (ADR 0139), `8b7bbbaf` and `dada488b` (ADR 0141),
+`9bcdebdb`, `4ea60c1a` (ADR 0140), `90b6ede8`, `1d96e353`, `ce171ed3` and `50a4d91e` on
+`feat/enforcer-v2`, measured against `4b46ed21`, the commit the last pass read
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, Slither 0.11.5
+
+Every finding the two reviewer passes of the day asked to fix is fixed, in the scripts and the
+tests only. A-1: the raise of the upgrade delay refuses while an operation the Safe scheduled is
+pending (ADR 0141). A-2 and B-2: the fault campaign checks the admin's holding on the default
+curve, judges every refusal of a vote its state allows, and no longer fails by chance. B-1: the
+deploy script refuses an EVM chain id that is not the RPC's, so the 1155 pins hold. B-4: the Safe's
+signers in any order and the deployer's three creations have their tests again. B-7: the developer
+docs follow the code. Each fix has a test that fails on the mutant it guards against. The launch's
+steps also run on a fork of 1155 (ADR 0139). B-3 and B-5 go to the runbook, B-6 and L-3 wait for
+the user.
+
+### What changed
+
+| Finding | Commit | Change | Tests that pin it |
+| --- | --- | --- | --- |
+| A-1 (Medium) | `8b7bbbaf`, `dada488b` (ADR 0141) | `RaiseUpgradeDelay` reads the Timelock's logs from `TIMELOCK_DEPLOYMENT_BLOCK` in queries of `LOG_SPAN` (100,000) blocks, lists each `CallScheduled` id once, and refuses while one is pending (`OperationsPending`, naming each), when the logs miss the Timelock's creation (`LogsMissTheCreation`), and when the salt names an earlier raise (`SaltAlreadyUsed`). `RAISE_SALT` gives the salt, 0 when unset. The NatSpec, `.env.example` and security.md state the rule | The 13 tests of `test/RaiseUpgradeDelay.t.sol`, among them `test_RevertWhen_AnUpgradeScheduledBeforeTheRaiseIsPending`, `test_RevertWhen_ALoweringOfTheDelayScheduledBeforeTheRaiseIsPending`, `test_RevertWhen_TheRaiseIsHalfSent`, `test_RevertWhen_SeveralArePending_EachIsListedOnce`, `test_Raise_PassesOnceThePendingUpgradeIsCancelled` and `test_RevertWhen_TheLogsStartAfterTheTimelocksCreation`; the 4 of `test/fork/RaiseUpgradeDelay.fork.t.sol`, which read the Safe's logs on 1155 across query boundaries |
+| A-2 (Low) | `9bcdebdb` (ADR 0121) | The fault campaign counts an accepted delegated vote whose witnessed admin does not hold both dates on the default curve it reads before the hook, and a thirteenth fault names the other admin, who holds none of the dates | `test_RevertWhen_TheDefaultCurveMovesAndTheScheduleStaysOnTheOldOne` and `test_Delegate_VotesOnceTheScheduleIsHeldOnTheNewDefaultCurve`; the campaign's count "dates the admin does not hold on the default curve" |
+| B-1 (Low) | `4ea60c1a` (ADR 0140) | On a fork, `deploy` first compares `block.chainid` with the RPC's `eth_chainId`, read with `vm.rpc`, and reverts `WrongChain(rpcChainId, block.chainid)` when they differ. Without a fork nothing can be broadcast, and the check is skipped | `test_RevertWhen_TheEvmChainIdIsNotTheRpcs` on the 1155 fork (`vm.chainId(13579)`, `WrongChain(1155, 13579)`) and on the 13579 fork (`vm.chainId(1155)`, `WrongChain(13579, 1155)`) |
+| B-2 (Low) | `90b6ede8` | Before the hook of each clean vote, the handler reads whether its state allows the vote: not paused, then an own vote always, and a delegated vote only with its delegate link live, its use flag unset where it has one, a listed admin holding both dates on the default curve, and the window open. `invariant_EveryVoteTheStateAllowsIsAccepted` requires that no such vote is refused; `afterInvariant` asks a run for an accepted vote only on a path its state opened. `disableLink` may replace a disabled link with a fresh hash, so linked delegations vote again. `foundry.toml`'s comment says so | `invariant_EveryVoteTheStateAllowsIsAccepted`, `test_HandlerReadsTheCurveAndTheWindowBeforeTheHook`, `test_HandlerCountsARefusalOfAVoteTheStateAllows`, `test_HandlerReplacesADisabledLink` |
+| B-4 (Info) | `1d96e353` (ADRs 0131, 0138) | Tests only | `test_Deploy_TakesTheSafesSignersInAnyOrder`: on the 1155 fork the real Safe removes a signer and adds it back, which moves it to the head of its list, and the deployment accepts it. `test_Deploy_TheNamedAccountCreatesTheThreeContracts`: the implementation, the Timelock and the proxy sit at the deployer's next three nonces |
+| B-7 (Info) | `ce171ed3` | The two developer pages follow the code and `.env.example`: the proxy, the Timelock, the Safe's roles, the six ids, the browser signature through `--sender`, the 1155 pins, the script's refusals and the two suites on 1155. `.env.example` gives the command of the raise's log reader, which forks block 12,848,864 itself and so needs an RPC that has it | `bun run build` passes; the bundle holds the new text and no `DEPLOYER_PRIVATE_KEY` |
+
+**The launch on a fork of 1155 (ADR 0139).** `8fdb551f` moves the delegation suite's accounts and
+redemptions to `test/fork/DelegationFork.sol`, which `65532757`'s
+`test/fork/MainnetLaunch.fork.t.sol` shares. After the Safe's graph batch and the pinned
+deployment, the Safe schedules a quest; a
+delegated vote counts the Safe's dates and is refused on an app admin's
+(`test_Launch_RevertWhen_ADelegatedVoteNamesAnAppAdminsSchedule`); an own vote needs only the
+quest's claim (A-7); the Safe pauses and unpauses every vote; the Safe upgrades through the
+Timelock at delay 0 and a delegation signed before still votes; no other account pauses or
+upgrades. `50a4d91e` formats the shared base, which came with the delegation suite's layout.
+
+### Threat model checklist (security.md), for this change
+
+`src/` is unchanged: the enforcer's surface, storage and events are those the two passes read.
+
+- **Reentrancy.** No contract changed. `RaiseUpgradeDelay` calls views only (`getMinDelay`,
+  `isOperationPending`, `isOperation`, `hashOperation`) and `vm.eth_getLogs`; the deploy script's
+  one new call is `vm.rpc("eth_chainId", "[]")`. Clean.
+- **Access control.** Unchanged in `src/`. `RaiseUpgradeDelay` sends nothing: the Safe, the
+  Timelock's only proposer and executor, signs the two transactions it prints. The deploy script
+  broadcasts as the account `--sender` names, which keeps no role (tested). Clean.
+- **Integer arithmetic.** `logsOf` adds `LOG_SPAN` to block numbers far from overflow, and
+  `_rpcChainId` shifts in one byte per byte of the answer: an answer longer than 32 bytes would lose
+  its high bytes rather than revert, and only the RPC forge signs for can give it. No `unchecked`.
+  Clean.
+- **Input validation.** A `TIMELOCK_DEPLOYMENT_BLOCK` after the Timelock's creation is refused
+  (`LogsMissTheCreation`); an earlier one only reads more logs. A used `RAISE_SALT` is refused
+  (`SaltAlreadyUsed`). On 1155 the deploy script reads `EXPECTED_CHAIN_ID` alone, and B-1 closes the
+  one way to take the 13579 path there. Clean.
+- **Front-running.** Only the Safe schedules on the Timelock. An operation a signer schedules after
+  the script ran and before the raise executes is one the script did not see: the script runs again
+  just before the signers sign (ADR 0141), and a signer acting alone is the compromised Safe
+  security.md describes. Documented.
+- **Signature replay.** No new signed payload. Clean.
+- **Oracles and external data.** The raise trusts its RPC's logs: a node that hides a
+  `CallScheduled` log hides a pending operation. The signers run the script against a node they
+  trust, as for the deployment, which trusts its RPC the same way. Documented.
+- **Unbounded loops.** `logsOf` sends one query per 100,000 blocks, and `scheduledOperations`
+  compares each id with those already found, quadratic in the Timelock's few operations; both run
+  off chain. Clean.
+- **Upgradeability.** Storage unchanged: `storage-layout/check.sh` passes, and
+  `slither-check-upgradeability` gives the two expected notes against both later versions. ADR
+  0141's rule is now the script's: the raise is refused until each operation the Safe scheduled at
+  delay 0 is executed or cancelled. A delegation signed before an upgrade still votes after it, now
+  on the 1155 fork too (`test_Launch_TheSafeUpgradesAndADelegationSignedBeforeVotes`). Clean.
+- **Events.** No state change in `src/`. Clean.
+
+### Mutants
+
+Each mutant ran on its own copy of `contracts/`, its patch asserted to apply once; the runner is
+outside the repository. The first seven ran at `ce171ed3`, the last four when their fix was
+written, at its commit.
+
+| Mutant | Guards | Result |
+| --- | --- | --- |
+| The raise never refuses a pending operation | A-1 | 4 of 13 fail, among them `test_RevertWhen_TheRaiseIsHalfSent`, with `SaltAlreadyUsed` where `OperationsPending` is expected |
+| The raise counts the first operation only | A-1 | `test_RevertWhen_SeveralArePending_EachIsListedOnce` fails |
+| The raise accepts logs that miss the creation | A-1 | `test_RevertWhen_TheLogsStartAfterTheTimelocksCreation` and `test_Raise_ReadsOnlyTheTimelocksOwnLogs` fail |
+| The raise reuses an earlier salt | A-1 | `test_RevertWhen_TheSaltNamesAnEarlierRaise` fails |
+| Each log query skips its last block | A-1 | The 13 unit tests pass, since their harness serves the logs; the fork test `test_LogsOf_ReadsALogOnTheLastBlockOfAQuery` fails ("one log: 0 != 1") |
+| The enforcer reads curve 1 whatever the default (M1 of A-2) | A-2 | The campaign fails ("dates the admin does not hold on the default curve: 1 != 0"), with `test_HandlerReadsTheCurveAndTheWindowBeforeTheHook`; the unit pair fails |
+| No holding check (M2 of A-2) | A-2 | The campaign fails, with 2 handler tests; 4 unit tests fail |
+| The DAO domain refused (M7 of A-2) | B-2 | `invariant_EveryVoteTheStateAllowsIsAccepted` fails |
+| The window refuses its first second | B-2 | The same invariant fails, and 4 unit tests |
+| The Safe's signers compared in order | B-4 | `test_Deploy_TakesTheSafesSignersInAnyOrder` fails |
+| `vm.startBroadcast()` with no account | B-4 | `test_Deploy_TheNamedAccountCreatesTheThreeContracts` fails |
+
+### Runs
+
+At `ce171ed3`, and the two suites on the shared base again at `50a4d91e`.
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 122 files, solc 0.8.23, no warning |
+| `forge test`, no RPC | 13 suites: 296 pass, 6 skipped (the fork suites) |
+| The 13579 fork suites, one file at a time, on a local anvil fork of 13579 at block 10,263,338 | `QuestVoteEnforcer.fork` 49 pass; `DeployQuestVoteEnforcer.fork` 19; `DelegationManager.fork` 33, with the L-3 and I-1 proofs skipped (33 again at `50a4d91e`); `MultiVault.fork` 8 |
+| `MainnetLaunch.fork.t.sol`, `INTUITION_MAINNET_RPC=https://rpc.intuition.systems/http`, at its latest block | 23 pass, none skipped, at both commits: the graph does not exist on 1155 yet, and the Safe's nonce is 0 |
+| `RaiseUpgradeDelay.fork.t.sol`, the same RPC | 4 pass at block 12,848,864; a local fork started before that block refuses it ("failed to get block number") |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | 296 pass; `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (256/256), branches (49/49), functions (39/39) |
+| `forge coverage --match-contract "DeployQuestVoteEnforcer\|MainnetLaunch"`, both RPCs set | 59 pass; `script/DeployQuestVoteEnforcer.s.sol` 100% lines (109/109), statements (165/165), branches (35/35), functions (10/10) |
+| `forge coverage --match-contract RaiseUpgradeDelay`, the 1155 RPC set | 17 pass; `script/RaiseUpgradeDelay.s.sol` 100% lines (81/81), statements (116/116), branches (11/11), functions (10/10) |
+| `storage-layout/check.sh` | Both baselines match |
+| `forge build --force --build-info`, then `slither . --ignore-compile --filter-paths "dependencies\|test\|script"` | 40 results from 101 detectors on 124 contracts, no high: `naming-convention` 33, `unused-return` 2, `calls-loop` 2, `uninitialized-local` 1, `timestamp` 1, `assembly` 1, the set triaged at `ec440a1b` |
+| `slither-check-upgradeability . QuestVoteEnforcer --new-contract-name QuestVoteEnforcerV2Mock` (then `QuestVoteEnforcerV3Mock`) `--proxy-name ERC1967Proxy --ignore-compile --foundry-compile-all` | 26 detectors, 2 informational results each, both "needs to be initialized", as before |
+| `forge fmt --check` | Clean on every line changed since `4b46ed21`. Older lines still differ: 5 in `src/QuestVoteEnforcer.sol`, left as they are until after the launch, since any change to the source changes the bytecode's metadata hash, and others in `test/QuestVoteEnforcer.t.sol`, `test/fork/DelegationManager.fork.t.sol`, the deploy script and its 13579 fork suite |
+| B-1 when fixed, `forge script` without `--broadcast` on a local fork of 1155 at block 12,848,692 | `FOUNDRY_CHAIN_ID=13579` and `--chain 13579` are both refused `WrongChain(1155, 13579)`; the normal simulation logs "settings: pinned for 1155 in the script"; nothing was broadcast |
+| B-2 when fixed | The failing seed `0xea5ef9ba…4074` passes, and so do ten random seeds, 17 tests each |
+
+### Open points
+
+- B-3 goes to the runbook: before the Safe signs the graph batch, the `DAO_TERM_ID` and
+  `SUBDOMAIN_OF_TERM_ID` the graph script prints are compared with the deploy script's pins.
+- B-5 goes to the runbook: the fork suites run one file at a time, as `.env.example` and the
+  developer docs say.
+- B-6 waits for the user: ADRs 0138 and 0139 were edited after their acceptance. The recommendation
+  is an "Amended by 0140" line on each.
+- A-5 and L-3 wait for ADR 0142 (Proposed): the Safe's schedule script redeems the Safe's earlier
+  schedule of a quest last, so the Safe never holds two
+  (`packages/core/src/quests/safe-schedule.test.ts` on `feat/dao-domain-core`). Once it is
+  accepted, the L-3 proof pins today's acceptance, as A-5 asks.
+- A-6 waits for the manifest: `questVoteEnforcerAbi` reads `SUBDOMAIN_OF_ID` on
+  `feat/dao-domain-core` (`d322f32a`); the manifest writer follows before `1155.json` is written.
+- Unchanged: I-1 with its skipped proof, the offsets' range check, F-4, F-5 and R-8. U-5 is still
+  half met: CI runs `forge build`, `forge test` and `forge coverage`, and `storage-layout/check.sh`
+  and `slither-check-upgradeability` run by hand, as above.
+- No `contract-reviewer` pass has covered `4b46ed21..50a4d91e` yet.
+
+## Reviewer pass of the fixes since `4b46ed21` (2026-12-22, commit `384ecdd5`, spec ADRs 0139-0141)
+
+**Reviewed:** 2026-12-22
+**Commit:** `384ecdd5` on `feat/enforcer-v2`, every line number below at that commit
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `git diff 4b46ed21..384ecdd5 -- contracts apps/web/content/docs/developers` (16 files,
+ADRs 0139-0141): `script/RaiseUpgradeDelay.s.sol` and its two suites,
+`test/fork/MainnetLaunch.fork.t.sol` and `test/fork/DelegationFork.sol`, read whole; the B-1 lines
+of the deploy script; the fault campaign's oracle and handler; the DelegationManager suite's move to
+the shared base, test by test; `foundry.toml`, `.env.example` and the two developer pages; the
+developer's record above, read as claims to check; ADR 0142 (Proposed), for A-5 and L-3 only.
+`src/` has no diff and no commit since `ec440a1b`. Every run used a copy of the committed tree
+(`git archive 384ecdd5 contracts`) outside the repository
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, forge-std 1.11.0, OpenZeppelin 5.0.2,
+Slither 0.11.5
+
+The record holds for B-1, B-2, B-4 and B-7: each fix does what it says and fails a test on the
+mutant it guards against. A-2 is closed. A-1 is fixed for the case it names, an operation left
+pending when the script runs, and the code reads "pending" right, an operation still waiting for
+its timestamp included. Two gaps remain in the raise, a step after the deployment, and neither is
+in the code the deployment ships. The raise's tests schedule every pending operation with no delay,
+so ready: a script that refused ready operations only would pass all 17 of them, and let the raise
+land over an upgrade waiting a day, which then runs a day later under a Timelock that reads 7 days
+(C-1, proven on a copy). And once the raise lands, the script stops at `DelayAlreadyRaised` before
+it reads any operation: an operation scheduled at delay 0 between the script's last run and the
+raise, the residual ADR 0141 accepts, stays ready at once after it, and nothing on the branch shows
+it (C-2, proven). Two informational findings: a mistyped `RAISE_SALT` becomes 0 without a refusal
+(C-3), and the campaign's comment on a replaced link contradicts ADR 0039 (C-4). B-3 and B-6 stay
+open, and B-6 recurred. No file of the branch changed but this one: the proofs, the mutants and the
+forks ran on copies outside the repository.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `src/` since `ec440a1b` | No diff, no commit |
+| `forge build --force --deny warnings` | 122 files, solc 0.8.23, no compiler or forge-lint warning |
+| `forge test`, no RPC | 13 suites: 296 pass, 0 fail, 6 skipped (the fork suites); the raise's unit suite is 13 of them, the deploy script's 17, the fault campaign's 17 |
+| The fault campaign alone, 41 runs, each with an empty failure cache: 20 random seeds, B-2's seed `0xea5ef9ba…4074`, 20 more random seeds | 41 pass. At B-2's rate, 2 failures in 17 runs, 40 random passes in a row would come by chance about once in 150 |
+| The 13579 fork suites, one file at a time, on a local anvil fork of 13579 at block 10,263,338 | `QuestVoteEnforcer.fork` 49 pass; `DeployQuestVoteEnforcer.fork` 19; `DelegationManager.fork` 33, the L-3 and I-1 proofs skipped; `MultiVault.fork` 8 |
+| The two 1155 suites, one file at a time, `INTUITION_MAINNET_RPC=https://rpc.intuition.systems/http` | `MainnetLaunch.fork.t.sol` 23 pass at the latest block, none skipped, since the graph is not created on 1155 yet; `RaiseUpgradeDelay.fork.t.sol` 4 pass |
+| `8fdb551f`'s move of the DelegationManager suite to `DelegationFork.sol` | The suite's 35 test names are the same before and after, each moved helper keeps its body, formatting aside, and `_argsWith` now calls `_argsBy` with `admin` |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (256/256), branches (49/49), functions (39/39) |
+| `forge coverage --match-contract RaiseUpgradeDelay`, the 1155 RPC | 17 pass; `script/RaiseUpgradeDelay.s.sol` 100% lines (81/81), statements (116/116), branches (11/11), functions (10/10), the waiting state untested all the same (C-1) |
+| `forge coverage --match-contract "DeployQuestVoteEnforcer\|MainnetLaunch" --threads 1`, both RPCs | 59 pass; `script/DeployQuestVoteEnforcer.s.sol` 100% lines (109/109), statements (165/165), branches (35/35), functions (10/10). One thread, since both suites' `test_Run_*` set the same variables (B-5) |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| `forge build --force --build-info`, then `slither . --ignore-compile --filter-paths "dependencies\|test\|script"` | 40 results from 101 detectors on 124 contracts, the six detectors and counts triaged at `ec440a1b` |
+| `slither-check-upgradeability` against `QuestVoteEnforcerV2Mock`, then `QuestVoteEnforcerV3Mock` | 26 detectors, 2 informational results each, both "needs to be initialized" |
+| `forge fmt --check` | No difference on a line changed since `4b46ed21`; the older lines the record lists still differ |
+| `vm.expectRevert()` with no argument, in `test/` | None |
+| The deploy script under `forge script`, without `--broadcast`, sender `0x…dEaD`, against the public 1155 RPC | `FOUNDRY_CHAIN_ID=13579`, and `--chain 13579`: refused `WrongChain(1155, 13579)`. `ETH_RPC_URL` set, `--chain-id 13579` and no `--rpc-url`: forge 1.7.1 creates no fork, the comparison is skipped, and the vault's code check refuses (`NoCodeAt(0x6E35…Fe7e)`). `EXPECTED_CHAIN_ID=1155` alone: refused `NotAnAtom("SUBDOMAIN_OF_TERM_ID", 0x8231…2eea)`, since the graph is not created yet. Nothing was broadcast |
+| A probe of `vm.envOr(name, bytes32)` in forge 1.7.1 | The default comes back for `""`, `"not-hex"`, `"1"` and `"0x01"` (C-3) |
+| 14 mutants and 3 proofs, on copies | Under "Do the new tests fail for the right reasons" |
+| `forge test --gas-report`, no RPC | Under "Gas" |
+
+### Read against the ADRs
+
+- **A-1 and ADR 0141.** `transactions` refuses in this order: a delay of 7 days or more
+  (`script/RaiseUpgradeDelay.s.sol:102`), an operation pending (`:104`), the salt used (`:105`).
+  `_pendingAmong` (`:187`) asks `isOperationPending`, which OpenZeppelin 5.0.2 answers true for an
+  operation waiting for its timestamp and for one ready: an upgrade scheduled with a delay of a day
+  while the minimum is 0 is refused, as it must be, since `updateDelay` leaves its day as it is.
+  `scheduledOperations` (`:127`) lists each `CallScheduled` id once and refuses logs without the
+  creation's `RoleGranted(DEFAULT_ADMIN_ROLE, timelock, …)` (`:205`), and `logsOf` (`:159`) reads
+  inclusive queries of 100,000 blocks. Every case ADR 0141 names is refused with its own error. No
+  test schedules a pending operation with a delay (C-1), and the residual the ADR accepts in its
+  "Consequences" cannot be checked once the raise lands (C-2). The NatSpec's last sentence
+  (`:17-18`), "From then on every operation the Safe schedules waits the 7 days", holds for the
+  operations scheduled after the raise.
+- **B-1 and ADR 0140.** On a fork, `deploy` first compares `block.chainid` with the RPC's
+  `eth_chainId` (`script/DeployQuestVoteEnforcer.s.sol:187-192`), then checks `expectedChainId`
+  (`:193`), the pins, the chain and the Safe, and broadcasts (`:217`). Without a fork the
+  comparison is skipped, and the vault's code check (`:197`) refuses, since an empty EVM holds no
+  vault: the skip cannot reach the broadcast. `_rpcChainId` (`:348-353`) decodes the answer
+  big-endian. Each direction has its fork test (`test/fork/MainnetLaunch.fork.t.sol:224` and the
+  13579 suite's), and `forge script` refuses `FOUNDRY_CHAIN_ID` and `--chain` on 1155.
+- **B-2 and ADRs 0039, 0121.** Before the hook of each clean vote, the handler's `_stateAllows`
+  answers the checks `beforeHook` makes (`src/QuestVoteEnforcer.sol:554-595`), one for one: the
+  pause; then an own vote always; a delegated vote with its delegate link live, its use flag unset
+  where it has one, a listed admin holding both dates on the default curve, and the window
+  `_validateWindow` bounds (`:761-772`). I found no refusal of a clean vote outside those checks, on
+  the implementation or on `QuestVoteEnforcerV3Mock`. `invariant_EveryVoteTheStateAllowsIsAccepted`
+  (`test/QuestVoteEnforcer.faults.t.sol:787`) requires that none of those votes is refused, and
+  `afterInvariant` (`:794`) asks for an accepted vote only on a path the state opened, as
+  `foundry.toml:27-30` now says.
+- **B-4 and ADRs 0131, 0138.** `test_Deploy_TakesTheSafesSignersInAnyOrder`
+  (`test/fork/MainnetLaunch.fork.t.sol:242`) reorders the real Safe's owners by a removal and an
+  addition, and `test_Deploy_TheNamedAccountCreatesTheThreeContracts` (`:255`) finds the three
+  contracts at the deployer's next three nonces. Each fails on its mutant.
+- **The launch suite and ADR 0139.** After the Safe's graph batch and the pinned deployment, at
+  1155's latest block: a delegated vote counts the Safe's schedule (`:331`) and not an app admin's
+  (`:350`, `NotAnAdmin`); an unscheduled quest is refused (`:363`); an own vote on a quest the graph
+  filed passes (`:378`), and one on a quest not filed is refused `QuestNotInCollection` (`:394`),
+  A-7's case; the Safe pauses and unpauses (`:406`), and no other account can (`:422`); the Safe
+  upgrades through the Timelock at delay 0 and a delegation signed before votes after (`:435`); no
+  other account upgrades (`:465`).
+- **The docs (B-7).** `contracts.mdx` and `environment.mdx` follow the scripts and `.env.example`,
+  and no page outside the ADRs and the records names `DEPLOYER_PRIVATE_KEY` or
+  `ENFORCER_OWNER_ADDRESS`. `contracts.mdx:244`, older than the range, still calls the manifest's
+  four ids "the four atom ids the enforcer pins", where the enforcer pins five atoms and the DAO
+  triple (A-6).
+- **ADR edits (B-6).** `65532757` rewrites the last "Consequences" bullet of ADR 0139, accepted,
+  with no line saying so. ADRs 0138 and 0140 are unchanged in the range, and ADR 0141 was written
+  accepted in `8b7bbbaf` and is unchanged since.
+
+### Do the new tests fail for the right reasons
+
+14 mutants on copies: five of the raise, six of the enforcer's source and three of the deploy
+script; seven are the record's, replayed, and seven are new. Each source mutant ran against the
+unit suite and the fault campaign (seed `0x2a`), each script mutant against its unit suite, then
+its fork suite when the unit suite missed it.
+
+| Mutant | Guards | Result |
+| --- | --- | --- |
+| R1: `_pendingAmong` asks `isOperationReady` (`script/RaiseUpgradeDelay.s.sol:195`) | A-1 | Survives the 13 unit tests and the 4 fork tests. Killed by the reviewer's `test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted` ("next call did not revert as expected"), which passes at `384ecdd5` (C-1) |
+| RX1: no `OperationsPending` (the record's) | A-1 | 4 of 13 fail, the half-sent raise with `SaltAlreadyUsed(0x00…00) != OperationsPending([…])`, as recorded |
+| R2: the creation recognized by any role the Timelock grants itself | A-1 | Survives. Only a later operation of the Timelock granting itself another role could then pass for the creation, and nothing schedules one. Not a finding |
+| R3: `logsOf` loops while `first < toBlock` | A-1 | Survives the unit tests, whose harness serves the logs; killed by the fork test `test_LogsOf_ReadsASingleBlock` ("one log: 0 != 1") |
+| RX2: each query ends a block early (the record's) | A-1 | Survives the unit tests; killed by `test_LogsOf_ReadsALogOnTheLastBlockOfAQuery` ("one log: 0 != 1"), as recorded |
+| M1: the enforcer reads the admin's shares on curve 1 (the record's) | A-2 | Killed: the campaign ("dates the admin does not hold on the default curve: 1 != 0"), a handler test and the unit pair |
+| M2: no holding check (the record's) | A-2 | Killed: the campaign's count, 2 handler tests and 4 unit tests |
+| M7: every vote on the DAO domain refused (the record's) | B-2 | Killed: `invariant_EveryVoteTheStateAllowsIsAccepted`, `afterInvariant` and 3 unit tests. At `ec440a1b` it passed the campaign |
+| M8: an own vote held to the delegation window | B-2 | Killed: 11 of the campaign's 17 tests and 9 unit tests |
+| M10: the use flag keyed by the delegation only, not the quest | B-2 | Killed: `invariant_EveryVoteTheStateAllowsIsAccepted` and 2 unit tests |
+| M11: the window refuses its last second | B-2 | Killed: the same invariant and 2 unit tests |
+| D1: no comparison with the RPC's chain id | B-1 | Killed on the 13579 fork (`NoCodeAt(0x6E35…Fe7e) != WrongChain(13579, 1155)`) and on the 1155 fork ("next call did not revert as expected": it deploys) |
+| D2: the Safe's signers compared in order (the record's) | B-4 | Killed by `test_Deploy_TakesTheSafesSignersInAnyOrder` (`SafeSignersDiffer`) |
+| D3: `vm.startBroadcast()` with no account (the record's) | B-4 | Killed by `test_Deploy_TheNamedAccountCreatesTheThreeContracts` |
+
+Three proofs on a copy, in a suite that inherits `test/RaiseUpgradeDelay.t.sol`'s, all three
+passing at `384ecdd5`:
+
+- `test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted`: the Safe schedules an upgrade with a
+  delay of a day while the minimum is 0; the upgrade is pending and not ready, and `transactions`
+  reverts `OperationsPending([id])`. It fails under R1.
+- `test_Consequence_ARaiseOverAWaitingUpgradeGivesOneDayOfNotice`: the raise sent by hand over that
+  upgrade, as a script under R1 would allow; `getMinDelay()` reads 7 days, and the upgrade executes
+  a day later.
+- `test_Residual_AnUpgradeQueuedBetweenTheTwoTransactionsLandsAtOnce`: the script prints the raise,
+  the Safe sends the schedule, an upgrade is queued at delay 0, the Safe sends the execution;
+  `getMinDelay()` reads 7 days, the script reverts `DelayAlreadyRaised(604800)`, a count of the
+  pending operations whose `CallScheduled` carries a delay under 7 days finds the upgrade in the
+  logs the script already reads, and the upgrade executes at once.
+
+### Threat model (security.md), for this diff
+
+**Reentrancy: clean.** No contract changed. `RaiseUpgradeDelay` makes view calls on the Timelock and
+reads logs with `vm.eth_getLogs`; the deploy script's one new call is `vm.rpc("eth_chainId", "[]")`,
+before any broadcast.
+
+**Access control: unchanged in `src/`, and as ADRs 0131, 0133 and 0139 say on 1155.** The launch
+suite checks at 1155's latest block that the Safe alone pauses and upgrades. The raise script sends
+nothing: the Safe, the Timelock's only proposer, canceller and executor, sends what it prints.
+
+**Integer arithmetic: clean.** `logsOf` adds 100,000 to block numbers, and `_rpcChainId` shifts in
+one byte per byte of the answer, which comes from the RPC forge signs for.
+
+**Input validation: one silent default.** A `TIMELOCK_DEPLOYMENT_BLOCK` after the creation is
+refused, a used salt is refused, and B-1 closes the chain-id path to the 13579 settings on 1155. A
+`RAISE_SALT` forge cannot parse becomes 0 (C-3).
+
+**Front-running / MEV: the raise's residual (C-2).** Only the Safe schedules on the Timelock, and
+the Safe takes one signature of three: an operation one signer schedules at delay 0 after the
+script's last run and before the raise executes stays ready at once after it. ADR 0141 accepts this
+on R-8, a members' view of every queued operation, which is not built, and the script cannot show it
+once the raise lands.
+
+**Signature replay: unchanged.** No new signed payload.
+
+**Oracles / external data: the RPC's logs.** The raise trusts the logs its RPC returns: a node that
+hides a `CallScheduled` hides a pending operation. The signers run it against a node they trust, as
+the record says.
+
+**DoS via unbounded loops: clean.** The loops run off chain: one query per 100,000 blocks, and the
+dedup quadratic in the Timelock's few operations.
+
+**Upgradeability: storage unchanged; the raise's rule holds, with C-1 and C-2.**
+`storage-layout/check.sh` matches, `slither-check-upgradeability` gives the two expected notes
+against both later versions, and a delegation signed before an upgrade votes after it on the 1155
+fork too. ADR 0130's three framework caveats on the manager link bound what any version, a version
+queued under C-2 included, can make a voting account do.
+
+**Events: unchanged.** `src/` emits as before.
+
+### Gas
+
+`src/` is unchanged, and so is the implementation's deployment: 3,424,069 gas and 15,723 bytes in
+the unit suites' report, a runtime of 15,467 bytes, 9,109 under EIP-170. `beforeHook` runs from
+1,502 to 151,493 gas, median 37,100, over 162,946 calls. The Timelock's `schedule` and `execute` run
+up to 57,651 and 68,079 gas in the suites, and `updateDelay` 21,638. `RaiseUpgradeDelay` runs off
+chain.
+
+### Code maturity
+
+Unchanged from the scorecard at `ec440a1b`. Testing stays Moderate (2): the fault campaign now
+judges refusals and passed 41 runs in a row, and the launch's steps run on a fork of 1155, but the
+check that ends the Safe's instant upgrades has no test of its waiting case (C-1). Decentralization
+stays Weak (1) at the launch: one signer of three upgrades at once until the raise, and after it
+until a check shows that no operation scheduled at delay 0 is pending (C-2).
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| C-1 | Low | `test/RaiseUpgradeDelay.t.sol` (every pending operation is scheduled with delay 0); `script/RaiseUpgradeDelay.s.sol:187-200` (`_pendingAmong`) | The check is right today: `isOperationPending` counts an operation waiting for its timestamp. But every test schedules its pending operation with no delay, so ready, and R1, which asks `isOperationReady`, passes the 13 unit tests and the 4 fork tests, at 100% coverage. Under it, an upgrade the Safe scheduled with a delay of a day while the minimum is 0 (a signer who wanted members to have a day, or a stolen key that wants the raise to land over it) is not listed, the raise lands, `getMinDelay()` reads 7 days, and the upgrade runs a day later (`test_Consequence_ARaiseOverAWaitingUpgradeGivesOneDayOfNotice`). A refactor that changes the reading passes CI and reopens A-1 | Add the reviewer's `test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted` to `test/RaiseUpgradeDelay.t.sol`: schedule the upgrade with `1 days` at a minimum of 0, assert it pending and not ready, expect `OperationsPending([id])`. It fails under R1 and passes at `384ecdd5` |
+| C-2 | Low | `script/RaiseUpgradeDelay.s.sol:102` (`DelayAlreadyRaised` first) and `:9-18` (NatSpec); ADR 0141, "Decision" ("sends its two transactions back to back") and "Consequences" (R-8) | The script reads the logs up to the block it runs at, and the Safe sends the schedule and the execution as two transactions. An operation scheduled at delay 0 after the script's last run and before the execution lands, between the two transactions or before them, is ready at once and stays so after the raise. Run again, the script reverts `DelayAlreadyRaised(604800)` before it reads any operation, and nothing else on the branch lists pending operations (R-8 is not built): signers and members read 7 days of notice while an upgrade runs at once, on one signature of three. Proven on a copy: the upgrade queued between the two transactions executes at once after the raise, and its `CallScheduled`, in the logs the script already reads, carries a delay of 0. It takes a signer acting against the others, who already holds every power before the raise, so it gates the raise, not the deployment | Make the script usable after the raise: once the delay is raised, list the pending operations whose `CallScheduled` delay is under `RAISED_DELAY` and refuse while one exists, naming each, so that the signers run it right after the execution lands and cancel each one found. Send the schedule and the execution as one Safe batch, as the launch suite describes the Safe's upgrade at delay 0 (`test/fork/MainnetLaunch.fork.t.sol:432-433`), so that nothing lands between them. Record both in a new ADR that amends ADR 0141, which is accepted |
+| C-3 | Info | `script/RaiseUpgradeDelay.s.sol:65` (`vm.envOr("RAISE_SALT", bytes32(0))`); `.env.example:103-105`; `apps/web/content/docs/developers/environment.mdx:91` | In forge 1.7.1 `vm.envOr` returns the default for any value it cannot parse as `bytes32`: empty, `not-hex`, `1`, `0x01` (probe). A salt typed short or in decimal becomes 0 without a refusal. The first raise takes 0 anyway; a later one, after a lowering, is refused `SaltAlreadyUsed(0x00…00)`, which names 0 and not the value typed. It fails closed, and the log prints the salt used | Read the variable as a string and parse it with `vm.parseBytes32` when it is set, which reverts on a malformed value; say in `.env.example` that the salt is 32 bytes in hex |
+| C-4 | Info | `test/QuestVoteEnforcer.faults.t.sol:261-263` (`disableLink`) and `:936-937` (`test_HandlerReplacesADisabledLink`); the record's B-2 row | The comments say a delegate whose link is disabled "signs a new manager link, so its linked delegations vote again through it". Under ADR 0039 a delegation's terms name the delegate link, and its hash covers its terms: once the link is disabled, no delegation naming it votes again, and the owner signs a new delegation naming the new link. The handler draws the delegation's hash and the link apart (`:384`, `:396`), so after a replacement the same hash votes with other terms, a pair the DelegationManager cannot produce. The oracle stays sound, since it reads the use flag per hash as the enforcer keys it | Reword both comments: the owner signs a new delegation naming the delegate's new link, and the handler keeps its hash, which no check depends on |
+
+### The findings of the two earlier passes
+
+| ID | Status at `384ecdd5` |
+| --- | --- |
+| A-1 (Medium) | Fixed for the case it names: the raise refuses while an operation the Safe scheduled is pending when the script runs, waiting or ready, and refuses a half-sent raise, logs that miss the creation and a used salt, each tested on its error. Two gaps remain before the Safe sends the raise: C-1 (the waiting case untested) and C-2 (the residual, unchecked after the raise) |
+| A-2 (Low) | Closed. The campaign counts a delegated vote accepted on dates the admin does not hold on the default curve, and the unit pair pins the curve's move; M1 and M2 fail on that count |
+| A-3 (Low) | Closed at `4b46ed21` and still: no bare `vm.expectRevert()` in `test/` |
+| A-4 (Low) | Closed at `4b46ed21` and still: the Safe and the MultiVault pinned, unchanged |
+| A-5 (Info) | Open. ADR 0142 (Proposed) answers L-3 in the Safe's schedule script, which redeems the Safe's earlier schedule of a quest, and leaves the enforcer as it is. The L-3 proof still expects `OutsideDelegationWindow` (`test/fork/DelegationManager.fork.t.sol:699`) and stays skipped; once ADR 0142 is accepted it pins today's acceptance. ADR 0142's answer rests on the indexer listing the Safe's earlier schedule, each candidate checked on chain, and on its `--simulate` run |
+| A-6 (Info) | Open: the manifest writer and `1155.json` wait on `feat/dao-domain-core`. `contracts.mdx:244` also calls the manifest's four ids "the four atom ids the enforcer pins" |
+| A-7 (Info) | Closed: on the 1155 fork, an own vote on a quest the graph filed passes, and one on a quest not filed is refused `QuestNotInCollection` (`test/fork/MainnetLaunch.fork.t.sol:378`, `:394`) |
+| B-1 (Low) | Closed. The comparison with the RPC's chain id runs first on a fork, both directions are tested, D1 fails both tests, and `forge script` refuses `FOUNDRY_CHAIN_ID` and `--chain` on 1155. Without a fork nothing reaches the broadcast |
+| B-2 (Low) | Closed. 41 campaigns pass with an empty cache, B-2's seed included, and the new invariant kills M7, M8, M10 and M11. The wording of one comment: C-4 |
+| B-3 (Info) | Open. The record sends it to "the runbook", and no runbook is on the branch: the comparison of the graph script's `DAO_TERM_ID` and `SUBDOMAIN_OF_TERM_ID` with the pins is written in this file only. It still fails closed |
+| B-4 (Info) | Closed: D2 and D3 each fail their test |
+| B-5 (Info) | Documented: `.env.example` and `contracts.mdx:158` say one file at a time. The record's combined coverage runs both `test_Run_*` in one invocation, which `--threads 1` makes safe |
+| B-6 (Info) | Open, and recurred: `65532757` rewrites ADR 0139's last "Consequences" bullet in place, with no "Amended by" line |
+| B-7 (Info) | Closed: both pages follow the scripts and `.env.example`, and only ADRs and records name the retired variables |
+
+Unchanged from earlier passes: L-3 and I-1 with their skipped proofs, the offsets' range check,
+F-4, F-5 and R-8; U-5 is half met, as the record says.
+
+### Verdict
+
+**PASS** for the deployment of 2026-12-28. `src/` is the code the earlier passes read, the deploy
+script refuses an EVM chain id that is not the RPC's, so the 1155 pins hold, and every fix fails a
+test on its mutant. C-1 and C-2 are in the raise, which follows the deployment: before the Safe
+sends it, add the waiting case's test, and give the script a check that runs once the raise lands,
+or accept the residual again in a new ADR. C-3 and C-4 change no behavior. Mainnet still needs the
+Safe's graph batch first (the script refuses before it, `NotAnAtom`), B-3's comparison before the
+Safe signs that batch, and the user's confirmation in the session.
+
+## The reviewer's C-1 and C-4, A-6 and B-3 (2026-12-22, after `86d55ce1`)
+
+What was done the same night with the pass above, and where A-6 and B-3 stand. `src/` and both
+scripts are unchanged.
+
+### What changed
+
+| Finding | Change | Commit |
+| --- | --- | --- |
+| C-1 (Low) | `test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted`, the reviewer's proof: an upgrade scheduled with one day while the minimum is 0 is pending and not ready, and the raise refuses it with `OperationsPending([id])`. Mutant R1, `isOperationReady` in `_pendingAmong`, fails it alone: 13 of 14 pass | `2402e540` |
+| C-4 (Info) | The two comments of `test/QuestVoteEnforcer.faults.t.sol` say what the handler models: the linked delegations' terms name the new link and keep their hashes, standing for the delegations the owner signs anew (spec ADR 0039) | `b590a043` |
+| A-6 (Info) | The manifest writer, on `feat/dao-domain-core`: `dc66efe2` accepts the launch's delay of 0 or the raised 7 days, flags an owner that is not the pauser, reads `SUBDOMAIN_OF_ID` and records the Timelock's creation block; `2dbf4708` takes each contract's transaction and block from the receipt that created it. `contracts.mdx`: the four ids are four of those the enforcer pins | `1161384e` |
+| B-3 (Info) | The runbook is on the branch: `spec/plan/dao-delegation-domain.md`, Mainnet launch. Its step 2 compares the graph script's two ids with the pins before the Safe signs the graph batch | `d7366bb2` |
+
+### The deployment and the manifest, rehearsed on a fork of 1155
+
+On a local anvil fork of 1155 at block 12848692, which holds the Safe's graph batch, the deploy
+script was broadcast with `--unlocked --sender 0xc634457aD68b037E2D5aA1C10c3930d7e4E2d551`, the
+lead developer's address impersonated. Its log reads what the runbook's step 3 asks for.
+
+Forge 1.7.1 mined the Timelock and the proxy in block 12848694 and wrote their hashes against each
+other's entries of `run-latest.json`. The entry `TimelockController`, nonce 2413, carried
+`0xa19537d40d7f617769bc833c149249dec239ef576bf91f6cd6e2a3f706118375`, whose receipt created the
+proxy. The writer, which read each receipt by its entry's hash, named the Timelock's transaction
+as the proxy's. On 1155, where each transaction gets its own block, it would have read the
+Timelock's logs from the proxy's block and refused a good deployment. Since `2dbf4708` it pairs
+each contract with the receipt that names it, and names that transaction, which created
+`0x0099903e9F427bCbB9e46ef947f1C1F1cf51D8Ce` on the fork. The manifest it then printed had no
+problem. The Safe's schedule batch for the quest of 2026-12-28 ran as the Safe on that deployment,
+and the enforcer reads the schedule.
+
+### Runs
+
+| Run | Result |
+| --- | --- |
+| `forge test`, no RPC | 297 pass, 6 skipped |
+| `forge build --deny warnings` | No warning |
+| `forge fmt --check`, the two test files | Clean |
+| `test/RaiseUpgradeDelay.t.sol` on mutant R1 | The new test fails, and only it |
+| `packages/core` vitest, `feat/dao-domain-core` at `2dbf4708` | 1,093 pass, 74 skipped |
+
+### Open points
+
+- C-2 (Low) and C-3 (Info), before the raise: a check once the raise lands, the raise as one Safe
+  batch, and `RAISE_SALT` parsed, which change ADR 0141 and wait for the user's decision.
+- B-6 (Info), the edits of accepted ADRs 0138 and 0139: the user's decision.
+- A-5 (Info): ADR 0142 is Proposed.
+- Unchanged: I-1, the offsets' range check, F-4, F-5, R-8, and U-5 half met.
+
+No `contract-reviewer` pass covers the commits of this section; they change no source, script or
+deploy path.
+
+## Corrections to the section above, and the explorer of 1155 (2026-12-22)
+
+- **The rehearsal's broadcast ran without `--slow`.** Forge sent the three creations without
+  waiting for each receipt, and the Timelock's and the proxy's reached anvil together, which
+  mined both in block 12848694. Forge 1.7.1 then wrote their hashes crosswise. The
+  section above says forge mined them; anvil did. The runbook's broadcast uses `--slow`, which was
+  not rehearsed.
+- **ADR 0127**, Proposed, on `feat/dao-domain-core`, now records the receipt pairing, the two
+  alternatives not taken, the accepted delays and the Safe as owner (`29429c8f`). The two delays
+  are no longer exported (`15f67c47`).
+- **The explorer of 1155.** `explorer.intuition.systems` redirects to
+  `intuition.edge.calderaexplorer.xyz`, which serves an Etherscan-compatible API at `/api` and no
+  Blockscout `/api/v2`. The check this file used on 13579, `/api/v2/smart-contracts/<address>`,
+  does not exist on 1155. Read on 2026-12-22: the verification actions answer (`checkverifystatus`
+  gives "Unknown GUID"), `getcontractcreation` names the MultiVault's creation, and
+  `getsourcecode` shows none of the MultiVault, its implementation, the Safe's singleton or the
+  `DelegationManager` as verified. Sourcify lists neither 1155 nor 13579. The runbook
+  (`spec/plan/dao-delegation-domain.md`, Mainnet launch, steps 3 and 4) verifies through
+  `--verify` on the broadcast and checks with `getsourcecode`; neither is rehearsed.
+
+security.md asks for a verification on "the Blockscout explorer", confirmed by polling its API:
+on 1155 the explorer is Caldera's, with the Etherscan-compatible API above. No `contract-reviewer`
+pass covers this section's commits; they change no source, script or deploy path.
+
+## The decisions of 2026-12-23, and the app's side merged into the branch
+
+The deployment on 1155 moved from 2026-12-28 to 2026-12-23, at the lead developer's request. The
+verdicts above, each given for the deployment of 2026-12-28, hold for it: `contracts/src` has not
+changed since `ec440a1b`, nor `contracts/script` since `384ecdd5`, the commits the passes read.
+
+The lead developer settled the points that waited for a decision, and the branch took in
+`feat/dao-domain-core` (merge `d818d092`). No file of `contracts/src`, `contracts/script` or
+`contracts/test` changed.
+
+| Point | Where it stands |
+| --- | --- |
+| C-2 (Low) | Open, its residual accepted (spec ADR 0146): `RaiseUpgradeDelay` stays as it is. Weighed again before the Safe raises the delay, when the enforcer will have users |
+| C-3 (Info) | Open; it fails closed (issue #101) |
+| B-6 (Info) | Closed by the lead developer: the edits of accepted ADRs 0131, 0134, 0135, 0138 and 0139 stay as they are. What matters is that an ADR keeps its number, so that no contributor's branch needs a rebase. The records above name 0138 and 0139; the edits of 0131, 0134 and 0135 sit in the single commit each has on this branch, since that history was rewritten before it was pushed |
+| L-3 (Low) | Answered by spec ADR 0142, now accepted: the Safe, the only admin, keeps one schedule per quest. The contract is unchanged |
+| A-5 (Info) | Open. ADR 0142 is accepted, so the L-3 proof is to pin today's acceptance as a documented property; it waits until after the deployment |
+| F-3 (Info) | Fixed. `setup-mainnet.ts` no longer deploys the enforcer (`4631cc37`, from the merged branch), and `packages/core/src/delegation/delegation.fork.test.ts` is removed with its mentions in the developer docs, as pull request #84 does (`368171e6`). It deployed the enforcer with the old constructor's arguments, so on this branch its setup failed and none of its seven tests ran. v2's rules are checked by the Foundry fork suites, which deploy the enforcer behind its proxy: `DelegationManager.fork.t.sol` for the window, the cap, relays, revocations, own votes and the browser key, and `QuestVoteEnforcer.fork.t.sol` for the expiry. The TypeScript fork suites of `packages/core` check the app's side against the 13579 manifest's enforcer, `0xEF4b…28C6`, deployed before the proxy. chenyiheng162-byte offered on #103 to port the removed suite behind the proxy; like every proposal, it is weighed after the deployment (spec ADR 0147) |
+| Proposals on #100 | None lands before the deployment. After it, the proposals for F-5, U-5 and Offsets, and any other for the same findings, are compared, and the best one lands (spec ADR 0147) |
+| ADRs 0111 and 0127 | Accepted by the lead developer: the manifest's fields, and the graph and manifest scripts that steps 2 and 5 of the runbook run |
+| Den's interface (ADR 0131) | The Safe's batches go through it. Before each signature, the Safe transaction hash Den shows is compared with the one the Safe's `getTransactionHash` returns for the same batch, and a different one is not signed: by hand at the launch, the check outside the interface that ADR 0131 leaves for later. The graph batch ran through the Safe's `execTransaction` on a fork of 1155 (`spec/plan/dao-delegation-domain.md`, Mainnet launch) |
+
+The merge brings 24 commits of `packages/core`, `apps/web` and `spec/`. Its one conflict, the ADR
+index in `spec/README.md`, keeps both sides' rows. The runbook (`spec/plan/dao-delegation-domain.md`,
+Mainnet launch) now runs every step from one checkout of `feat/enforcer-v2`.
+
+Checks on the merged branch, 2026-12-23 (Node 26.7.0, Foundry 1.7.1): `bun run lint`,
+`typecheck`, `format:check` and `build` pass; `bun run test` passes 1,093 tests of
+`packages/core` with 67 skipped (the 8 fork files, without an RPC) and 331 of `apps/web`;
+`forge build --deny warnings` passes, and `forge test` passes 297 with 6 skipped. No
+`contract-reviewer` pass covers this section's commits; they change no source, script or test of
+`contracts/`.

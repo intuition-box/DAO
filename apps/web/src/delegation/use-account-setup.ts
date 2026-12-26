@@ -242,7 +242,7 @@ export function useAccountSetup() {
       const predicateId = deployment.predicates.hasDelegationManagerId;
       if (!predicateId)
         throw new Error(
-          "No “has delegation manager” predicate on this network: your manager link stays in this browser",
+          "No “has delegation account” predicate on this network: your manager link stays in this browser",
         );
       const plan = await prepareManagerLinkPublication({
         client,
@@ -387,11 +387,7 @@ export function useAccountSetup() {
             await keepManagerLink(
               DELEGATION_CHAIN_ID,
               owner,
-              await signManagerLink(
-                walletClient,
-                unsigned,
-                DELEGATION_CHAIN_ID,
-              ),
+              await signManagerLink(walletClient, unsigned, ctx.config),
               keys,
             );
             return undefined;

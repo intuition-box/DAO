@@ -24,6 +24,7 @@ import {
   type PublishedContext,
 } from "@intuition-box/core/delegation/published-delegations";
 import {
+  ACCOUNT_PREDICATE_LABELS,
   decodeEnforcerTerms,
   type AccountPredicates,
 } from "@intuition-box/core/delegation/quest-vote-enforcer";
@@ -403,7 +404,7 @@ export type PublishRefusal =
   | { kind: "parent-missing" }
   /** The rebuilt chain does not verify on chain (`verifyManagerChain`). */
   | { kind: "chain"; fault: ChainFault }
-  /** A manager link on a chain whose manifest names no `has delegation manager` predicate yet (ADR 0053). */
+  /** A manager link on a chain whose manifest names no `has delegation account` predicate yet (ADR 0053). */
   | { kind: "predicate-missing"; label: string }
   | { kind: "rate-limited" };
 
@@ -465,8 +466,9 @@ const refuse = (refusal: PublishRefusal): ManagerPublishOutcome => ({
   status: REFUSAL_STATUS[refusal.kind],
 });
 
-/** The `has delegation manager` predicate's label, for the refusal; its term id comes from the manifest (ADR 0053). */
-const HAS_DELEGATION_MANAGER_LABEL = "has delegation manager";
+/** The manager link's predicate label, for the refusal; its term id comes from the manifest (ADRs 0053, 0148). */
+const HAS_DELEGATION_ACCOUNT_LABEL =
+  ACCOUNT_PREDICATE_LABELS.hasDelegationManagerId;
 
 /** Sends a publishing plan's calls, then stands behind an existing triple it holds nothing on (ADR 0027). */
 async function sendPlan(
@@ -553,7 +555,7 @@ export async function publishThroughManager(
   if (isLink && !predicates.hasDelegationManagerId)
     return refuse({
       kind: "predicate-missing",
-      label: HAS_DELEGATION_MANAGER_LABEL,
+      label: HAS_DELEGATION_ACCOUNT_LABEL,
     });
   if (
     !(await signsForDelegator(publicClient, publication, getAddress(requester)))
@@ -688,7 +690,7 @@ const disabledAbi = parseAbi([
  * for a version-2 delegation or relay the delegate link its terms name (ADR
  * 0039). Null when the triple carries no Quest payload where its predicate
  * puts it: v1 or a v2 delegation or relay as the subject of `delegates to`, a
- * v2 manager link as the object of `has delegation manager` (ADR 0053).
+ * v2 manager link as the object of `has delegation account` (ADR 0053).
  */
 function revocationHashes(
   ctx: PublishedContext,

@@ -465,7 +465,7 @@ describe.skipIf(!RPC)(
               capPerQuest: LINK_CAP,
               manager: state.manager,
             });
-            publish(address, await signManagerLink(wallet, link, CHAIN));
+            publish(address, await signManagerLink(wallet, link, config));
             popups++;
             break;
           }
@@ -686,7 +686,7 @@ describe.skipIf(!RPC)(
             stranger.account.address,
           ),
         }),
-        CHAIN,
+        config,
       );
       // A's link body carrying the stranger's signature: only the wallet's own signature counts (ADR 0036)
       const tampered = { ...A().link, signature: forged.signature };
@@ -1110,7 +1110,7 @@ describe.skipIf(!RPC)(
           capPerQuest: LINK_CAP,
           manager: v2,
         }),
-        CHAIN,
+        config,
       );
       publish(b.address, linkV2);
       const active = await activeManager({ config, client, links }, b.address);
