@@ -40,6 +40,10 @@ on a server would be shared by every visitor. The WalletConnect project ID was r
 
 - wagmi's state moves from `localStorage` to cookies when this ships. Wallet extensions that
   already trust the site reconnect on their own; WalletConnect users connect once more.
+- Pre-rendered `/docs` pages make the WalletConnect project ID a build-time value too: the
+  root loader's `env` is baked into the static docs HTML and `.data` files, while
+  server-rendered pages still read it at runtime. Coolify must provide it at build time and
+  at runtime.
 - wagmi's keys become `wagmi.*` cookies (its state, the last connector, the disconnect flags),
   and the loaders still read `bp-wallet`. They can share one source once the reconnect grace
   period of `WalletCookieSync` is checked again.

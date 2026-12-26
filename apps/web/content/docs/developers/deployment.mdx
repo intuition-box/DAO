@@ -89,22 +89,23 @@ Node 25 and later add an experimental `localStorage` global, which wagmi's store
 This is the part that goes wrong most often.
 
 <Compare>
-<Side title="Build time: the VITE_ ones" tone="warn">
+<Side title="Build time: the VITE_ ones, plus WalletConnect" tone="warn">
 
 - `VITE_IPFS_GATEWAY`
 - `VITE_QUEST_ADMINS`
+- `WALLETCONNECT_PROJECT_ID` (also a run-time variable)
 
-The Dockerfile declares them as build arguments and Vite compiles them into the browser bundle. Changing one needs a new build, not a restart. They are public: never pass a secret this way.
+The Dockerfile declares them as build arguments and Vite compiles them into the browser bundle. Changing one needs a new build, not a restart. They are public: never pass a secret this way. `WALLETCONNECT_PROJECT_ID` is also needed at build time because the docs pages are pre-rendered with the root loader's data; without it, a visitor who opens `/docs` directly gets no WalletConnect wallet.
 
 </Side>
 <Side title="Run time: everything else" tone="plain">
 
 - `INTUITION_PIN_API_KEY`
-- `WALLETCONNECT_PROJECT_ID`
+- `WALLETCONNECT_PROJECT_ID` (also a build-time argument)
 - the Quest publisher's variables
 - the optional ones
 
-The server reads them when the container starts, and refuses to start on a malformed one. They are never baked into the image.
+The server reads them when the container starts, and refuses to start on a malformed one. `WALLETCONNECT_PROJECT_ID` is the exception: the pre-rendered docs bake it in at build time, and the server reads it again for every server-rendered page.
 
 </Side>
 </Compare>

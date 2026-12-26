@@ -63,4 +63,4 @@ more, and none was ported.
 
 - Review each page against the code: the developer pages were written for the old folder layout
   (`apps/quest`, Remix) and name files that moved.
-- Pre-render the docs at build time, so they are served as static files.
+- [x] Pre-render the docs at build time, so they are served as static files.
