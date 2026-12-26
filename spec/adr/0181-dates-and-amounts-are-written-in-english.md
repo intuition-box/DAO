@@ -29,4 +29,5 @@ Nobody saw it in the tests, since CI runs in English. On a computer in Spanish, 
 ## Consequences
 
 - A visitor used to 28/12 reads "Dec 28". The month is a word everywhere but in a few tooltips.
-- If the app is translated one day, `LOCALE` is the one place to change.
+- If the app is translated one day, `LOCALE` is the place to change in `apps/web`. `packages/core` cannot import it,
+  and names `en-US` itself for the dates in its error messages (`revert-messages.ts`).
