@@ -39,11 +39,10 @@ import {
 } from "../delegation/manager-link";
 import {
   encodeManagerPublication,
-  encodePublication,
   type PublicationKind,
 } from "../delegation/publication";
 import type { QuestVoteEnforcerConfig } from "../delegation/quest-vote-enforcer";
-import { signDelegation, type SignedDelegation } from "../delegation/signing";
+import type { SignedDelegation } from "../delegation/signing";
 import { userOpHash } from "../delegation/user-operation";
 import { deriveVotingAccount } from "../delegation/voting-account";
 
@@ -450,73 +449,6 @@ export const memoryKeyStorage = (): KeyStorage => ({
 });
 
 let rowCount = 0;
-
-/** A wallet-model delegation from `owner`'s voting account to `delegate`, signed and published (ADR 0047: the deprecated readers' tests). */
-export async function publishWalletDelegation(
-  config: QuestVoteEnforcerConfig,
-  owner: PrivateKeyAccount,
-  delegate: Address,
-  {
-    cap = 10n ** 18n,
-    domainId = config.collectionId,
-    expiresAt,
-  }: { cap?: bigint; domainId?: Hex; expiresAt?: bigint } = {},
-): Promise<SignedDelegation> {
-  const va = (await deriveVotingAccount(CHAIN, owner.address)).address;
-  net.owners[va] = owner.address;
-  const delegation = await signDelegation(
-    walletClientFor(owner),
-    buildDelegation({
-      config,
-      ownerVotingAccount: va,
-      ownerWallet: owner.address,
-      delegateWallet: delegate,
-      domainId,
-      capPerQuest: cap,
-      expiresAt,
-    }),
-    CHAIN,
-  );
-  net.rows.push({
-    tripleId: `0x${(++rowCount).toString(16).padStart(64, "0")}`,
-    createdAt: new Date(1_800_000_000_000 + rowCount).toISOString(),
-    creator: owner.address,
-    account: delegate,
-    description: encodePublication({ chainId: CHAIN, delegation }).description,
-  });
-  return delegation;
-}
-
-/** A wallet-model relay of `parent` from `carrier`'s wallet to `next` (ADR 0047: the deprecated readers' tests). */
-export async function publishWalletRelay(
-  config: QuestVoteEnforcerConfig,
-  carrier: PrivateKeyAccount,
-  parent: SignedDelegation,
-  next: Address,
-  { cap, domainId }: { cap?: bigint; domainId?: Hex } = {},
-): Promise<SignedDelegation> {
-  const relay = await signDelegation(
-    walletClientFor(carrier),
-    buildRelay({
-      config,
-      parent,
-      carrierWallet: carrier.address,
-      nextWallet: next,
-      capPerQuest: cap,
-      domainId,
-    }),
-    CHAIN,
-  );
-  net.rows.push({
-    tripleId: `0x${(++rowCount).toString(16).padStart(64, "0")}`,
-    createdAt: new Date(1_800_000_000_000 + rowCount).toISOString(),
-    creator: carrier.address,
-    account: next,
-    description: encodePublication({ chainId: CHAIN, delegation: relay })
-      .description,
-  });
-  return relay;
-}
 
 /** A wallet onboarded on the delegation account (spec/plan/delegation-account.md "Setup"). */
 export type Member = {

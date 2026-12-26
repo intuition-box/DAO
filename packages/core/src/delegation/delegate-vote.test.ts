@@ -1,5 +1,5 @@
 // @vitest-environment node
-import type { Delegation } from "@metamask/smart-accounts-kit";
+import { ROOT_AUTHORITY, type Delegation } from "@metamask/smart-accounts-kit";
 import {
   decodePermissionContexts,
   getDelegationHashOffchain,
@@ -96,11 +96,36 @@ const [A, B, C, D, E, F, G, H, I] = [
 ].map(wallet);
 const va = (w: Address): Address =>
   getAddress(`0x${w.slice(4, 6).repeat(19)}01`);
+const dm = (w: Address): Address =>
+  getAddress(`0x${w.slice(4, 6).repeat(19)}02`);
 
 const sign = (d: Delegation, n: string): Delegation => ({
   ...d,
   signature: `0x${n.repeat(65)}`,
 });
+const managerLinkOf = (owner: Address): Delegation =>
+  sign(
+    {
+      delegate: dm(owner),
+      delegator: va(owner),
+      authority: ROOT_AUTHORITY,
+      caveats: [
+        {
+          enforcer: CONFIG.enforcer,
+          terms: encodeManagerLinkTerms({
+            wallet: owner,
+            domainId: CONFIG.collectionId,
+            capPerQuest: parseEther("100"),
+            manager: dm(owner),
+          }),
+          args: "0x",
+        },
+      ],
+      salt: "0x01",
+      signature: "0x",
+    },
+    "10",
+  );
 const delegate = (
   owner: Address,
   to: Address,
@@ -110,9 +135,9 @@ const delegate = (
   sign(
     buildDelegation({
       config: CONFIG,
-      ownerVotingAccount: va(owner),
-      ownerWallet: owner,
-      delegateWallet: to,
+      managerLink: managerLinkOf(owner),
+      delegateManager: dm(to),
+      delegateLink: null,
       domainId: CONFIG.collectionId,
       capPerQuest: parseEther("1"),
       ...over,
@@ -127,8 +152,9 @@ const bToC = sign(
   buildRelay({
     config: CONFIG,
     parent: dToB,
-    carrierWallet: B,
-    nextWallet: C,
+    carrierManager: dm(B),
+    nextManager: dm(C),
+    delegateLink: null,
     domainId: QUEST,
     capPerQuest: parseEther("0.5"),
   }),
@@ -142,15 +168,15 @@ const hOtherQuest = delegate(H, C, "08", { domainId: OTHER_QUEST });
 const iEmpty = delegate(I, C, "09");
 
 const usable: CarriedChain[] = [
-  { chain: [aToC], owner: A },
-  { chain: [bToC, dToB], owner: D },
+  { chain: [aToC, managerLinkOf(A)], owner: A },
+  { chain: [bToC, dToB, managerLinkOf(D)], owner: D },
 ];
 const unusable: CarriedChain[] = [
-  { chain: [eUsed], owner: E },
-  { chain: [fRevoked], owner: F },
-  { chain: [gExpired], owner: G },
-  { chain: [hOtherQuest], owner: H },
-  { chain: [iEmpty], owner: I },
+  { chain: [eUsed, managerLinkOf(E)], owner: E },
+  { chain: [fRevoked, managerLinkOf(F)], owner: F },
+  { chain: [gExpired, managerLinkOf(G)], owner: G },
+  { chain: [hOtherQuest, managerLinkOf(H)], owner: H },
+  { chain: [iEmpty, managerLinkOf(I)], owner: I },
 ];
 const hash = (d: Delegation) => getDelegationHashOffchain(d).toLowerCase();
 
@@ -437,14 +463,20 @@ describe("planDelegateVote: every usable carried delegation, one call (ADRs 0012
       buildRelay({
         config: CONFIG,
         parent: dToB,
-        carrierWallet: B,
-        nextWallet: C,
+        carrierManager: dm(B),
+        nextManager: dm(C),
+        delegateLink: null,
       }),
       "0c",
     );
     const plan = await planDelegateVote(
       chainReads(),
-      input({ carried: [usable[1], { chain: [relay2, dToB], owner: D }] }),
+      input({
+        carried: [
+          usable[1],
+          { chain: [relay2, dToB, managerLinkOf(D)], owner: D },
+        ],
+      }),
     );
     expect(plan.casts).toHaveLength(1);
     expect(plan.notCast).toEqual([
@@ -466,8 +498,9 @@ describe("planDelegateVote: every usable carried delegation, one call (ADRs 0012
       buildRelay({
         config: CONFIG,
         parent: dToB,
-        carrierWallet: B,
-        nextWallet: C,
+        carrierManager: dm(B),
+        nextManager: dm(C),
+        delegateLink: null,
         capPerQuest: parseEther("0.002"),
       }),
       "0d",
@@ -476,7 +509,10 @@ describe("planDelegateVote: every usable carried delegation, one call (ADRs 0012
       chainReads(),
       input({
         deposits: split,
-        carried: [{ chain: [low, dToB], owner: D }, usable[1]],
+        carried: [
+          { chain: [low, dToB, managerLinkOf(D)], owner: D },
+          usable[1],
+        ],
       }),
     );
     expect(plan.notCast).toEqual([
@@ -687,6 +723,10 @@ describe("planDelegateVote: a carried line under the vault’s minimum deposit s
   ];
   const capped = (cap: string) =>
     delegate(A, C, "0e", { capPerQuest: parseEther(cap) });
+  const cappedChain = (cap: string): CarriedChain => ({
+    chain: [capped(cap), managerLinkOf(A)],
+    owner: A,
+  });
 
   it("skips a voice whose scaled line falls under the minimum, with the minimum, and casts the others", async () => {
     // cap 0.002: lines 0.0012 and 0.0008, the second under 0.001
@@ -695,7 +735,7 @@ describe("planDelegateVote: a carried line under the vault’s minimum deposit s
       chainReads(),
       input({
         deposits: split,
-        carried: [{ chain: [low], owner: A }, usable[1]],
+        carried: [{ chain: [low, managerLinkOf(A)], owner: A }, usable[1]],
       }),
     );
     expect(plan.notCast).toEqual([
@@ -716,7 +756,7 @@ describe("planDelegateVote: a carried line under the vault’s minimum deposit s
       chainReads(),
       input({
         deposits: split,
-        carried: [{ chain: [capped("0.002")], owner: A }],
+        carried: [cappedChain("0.002")],
       }),
     );
     expect(plan.casts).toEqual([]);
@@ -729,7 +769,7 @@ describe("planDelegateVote: a carried line under the vault’s minimum deposit s
       chainReads(),
       input({
         deposits: split,
-        carried: [{ chain: [capped("0.0025")], owner: A }],
+        carried: [cappedChain("0.0025")],
       }),
     );
     expect(plan.notCast).toEqual([]);
@@ -748,14 +788,14 @@ describe("planDelegateVote: a carried line under the vault’s minimum deposit s
       chainReads({ minDeposit: 1n }),
       input({
         deposits: tiny,
-        carried: [{ chain: [capped("0.5")], owner: A }],
+        carried: [cappedChain("0.5")],
       }),
     );
     expect(plan.notCast.map((n) => n.reason)).toEqual(["below-minimum"]);
   });
 
   it("reads the minimum live: the same voice casts under a lower one", async () => {
-    const low = { chain: [capped("0.002")], owner: A };
+    const low = cappedChain("0.002");
     const lower = await planDelegateVote(
       chainReads({ minDeposit: parseEther("0.0005") }),
       input({ deposits: split, carried: [low] }),
@@ -782,7 +822,7 @@ describe("planDelegateVote: a carried line under the vault’s minimum deposit s
       chainReads({ balances: { [va(D)]: parseEther("0.01") } }),
       input({
         deposits: split,
-        carried: [{ chain: [lowD], owner: D }, usable[1]],
+        carried: [{ chain: [lowD, managerLinkOf(D)], owner: D }, usable[1]],
       }),
     );
     expect(plan.notCast.map((n) => n.reason)).toEqual(["below-minimum"]);
@@ -798,7 +838,7 @@ describe("planDelegateVote: a carried line under the vault’s minimum deposit s
       chainReads({ held: { [`${A}:${K2}`]: 50n } }),
       input({
         deposits: split,
-        carried: [{ chain: [capped("0.002")], owner: A }],
+        carried: [cappedChain("0.002")],
       }),
     );
     expect(plan.notCast).toEqual([]);

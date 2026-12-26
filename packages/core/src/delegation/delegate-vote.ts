@@ -56,7 +56,7 @@ export type { CounterStake } from "./counter-stake";
 export type SplitLine = { termId: Hex; assets: bigint };
 
 /**
- * A chain the delegate carries, verified (`verifyChain`): leaf to root, the
+ * A chain the delegate carries, verified (`verifyManagerChain`): leaf to root, the
  * delegate's DA as the leaf's delegate, the owner's manager link at the root.
  */
 export type CarriedChain = { chain: Delegation[]; owner: Address };

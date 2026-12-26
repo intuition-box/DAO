@@ -2,7 +2,7 @@
  * The delegation graph as a drawing (the Delegations page): wallets in
  * columns, left to right, by how far a voice has travelled to reach them,
  * and the ballot on the right. Pure, no React and no chain read: it takes the
- * live publications (`delegationLinks`) and the member list.
+ * live publications (`delegationLinksThroughManager`) and the member list.
  */
 
 export type GraphLink = {

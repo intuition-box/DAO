@@ -1,6 +1,5 @@
 import {
   encodeManagerPublication,
-  encodePublication,
   type ManagerPublication,
 } from "@intuition-box/core/delegation/publication";
 import type { AccountPredicates } from "@intuition-box/core/delegation/quest-vote-enforcer";
@@ -413,10 +412,12 @@ describe("publishThroughManager: a delegation or relay", () => {
 
   it("refuses a version-1 payload as unreadable (ADR 0047), and anything else that is not a v2 payload", async () => {
     setup({ rows: [linkRow(a)] });
-    const v1 = encodePublication({
+    const v1 = JSON.stringify({
+      type: "quest-delegation",
+      version: 1,
       chainId: world.CHAIN,
       delegation: aToB,
-    }).description;
+    });
     for (const p of [v1, "not json", "{}"]) {
       expect(await publishThroughManager(p, a.wallet)).toMatchObject({
         ok: false,

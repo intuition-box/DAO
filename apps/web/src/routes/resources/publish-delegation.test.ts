@@ -7,14 +7,13 @@ import { WALLET_COOKIE } from "@/lib/wallet-cookie";
 
 /*
  * The route is a seam: it hands version-2 payloads to `publishThroughManager`
- * and the rest to the deprecated version-1 path, and turns a refusal into a
- * 4xx with its typed reason. The publisher is stubbed here; its own tests
- * (`.server/publisher.test.ts`) mock only the network.
+ * and turns a refusal into a 4xx with its typed reason. The publisher is
+ * stubbed here; its own tests (`.server/publisher.test.ts`) mock only the
+ * network.
  */
 
 const publisher = vi.hoisted(() => ({
   publishThroughManager: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-  publishDelegation: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 }));
 vi.mock("@/delegation/publisher.server", () => ({
   ...publisher,
@@ -64,7 +63,6 @@ describe("POST /resources/publish-delegation", () => {
       '{"v":2}',
       WALLET,
     );
-    expect(publisher.publishDelegation).not.toHaveBeenCalled();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ tripleId: "0x01" });
   });
@@ -84,14 +82,8 @@ describe("POST /resources/publish-delegation", () => {
     });
   });
 
-  it("keeps the version-1 path for today’s hooks when no version is sent", async () => {
-    publisher.publishDelegation.mockResolvedValueOnce({ tripleId: "0x02" });
-    const response = await post({ payload: '{"v":1}' });
-    expect(publisher.publishDelegation).toHaveBeenCalledWith('{"v":1}', WALLET);
-    expect(await response.json()).toEqual({ tripleId: "0x02" });
-  });
-
-  it("refuses an unknown version and a visitor without a wallet", async () => {
+  it("refuses a missing or unknown version and a visitor without a wallet", async () => {
+    expect((await post({ payload: '{"v":1}' })).status).toBe(400);
     expect((await post({ payload: '{"v":3}', version: 3 })).status).toBe(400);
     expect((await post({ payload: '{"v":2}', version: 2 }, "")).status).toBe(
       401,

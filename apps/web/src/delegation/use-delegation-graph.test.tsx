@@ -3,9 +3,9 @@ import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   CHAIN,
   DELEGATE,
+  net,
   OWNER,
   publishDelegation,
-  publishWalletDelegation,
   resetNet,
 } from "@intuition-box/core/test/fake-network";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -62,7 +62,18 @@ describe("useDelegationGraph: the Delegations page reads the delegation account 
   });
 
   it("no longer draws a wallet-model delegation", async () => {
-    await publishWalletDelegation(config, OWNER, DELEGATE.address);
+    net.rows.push({
+      tripleId: `0x${"01".repeat(32)}`,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      creator: OWNER.address,
+      account: DELEGATE.address,
+      description: JSON.stringify({
+        type: "quest-delegation",
+        version: 1,
+        chainId: CHAIN,
+        delegation: { delegate: DELEGATE.address },
+      }),
+    });
     const { result } = renderHook(() => useDelegationGraph(), {
       wrapper: wrapper(),
     });

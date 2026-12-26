@@ -1,6 +1,9 @@
 // @vitest-environment node
-import { ExecutionMode } from "@metamask/smart-accounts-kit";
-import { type Delegation } from "@metamask/smart-accounts-kit";
+import {
+  ExecutionMode,
+  ROOT_AUTHORITY,
+  type Delegation,
+} from "@metamask/smart-accounts-kit";
 import {
   decodePermissionContexts,
   getDelegationHashOffchain,
@@ -179,23 +182,51 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
 
   const A = getAddress("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
   const B = getAddress("0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
-  const C = getAddress("0xcccccccccccccccccccccccccccccccccccccccc");
   const D = getAddress("0xdddddddddddddddddddddddddddddddddddddddd");
   const VA_A: Address = "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0";
   const VA_D: Address = "0xd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0";
+  const DM_A: Address = "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+  const DM_B: Address = "0xb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
+  const DM_C: Address = "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1";
+  const DM_D: Address = "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1";
 
   const signed = (d: Delegation, n: string): SignedDelegation => ({
     ...d,
     signature: `0x${n.repeat(65)}`,
     hash: getDelegationHashOffchain(d),
   });
+  const managerLink = (owner: Address, va: Address, manager: Address) =>
+    signed(
+      {
+        delegate: manager,
+        delegator: va,
+        authority: ROOT_AUTHORITY,
+        caveats: [
+          {
+            enforcer: CONFIG.enforcer,
+            terms: encodeManagerLinkTerms({
+              wallet: owner,
+              domainId: CONFIG.collectionId,
+              capPerQuest: parseEther("100"),
+              manager,
+            }),
+            args: "0x",
+          },
+        ],
+        salt: "0x01",
+        signature: "0x",
+      },
+      "01",
+    );
+  const linkA = managerLink(A, VA_A, DM_A);
+  const linkD = managerLink(D, VA_D, DM_D);
   // A's voice delegated to C (cap 1), D's voice relayed by B to C (cap 0.5)
   const aToC = signed(
     buildDelegation({
       config: CONFIG,
-      ownerVotingAccount: VA_A,
-      ownerWallet: A,
-      delegateWallet: C,
+      managerLink: linkA,
+      delegateManager: DM_C,
+      delegateLink: null,
       domainId: CONFIG.collectionId,
       capPerQuest: parseEther("1"),
       expiresAt: 1_900_000_000n,
@@ -205,9 +236,9 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
   const dToB = signed(
     buildDelegation({
       config: CONFIG,
-      ownerVotingAccount: VA_D,
-      ownerWallet: D,
-      delegateWallet: B,
+      managerLink: linkD,
+      delegateManager: DM_B,
+      delegateLink: null,
       domainId: CONFIG.collectionId,
       capPerQuest: parseEther("2"),
     }),
@@ -217,8 +248,9 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
     buildRelay({
       config: CONFIG,
       parent: dToB,
-      carrierWallet: B,
-      nextWallet: C,
+      carrierManager: DM_B,
+      nextManager: DM_C,
+      delegateLink: null,
       domainId: QUEST,
       capPerQuest: parseEther("0.5"),
     }),

@@ -200,7 +200,7 @@ export function snapShare(value: number, within = 2): number {
   return mark ?? value;
 }
 
-/** A delegation the owner gave, live on chain (`listPublishedBy`, not revoked). */
+/** A delegation the owner gave, live on chain (`listPublishedThroughManager`, not revoked). */
 export type CurrentDelegation = {
   hash: Hex;
   delegate: Address;

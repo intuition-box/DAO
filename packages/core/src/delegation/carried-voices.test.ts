@@ -1,159 +1,18 @@
-import { getAddress, parseEther, type Hex } from "viem";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { parseEther, type Hex } from "viem";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { INTUITION } from "../intuition/network";
-import {
-  CHAIN,
-  DELEGATE,
-  fakeClient,
-  fakeGql,
-  net,
-  OTHER,
-  OWNER,
-  PREDICATE,
-  publishWalletDelegation,
-  publishWalletRelay,
-  resetNet,
-} from "../test/fake-network";
 import * as world from "../test/manager-world";
 import {
-  liveRelaysOf,
   liveRelaysThroughManager,
-  readCarriedVoices,
   readCarriedVoicesThroughManager,
 } from "./carried-voices";
-import { loadQuestVoteEnforcer } from "./deployments";
 import {
-  listPublishedBy,
   listPublishedThroughManager,
   type PublishedContext,
 } from "./published-delegations";
-import { deriveVotingAccount } from "./voting-account";
 
-const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
-if (deployment.kind !== "deployed")
-  throw new Error("the testnet manifest ships with the app");
-const config = deployment.config;
-const ctx: PublishedContext = {
-  gql: fakeGql,
-  client: fakeClient,
-  config,
-  predicateId: PREDICATE,
-};
 const QUEST: Hex = `0x${"0a".repeat(32)}`;
 const NOW = 1_800_000_000n;
-
-beforeEach(() => resetNet(DELEGATE.address));
-
-describe('readCarriedVoices: the voices a wallet carries (spec/plan/profile.md "Decided" 6, ADR 0017)', () => {
-  it("gives each voice its owner, domain, cap, budget, the carried delegation and every wallet of its chain", async () => {
-    const aToB = await publishWalletDelegation(
-      config,
-      OWNER,
-      DELEGATE.address,
-      { cap: parseEther("2"), domainId: QUEST },
-    );
-    net.balances[(await deriveVotingAccount(CHAIN, OWNER.address)).address] =
-      parseEther("7");
-    const [voice] = await readCarriedVoices(
-      ctx,
-      fakeClient,
-      DELEGATE.address,
-      NOW,
-    );
-    expect(voice).toMatchObject({
-      hash: aToB.hash,
-      owner: OWNER.address,
-      domainId: QUEST,
-      cap: parseEther("2"),
-      budget: parseEther("7"),
-      chain: [OWNER.address, DELEGATE.address],
-    });
-    expect(voice.leaf.hash).toBe(aToB.hash);
-  });
-
-  it("names the carrier of a relayed voice in its chain", async () => {
-    const aToB = await publishWalletDelegation(config, OWNER, OTHER.address);
-    await publishWalletRelay(config, OTHER, aToB, DELEGATE.address, {
-      cap: parseEther("0.5"),
-    });
-    const [voice] = await readCarriedVoices(
-      ctx,
-      fakeClient,
-      DELEGATE.address,
-      NOW,
-    );
-    expect(voice).toMatchObject({ cap: parseEther("0.5") });
-    expect(voice.chain).toEqual([
-      OWNER.address,
-      OTHER.address,
-      DELEGATE.address,
-    ]);
-  });
-
-  it("leaves out a revoked or an expired voice", async () => {
-    const revoked = await publishWalletDelegation(
-      config,
-      OWNER,
-      DELEGATE.address,
-    );
-    net.disabled.add(revoked.hash.toLowerCase());
-    await publishWalletDelegation(config, OTHER, DELEGATE.address, {
-      expiresAt: 1n,
-    });
-    expect(
-      await readCarriedVoices(ctx, fakeClient, DELEGATE.address, NOW),
-    ).toEqual([]);
-  });
-});
-
-describe("liveRelaysOf: the relays a wallet signed, live (ADR 0017)", () => {
-  it("lists each relay with its parent, delegate, domain and cap; not the wallet’s own delegations", async () => {
-    const aToB = await publishWalletDelegation(
-      config,
-      OWNER,
-      DELEGATE.address,
-      { cap: parseEther("4") },
-    );
-    const relay = await publishWalletRelay(
-      config,
-      DELEGATE,
-      aToB,
-      OTHER.address,
-      { cap: parseEther("1"), domainId: QUEST },
-    );
-    await publishWalletDelegation(config, DELEGATE, OTHER.address);
-    const relays = liveRelaysOf(
-      await listPublishedBy(ctx, DELEGATE.address),
-      DELEGATE.address,
-      config,
-    );
-    expect(relays).toEqual([
-      {
-        hash: relay.hash,
-        parent: aToB.hash,
-        delegate: getAddress(OTHER.address),
-        domainId: QUEST,
-        cap: parseEther("1"),
-        relay: expect.objectContaining({ hash: relay.hash }),
-        tripleId: expect.any(String),
-      },
-    ]);
-  });
-
-  it("leaves out a relay whose parent was revoked", async () => {
-    const aToB = await publishWalletDelegation(config, OWNER, DELEGATE.address);
-    await publishWalletRelay(config, DELEGATE, aToB, OTHER.address);
-    net.disabled.add(aToB.hash.toLowerCase());
-    expect(
-      liveRelaysOf(
-        await listPublishedBy(ctx, DELEGATE.address),
-        DELEGATE.address,
-        config,
-      ),
-    ).toEqual([]);
-  });
-});
 
 describe("voices carried through the delegation account, keyed by wallet (ADRs 0041, 0047)", () => {
   let a: world.Member;

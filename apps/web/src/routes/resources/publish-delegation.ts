@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import {
   PublisherError,
-  publishDelegation,
   publishThroughManager,
 } from "@/delegation/publisher.server";
 import { getUser } from "@/lib/auth.server";
@@ -11,23 +10,19 @@ import { getUser } from "@/lib/auth.server";
 import type { Route } from "./+types/publish-delegation";
 
 const bodySchema = z.object({
-  /** The publication's JSON, as `encodeManagerPublication` (or, deprecated, `encodePublication`) writes it in the pinned Thing's description. */
+  /** The publication's JSON, as `encodeManagerPublication` writes it in the pinned Thing's description. */
   payload: z.string().min(2).max(20_000),
-  /**
-   * 2: a link of a chain through the delegation account (ADRs 0041, 0050,
-   * 0053). Absent: the wallet model, for today's hooks.
-   * TODO(2026-12-08, Wieedze): the version-1 path goes when the hooks switch in step 5 (ADR 0047).
-   */
-  version: z.literal(2).optional(),
+  /** 2: a link of a chain through the delegation account (ADRs 0041, 0047, 0050, 0053). */
+  version: z.literal(2),
 });
 
 /**
- * POST { payload, version? } → { publisher, tripleId, atoms, triple, transactions[, accountLinks] }
+ * POST { payload, version: 2 } → { publisher, tripleId, atoms, triple, transactions, accountLinks }
  * The Quest publisher shares a signed delegation, relay or manager link on the
- * graph with its own wallet (ADR 0027). A refusal of a version-2 payload
- * comes back as { error, refusal } with a 4xx status, `refusal` a typed
- * reason the client shows. 503 when the publisher is not available here: the
- * app then publishes from the signer's wallet, as before.
+ * graph with its own wallet (ADR 0027). A refusal comes back as
+ * { error, refusal } with a 4xx status, `refusal` a typed reason the client
+ * shows. 503 when the publisher is not available here: the app then publishes
+ * from the signer's wallet, as before.
  */
 export async function action({ request }: Route.ActionArgs) {
   if (request.method !== "POST")
@@ -43,21 +38,13 @@ export async function action({ request }: Route.ActionArgs) {
     return Response.json({ error: "Invalid request." }, { status: 400 });
   const requester = getAddress(user.wallet.address);
   try {
-    if (parsed.data.version === 2) {
-      const outcome = await publishThroughManager(
-        parsed.data.payload,
-        requester,
+    const outcome = await publishThroughManager(parsed.data.payload, requester);
+    if (!outcome.ok)
+      return Response.json(
+        { error: outcome.message, refusal: outcome.refusal },
+        { status: outcome.status },
       );
-      if (!outcome.ok)
-        return Response.json(
-          { error: outcome.message, refusal: outcome.refusal },
-          { status: outcome.status },
-        );
-      return Response.json(outcome.result);
-    }
-    return Response.json(
-      await publishDelegation(parsed.data.payload, requester),
-    );
+    return Response.json(outcome.result);
   } catch (e) {
     if (e instanceof PublisherError)
       return Response.json({ error: e.message }, { status: e.status });

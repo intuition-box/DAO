@@ -1,9 +1,5 @@
 // @vitest-environment node
-import {
-  ANY_BENEFICIARY,
-  ROOT_AUTHORITY,
-  type Delegation,
-} from "@metamask/smart-accounts-kit";
+import { ANY_BENEFICIARY, type Delegation } from "@metamask/smart-accounts-kit";
 import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
 import {
   encodePacked,
@@ -381,7 +377,7 @@ describe("buildRelay: a carrier’s DA passes a voice on to the next DA (ADR 000
 });
 
 describe("delegationTerms", () => {
-  it("reads a legacy 96-byte delegation, with no delegate link", () => {
+  it("returns null on legacy 96-byte terms (ADR 0047)", () => {
     const legacy = {
       ...delegation(),
       caveats: [
@@ -396,12 +392,35 @@ describe("delegationTerms", () => {
         },
       ],
     };
-    expect(delegationTerms(legacy, CONFIG)).toEqual({
-      wallet: A,
-      domainId: QUEST,
-      capPerQuest: TWO,
-      delegateLink: zeroHash,
-    });
+    expect(delegationTerms(legacy, CONFIG)).toBeNull();
+  });
+
+  it("buildRelay refuses a legacy 96-byte parent (ADR 0047)", () => {
+    const legacy = {
+      ...delegation(),
+      caveats: [
+        {
+          enforcer: CONFIG.enforcer,
+          terms: encodeQuestVoteTerms({
+            wallet: A,
+            domainId: QUEST,
+            capPerQuest: TWO,
+          }),
+          args: "0x" as Hex,
+        },
+      ],
+    };
+    expect(() =>
+      buildRelay({
+        config: CONFIG,
+        parent: legacy,
+        carrierManager: dmB.address,
+        nextManager: dmC.address,
+        delegateLink: null,
+      }),
+    ).toThrow(
+      "The parent carries no QuestVoteEnforcer delegation terms of this deployment",
+    );
   });
 
   it("reads no delegation terms from a manager link, or from 160-byte terms naming a delegation account", () => {
@@ -432,75 +451,5 @@ describe("delegationTerms", () => {
         CONFIG,
       ),
     ).toBeNull();
-  });
-});
-
-describe("the wallet-model overloads, kept until the hooks move to the delegation account", () => {
-  const legacy = () =>
-    buildDelegation({
-      config: CONFIG,
-      ownerVotingAccount: vaA,
-      ownerWallet: A,
-      delegateWallet: B,
-      domainId: CONFIG.collectionId,
-      capPerQuest: TWO,
-    });
-
-  it("builds the voting account to a wallet at the root, with 96-byte terms", () => {
-    const d = legacy();
-    expect([d.delegator, d.delegate, d.authority]).toEqual([
-      vaA,
-      B,
-      ROOT_AUTHORITY,
-    ]);
-    expect(d.caveats[0].terms).toBe(
-      encodeQuestVoteTerms({
-        wallet: A,
-        domainId: CONFIG.collectionId,
-        capPerQuest: TWO,
-      }),
-    );
-    expect(() =>
-      buildDelegation({
-        config: CONFIG,
-        ownerVotingAccount: vaA,
-        ownerWallet: A,
-        delegateWallet: vaA,
-        domainId: QUEST,
-        capPerQuest: TWO,
-      }),
-    ).toThrow(`A voice is not delegated back to ${vaA}`);
-  });
-
-  it("relays wallet to wallet with 96-byte terms, narrowing as the DA relay does, never a self-delegation", () => {
-    const r = buildRelay({
-      config: CONFIG,
-      parent: legacy(),
-      carrierWallet: B,
-      nextWallet: C,
-      domainId: QUEST,
-    });
-    expect([r.delegator, r.delegate]).toEqual([B, C]);
-    expect(r.caveats[0].terms).toBe(
-      encodeQuestVoteTerms({ wallet: A, domainId: QUEST, capPerQuest: TWO }),
-    );
-    expect(() =>
-      buildRelay({
-        config: CONFIG,
-        parent: r,
-        carrierWallet: C,
-        nextWallet: B,
-        capPerQuest: parseEther("3"),
-      }),
-    ).toThrow("A relay’s cap is above zero and at most its parent’s");
-    const self = { ...legacy(), delegate: A };
-    expect(() =>
-      buildRelay({
-        config: CONFIG,
-        parent: self,
-        carrierWallet: A,
-        nextWallet: C,
-      }),
-    ).toThrow(/self/);
   });
 });

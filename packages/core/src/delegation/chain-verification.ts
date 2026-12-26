@@ -23,7 +23,6 @@ import { FRAMEWORK } from "./framework";
 import { isManagerLinkLive } from "./manager-link";
 import {
   decodeEnforcerTerms,
-  decodeQuestVoteTerms,
   LINKED_TERMS_LENGTH,
   MANAGER_TERMS_LENGTH,
   type EnforcerTerms,
@@ -41,8 +40,7 @@ import { deriveVotingAccount } from "./voting-account";
  * is the manager link alone, redeemed by the DA it names (spec
  * plan/delegation-account.md "Chains", ADRs 0033, 0039). A published
  * delegation is never trusted unverified. Verdicts are values; a failed
- * network read rejects. `verifyChain` and `checkChainShape` keep the wallet
- * model for today's hooks until step 5 (ADR 0047).
+ * network read rejects.
  */
 
 export type ChainFault =
@@ -84,7 +82,6 @@ const ADDRESS_WORDS = [0, 3];
 
 const readAbi = parseAbi([
   "function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)",
-  "function disabledDelegations(bytes32 hash) view returns (bool)",
 ]);
 
 /** The delegation's EIP-712 struct hash, as the DelegationManager computes it; args are not part of it. */
@@ -93,72 +90,6 @@ export function delegationHash(delegation: Delegation): Hex {
 }
 
 const fail = (fault: ChainFault): ChainCheck => ({ ok: false, fault });
-
-/** The owner a link's caveats name, when they are `[QuestVoteEnforcer]` or `[QuestVoteEnforcer, TimestampEnforcer]`. */
-function linkOwner(
-  link: Delegation,
-  config: QuestVoteEnforcerConfig,
-): Address | null {
-  const [enforcer, expiry, ...rest] = link.caveats;
-  if (
-    !enforcer ||
-    rest.length > 0 ||
-    !isAddressEqual(enforcer.enforcer, config.enforcer)
-  )
-    return null;
-  if (
-    expiry &&
-    (!isAddressEqual(expiry.enforcer, FRAMEWORK.enforcers.timestamp) ||
-      size(expiry.terms) !== 32)
-  )
-    return null;
-  const terms = decodeQuestVoteTerms(enforcer.terms);
-  return terms ? getAddress(terms.wallet) : null;
-}
-
-/**
- * The chain's shape, from the delegations alone: the leaf names the redeemer,
- * each link stands on its parent (authority, delegator = parent's delegate),
- * the root on `ROOT_AUTHORITY`, and every link carries the Quest caveat set
- * naming one owner.
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047).
- */
-export function checkChainShape(
-  chain: Delegation[],
-  { redeemer, config }: { redeemer: Address; config: QuestVoteEnforcerConfig },
-): ChainCheck {
-  if (chain.length === 0) return fail({ kind: "empty" });
-  const anyIndex = chain.findIndex((link) =>
-    isAddressEqual(link.delegate, ANY_DELEGATE),
-  );
-  if (anyIndex >= 0) return fail({ kind: "any-delegate", index: anyIndex });
-  if (!isAddressEqual(chain[0].delegate, redeemer))
-    return fail({
-      kind: "not-the-redeemer",
-      delegate: chain[0].delegate,
-      redeemer,
-    });
-  const hashes = chain.map(delegationHash);
-  for (let i = 0; i < chain.length - 1; i++) {
-    if (chain[i].authority.toLowerCase() !== hashes[i + 1].toLowerCase())
-      return fail({ kind: "broken-authority", index: i });
-    if (!isAddressEqual(chain[i].delegator, chain[i + 1].delegate))
-      return fail({ kind: "broken-link", index: i });
-  }
-  const root = chain[chain.length - 1];
-  if (root.authority.toLowerCase() !== ROOT_AUTHORITY.toLowerCase())
-    return fail({ kind: "not-rooted" });
-
-  const owners = chain.map((link) => linkOwner(link, config));
-  const badIndex = owners.findIndex((owner) => owner === null);
-  if (badIndex >= 0) return fail({ kind: "caveats", index: badIndex });
-  const owner = owners[owners.length - 1] as Address; // every entry is non-null past the check above
-  const mixed = owners.findIndex((o) => !o || !isAddressEqual(o, owner));
-  if (mixed >= 0) return fail({ kind: "mixed-owners", index: mixed });
-  if (isAddressEqual(root.delegate, owner))
-    return fail({ kind: "self-delegation" });
-  return { ok: true, owner, hashes };
-}
 
 /**
  * Whether the DelegationManager will accept a link's signature: by ECDSA when
@@ -193,59 +124,6 @@ async function checkSignature(
     return !!signer && isAddressEqual(signer, delegation.delegator);
   }
   return erc1271?.toLowerCase() === ERC1271_MAGIC;
-}
-
-/**
- * The full check of a chain before redeeming it: shape, the root is the
- * owner's voting account (derived from the wallet its terms name), every
- * signature, and no link disabled on the DelegationManager.
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047).
- */
-export async function verifyChain(
-  client: Pick<PublicClient, "getCode" | "readContract">,
-  chain: Delegation[],
-  { redeemer, config }: { redeemer: Address; config: QuestVoteEnforcerConfig },
-): Promise<ChainCheck> {
-  const shape = checkChainShape(chain, { redeemer, config });
-  if (!shape.ok) return shape;
-
-  const root = chain[chain.length - 1];
-  const expected = (await deriveVotingAccount(config.chainId, shape.owner))
-    .address;
-  if (!isAddressEqual(root.delegator, expected))
-    return fail({
-      kind: "root-not-voting-account",
-      delegator: root.delegator,
-      expected,
-    });
-
-  // signatures and revocations read together: one round trip for the whole chain
-  const [signatures, disabled] = await Promise.all([
-    Promise.all(
-      chain.map((link) => checkSignature(client, link, config.chainId)),
-    ),
-    Promise.all(
-      shape.hashes.map((hash) =>
-        client.readContract({
-          address: FRAMEWORK.delegationManager,
-          abi: readAbi,
-          functionName: "disabledDelegations",
-          args: [hash],
-        }),
-      ),
-    ),
-  ]);
-  const badSignature = signatures.indexOf(false);
-  if (badSignature >= 0)
-    return fail({ kind: "bad-signature", index: badSignature });
-  const disabledIndex = disabled.indexOf(true);
-  if (disabledIndex >= 0)
-    return fail({
-      kind: "disabled",
-      index: disabledIndex,
-      hash: shape.hashes[disabledIndex],
-    });
-  return shape;
 }
 
 type ManagerLinkTermsOf = Extract<EnforcerTerms, { kind: "manager-link" }>;

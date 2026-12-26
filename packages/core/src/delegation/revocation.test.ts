@@ -42,8 +42,10 @@ import {
   buildHandleOpsCall,
   signAccountUserOp,
 } from "./account-operation";
+import { deriveDelegationAccount } from "./delegation-account";
 import { buildDelegation, buildRelay } from "./delegations";
 import { FRAMEWORK } from "./framework";
+import { buildManagerLink } from "./manager-link";
 import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
 import {
   buildRevocationUserOp,
@@ -104,28 +106,48 @@ const accountAbi = parseAbi([
 ]);
 
 const vaA = (await deriveVotingAccount(CHAIN, A.address)).address;
-const voice = (to: Address) =>
-  signDelegation(
-    walletOf(A),
-    buildDelegation({
-      config: CONFIG,
-      ownerVotingAccount: vaA,
-      ownerWallet: A.address,
-      delegateWallet: to,
-      domainId: CONFIG.collectionId,
-      capPerQuest: 10n ** 18n,
-    }),
-    CHAIN,
-  );
-const aToB: SignedDelegation = await voice(B.address);
-const aToC: SignedDelegation = await voice(C.address);
+const managerA = await deriveDelegationAccount(CHAIN, A.address);
+const managerA2 = await deriveDelegationAccount(CHAIN, A.address, 2);
+const aToB: SignedDelegation = await signDelegation(
+  walletOf(A),
+  await buildManagerLink({
+    config: CONFIG,
+    wallet: A.address,
+    capPerQuest: 10n ** 18n,
+    manager: managerA,
+  }),
+  CHAIN,
+);
+const aToC: SignedDelegation = await signDelegation(
+  walletOf(A),
+  await buildManagerLink({
+    config: CONFIG,
+    wallet: A.address,
+    capPerQuest: 10n ** 18n,
+    manager: managerA2,
+  }),
+  CHAIN,
+);
+const daToB: SignedDelegation = await signDelegation(
+  walletOf(A),
+  buildDelegation({
+    config: CONFIG,
+    managerLink: aToB,
+    delegateManager: B.address,
+    delegateLink: null,
+    domainId: CONFIG.collectionId,
+    capPerQuest: 10n ** 18n,
+  }),
+  CHAIN,
+);
 const bToC: SignedDelegation = await signDelegation(
   walletOf(B),
   buildRelay({
     config: CONFIG,
-    parent: aToB,
-    carrierWallet: B.address,
-    nextWallet: C.address,
+    parent: daToB,
+    carrierManager: B.address,
+    nextManager: C.address,
+    delegateLink: null,
   }),
   CHAIN,
 );

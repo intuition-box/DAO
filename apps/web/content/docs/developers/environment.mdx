@@ -65,12 +65,11 @@ The server checks its variables with the zod schema in `apps/web/src/lib/env.ser
 
 ## Variables for scripts and tests
 
-| Name                           | Visibility | What it is for                                                                      | Read in                                                |
-| ------------------------------ | ---------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `OWS_PREFIX`                   | Not secret | The name prefix of the local OWS test wallets. Defaults to `trust-testing-account`. | the testnet scripts in `packages/core/scripts`         |
-| `FORK_RPC_URL`                 | Not secret | The URL of a local anvil fork. The fork tests are skipped without it.               | `*.fork.test.ts` in `packages/core/src/delegation`     |
-| `FORK_GAS_REPORT`              | Not secret | Optional. A file path where some fork tests write the gas they measured, as JSON.   | `*.fork.test.ts` in `packages/core/src/delegation`     |
-| `QUEST_VOTE_ENFORCER_ARTIFACT` | Not secret | Optional. The path to another build of the enforcer for `delegation.fork.test.ts`.  | `packages/core/src/delegation/delegation.fork.test.ts` |
+| Name              | Visibility | What it is for                                                                      | Read in                                            |
+| ----------------- | ---------- | ----------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `OWS_PREFIX`      | Not secret | The name prefix of the local OWS test wallets. Defaults to `trust-testing-account`. | the testnet scripts in `packages/core/scripts`     |
+| `FORK_RPC_URL`    | Not secret | The URL of a local anvil fork. The fork tests are skipped without it.               | `*.fork.test.ts` in `packages/core/src/delegation` |
+| `FORK_GAS_REPORT` | Not secret | Optional. A file path where some fork tests write the gas they measured, as JSON.   | `*.fork.test.ts` in `packages/core/src/delegation` |
 
 ## Variables for the contracts
 

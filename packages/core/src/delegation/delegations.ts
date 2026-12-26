@@ -1,6 +1,5 @@
 import {
   ANY_BENEFICIARY,
-  ROOT_AUTHORITY,
   type Caveat,
   type Delegation,
 } from "@metamask/smart-accounts-kit";
@@ -42,11 +41,6 @@ import { freshSalt } from "./signing";
  * `TimestampEnforcer` is its expiry (ADR 0012). A redemption runs every caveat
  * of every link, so a relay can narrow what its parent allows, never widen it.
  * Each link is signed by its delegator's browser key (`signDelegationWithKey`).
- *
- * The wallet-model builders (voting account to wallet, 96-byte terms, spec
- * plan quest-delegation.md) stay as overloads for the callers not yet moved
- * to the delegation account: the hooks (`useMyDelegations`), their test
- * harness, `scripts/e2e-testnet.ts` and the step 1 tests and fork suites.
  */
 
 /** The framework's ANY_DELEGATE: whoever holds the signature could redeem it. */
@@ -99,11 +93,10 @@ export function validAfterOf(delegation: Delegation): bigint | null {
 }
 
 /**
- * The `QuestVoteEnforcer` terms a delegation or a relay signs, or null when it
- * carries none of this deployment, or carries a manager link's (a non-zero
- * manager). `delegateLink` is zero where nothing is checked, and on the
- * 96-byte terms of delegations signed before the delegate link (ADR 0039),
- * still read so the ones published on the graph keep their meaning.
+ * The `QuestVoteEnforcer` terms a delegation or a relay signs (160-byte linked
+ * terms with no manager, ADR 0039), or null when it carries none of this
+ * deployment, carries a manager link's (a non-zero manager), or carries legacy
+ * 96-byte terms (ADR 0047).
  */
 export type DelegationTerms = QuestVoteTerms & { delegateLink: Hex };
 
@@ -115,35 +108,33 @@ export function delegationTerms(
     isAddressEqual(c.enforcer, config.enforcer),
   );
   const terms = caveat ? decodeEnforcerTerms(caveat.terms) : null;
-  if (!terms) return null;
-  const { wallet, domainId, capPerQuest } = terms;
-  if (terms.kind === "delegation")
-    return { wallet, domainId, capPerQuest, delegateLink: zeroHash };
-  if (terms.kind === "linked" && isAddressEqual(terms.manager, zeroAddress)) {
-    return { wallet, domainId, capPerQuest, delegateLink: terms.delegateLink };
+  if (terms?.kind === "linked" && isAddressEqual(terms.manager, zeroAddress)) {
+    return {
+      wallet: terms.wallet,
+      domainId: terms.domainId,
+      capPerQuest: terms.capPerQuest,
+      delegateLink: terms.delegateLink,
+    };
   }
   return null;
 }
 
-/** 160-byte terms with no manager and the delegate's link (ADR 0039); the wallet model's 96-byte terms when `delegateLink` is undefined. */
+/** 160-byte terms with no manager and the delegate's link (ADR 0039). */
 function caveatsOf(
   config: QuestVoteEnforcerConfig,
   terms: QuestVoteTerms,
-  delegateLink: DelegateLink | null | undefined,
+  delegateLink: DelegateLink | null,
   expiresAt: bigint | undefined,
 ): Caveat[] {
   const base = questVoteCaveat(config, terms); // validates the wallet and the domain
-  const questVote =
-    delegateLink === undefined
-      ? base
-      : {
-          ...base,
-          terms: encodeLinkedTerms({
-            ...terms,
-            manager: zeroAddress,
-            delegateLink: delegateLink ?? zeroHash,
-          }),
-        };
+  const questVote = {
+    ...base,
+    terms: encodeLinkedTerms({
+      ...terms,
+      manager: zeroAddress,
+      delegateLink: delegateLink ?? zeroHash,
+    }),
+  };
   return [
     questVote,
     ...(expiresAt === undefined ? [] : [expiryCaveat(expiresAt)]),
@@ -170,47 +161,19 @@ export type ManagerDelegationParams = ExpiryAndCap & {
   domainId: Hex;
 };
 
-/** A delegation from the owner's voting account to a wallet (wallet model, spec/plan/quest-delegation.md). */
-export type WalletDelegationParams = ExpiryAndCap & {
-  config: QuestVoteEnforcerConfig;
-  ownerVotingAccount: Address;
-  ownerWallet: Address;
-  delegateWallet: Address;
-  domainId: Hex;
-};
-
-/**
- * The unsigned delegation of the wallet model: the owner's voting account to
- * the delegate's wallet, at the root, 96-byte terms.
- * @deprecated TODO(2026-12-08, Wieedze): removed once the hooks switch to the delegation account (step 5).
- */
-export function buildDelegation(params: WalletDelegationParams): Delegation;
 /** The unsigned delegation: the owner's DA to the delegate's active DA, below the owner's manager link. */
-export function buildDelegation(params: ManagerDelegationParams): Delegation;
-export function buildDelegation(
-  params: ManagerDelegationParams | WalletDelegationParams,
-): Delegation {
-  const { config, domainId, capPerQuest, expiresAt } = params;
+export function buildDelegation(params: ManagerDelegationParams): Delegation {
+  const {
+    config,
+    domainId,
+    capPerQuest,
+    expiresAt,
+    managerLink,
+    delegateManager,
+    delegateLink,
+  } = params;
   if (capPerQuest <= 0n)
     throw new Error("A delegation’s cap per quest is above zero");
-  if (!("managerLink" in params)) {
-    const { ownerVotingAccount, ownerWallet, delegateWallet } = params;
-    assertDelegate(delegateWallet, [ownerWallet, ownerVotingAccount]);
-    return {
-      delegate: delegateWallet,
-      delegator: ownerVotingAccount,
-      authority: ROOT_AUTHORITY,
-      caveats: caveatsOf(
-        config,
-        { wallet: ownerWallet, domainId, capPerQuest },
-        undefined,
-        expiresAt,
-      ),
-      salt: freshSalt(),
-      signature: "0x",
-    };
-  }
-  const { managerLink, delegateManager, delegateLink } = params;
   const caveat = managerLink.caveats.find((c) =>
     isAddressEqual(c.enforcer, config.enforcer),
   );
@@ -263,33 +226,23 @@ export type ManagerRelayParams = RelayNarrowing & {
   delegateLink: DelegateLink | null;
 };
 
-/** A relay from a carrier's wallet (wallet model, spec/plan/quest-delegation.md). */
-export type WalletRelayParams = RelayNarrowing & {
-  carrierWallet: Address;
-  nextWallet: Address;
-};
-
-/**
- * The unsigned relay of the wallet model: the carrier's wallet to the next
- * wallet, 96-byte terms. A self-delegation is never relayed.
- * @deprecated TODO(2026-12-08, Wieedze): removed once the hooks switch to the delegation account (step 5).
- */
-export function buildRelay(params: WalletRelayParams): Delegation;
 /**
  * The unsigned relay of the voice `parent` carries, from `carrierManager` to
  * `nextManager`. It keeps the owner's wallet; it may narrow the collection to
  * one quest and lower the cap (ADR 0004). A manager link is never relayed: the
  * owner hands a voice on with a delegation.
  */
-export function buildRelay(params: ManagerRelayParams): Delegation;
-export function buildRelay(
-  params: ManagerRelayParams | WalletRelayParams,
-): Delegation {
-  const { config, parent, domainId, capPerQuest, expiresAt } = params;
-  const [carrier, next, delegateLink] =
-    "carrierManager" in params
-      ? [params.carrierManager, params.nextManager, params.delegateLink]
-      : [params.carrierWallet, params.nextWallet, undefined];
+export function buildRelay(params: ManagerRelayParams): Delegation {
+  const {
+    config,
+    parent,
+    domainId,
+    capPerQuest,
+    expiresAt,
+    carrierManager: carrier,
+    nextManager: next,
+    delegateLink,
+  } = params;
   if (!isAddressEqual(parent.delegate, carrier))
     throw new Error("The carrier is not the parent delegation’s delegate");
   const terms = delegationTerms(parent, config);

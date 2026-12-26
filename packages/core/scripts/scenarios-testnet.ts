@@ -150,7 +150,6 @@ import {
   accountLinkTriples,
   checkManagerPublication,
   decodeManagerPublication,
-  encodePublication,
   prepareAccountLinks,
   prepareManagerLinkPublication,
   prepareManagerPublication,
@@ -3776,8 +3775,12 @@ async function main(): Promise<void> {
       assert(
         "a v1 payload does not decode (ADR 0047)",
         decodeManagerPublication(
-          encodePublication({ chainId: CHAIN_ID, delegation: resigned })
-            .description,
+          JSON.stringify({
+            type: "quest-delegation",
+            version: 1,
+            chainId: CHAIN_ID,
+            delegation: resigned,
+          }),
         ) === null,
       );
       // a delegate that is not a DA of the wallet `to` names

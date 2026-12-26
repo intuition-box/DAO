@@ -12,6 +12,7 @@
  *
  * Skipped without FORK_RPC_URL. Writes only to the fork.
  */
+import { ROOT_AUTHORITY, type Delegation } from "@metamask/smart-accounts-kit";
 import {
   createPublicClient,
   createTestClient,
@@ -44,11 +45,11 @@ import {
   signDelegationWithKey,
   type BrowserKey,
 } from "./browser-key";
-import { buildDelegation } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
 import { FRAMEWORK } from "./framework";
+import { encodeManagerLinkTerms } from "./quest-vote-enforcer";
 import { buildRevocationUserOp } from "./revocation";
-import { delegationTypedData } from "./signing";
+import { delegationTypedData, freshSalt } from "./signing";
 import {
   buildApproveCall,
   buildDeployCall,
@@ -108,18 +109,28 @@ describe.skipIf(!RPC)(
         throw new Error("QuestVoteEnforcer is not deployed on 13579");
       return d.config;
     };
-    const delegation = () =>
-      buildDelegation({
-        config: config(),
-        ownerVotingAccount: account.address,
-        ownerWallet: owner.address,
-        delegateWallet: delegate,
-        domainId: config().collectionId,
-        capPerQuest: parseEther("0.01"),
-      });
+    const delegation = (): Delegation => ({
+      delegate,
+      delegator: account.address,
+      authority: ROOT_AUTHORITY,
+      caveats: [
+        {
+          enforcer: config().enforcer,
+          terms: encodeManagerLinkTerms({
+            wallet: owner.address,
+            domainId: config().collectionId,
+            capPerQuest: parseEther("0.01"),
+            manager: delegate,
+          }),
+          args: "0x",
+        },
+      ],
+      salt: freshSalt(),
+      signature: "0x",
+    });
     const accepts = async (
       signed: { signature: `0x${string}` },
-      d: ReturnType<typeof delegation>,
+      d: Delegation,
     ) =>
       (await client.readContract({
         address: account.address,

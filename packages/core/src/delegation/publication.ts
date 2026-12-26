@@ -60,55 +60,12 @@ export type PinnableDelegation = {
 /** Pins a Thing and returns its `ipfs://` URI; the hooks pass the app's pin route. */
 export type PinThing = (thing: PinnableDelegation) => Promise<string>;
 
-/**
- * A published delegation and the chain it was signed for: payload version 1,
- * the wallet model.
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047); use `ManagerPublication`.
- */
-export type Publication = { chainId: number; delegation: SignedDelegation };
-
 const PAYLOAD_TYPE = "quest-delegation";
-const PAYLOAD_VERSION = 1;
 /** Chains through the delegation account (ADRs 0041, 0047): a version-1 payload no longer reads. */
 const MANAGER_PAYLOAD_VERSION = 2;
 
 const isRelay = (delegation: Delegation) =>
   delegation.authority.toLowerCase() !== ROOT_AUTHORITY.toLowerCase();
-
-/**
- * The Thing the app pins for a signed delegation of the wallet model; `args` and the hash stay out (ADR 0014).
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047); use `encodeManagerPublication`.
- */
-export function encodePublication({
-  chainId,
-  delegation,
-}: Publication): PinnableDelegation {
-  if (delegation.signature === "0x")
-    throw new Error("Only a signed delegation is published");
-  const hash = getDelegationHashOffchain(delegation);
-  const payload = {
-    type: PAYLOAD_TYPE,
-    version: PAYLOAD_VERSION,
-    chainId,
-    delegation: {
-      delegate: delegation.delegate,
-      delegator: delegation.delegator,
-      authority: delegation.authority,
-      caveats: delegation.caveats.map(({ enforcer, terms }) => ({
-        enforcer,
-        terms,
-      })),
-      salt: delegation.salt,
-      signature: delegation.signature,
-    },
-  };
-  return {
-    name: `Quest ${isRelay(delegation) ? "relay" : "delegation"} ${hash}`,
-    description: JSON.stringify(payload),
-    image: "",
-    url: "",
-  };
-}
 
 const hex = z.string().refine((v) => isHex(v), "not hex");
 const signature = hex.refine((v) => v.length > 2, "empty signature");
@@ -117,56 +74,6 @@ const address = z
   .string()
   .refine((v) => isAddress(v), "not an address")
   .transform((v) => getAddress(v));
-
-const payloadSchema = z.object({
-  type: z.literal(PAYLOAD_TYPE),
-  version: z.literal(PAYLOAD_VERSION),
-  chainId: z.number().int().positive(),
-  delegation: z.object({
-    delegate: address,
-    delegator: address,
-    authority: bytes32,
-    caveats: z.array(z.object({ enforcer: address, terms: hex })),
-    salt: hex,
-    signature,
-  }),
-});
-
-/**
- * The version-1 publication a pinned description carries, or null when it is not one (`unreadable`).
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047); use `decodeManagerPublication`.
- */
-export function decodePublication(
-  description: string | null | undefined,
-): Publication | null {
-  if (!description) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(description);
-  } catch {
-    return null;
-  }
-  const parsed = payloadSchema.safeParse(json);
-  if (!parsed.success) return null;
-  const { chainId, delegation: raw } = parsed.data;
-  // every hex field was checked by the schema above
-  const delegation: Delegation = {
-    delegate: raw.delegate,
-    delegator: raw.delegator,
-    authority: raw.authority as Hex,
-    caveats: raw.caveats.map((c) => ({
-      enforcer: c.enforcer,
-      terms: c.terms as Hex,
-      args: "0x" as Hex,
-    })),
-    salt: raw.salt as Hex,
-    signature: raw.signature as Hex,
-  };
-  return {
-    chainId,
-    delegation: { ...delegation, hash: getDelegationHashOffchain(delegation) },
-  };
-}
 
 /** What a version-2 payload carries: a delegation or relay between DAs, or a wallet's manager link (spec/plan/delegation-account.md "Chains"). */
 export type PublicationKind = "delegation" | "relay" | "manager-link";
@@ -244,11 +151,21 @@ export function encodeManagerPublication({
   };
 }
 
-const managerPayloadSchema = payloadSchema.extend({
+const managerPayloadSchema = z.object({
+  type: z.literal(PAYLOAD_TYPE),
   version: z.literal(MANAGER_PAYLOAD_VERSION),
+  chainId: z.number().int().positive(),
   kind: z.enum(["delegation", "relay", "manager-link"]),
   from: address,
   to: address,
+  delegation: z.object({
+    delegate: address,
+    delegator: address,
+    authority: bytes32,
+    caveats: z.array(z.object({ enforcer: address, terms: hex })),
+    salt: hex,
+    signature,
+  }),
 });
 
 /**
@@ -519,29 +436,14 @@ type PrepareArgs = {
 };
 
 /**
- * The signer's transactions that publish `publication`: pin the payload, then
- * `createAtoms` (the delegation atom and, if missing, the delegate's account
- * atom, its data the checksummed address) and `createTriples`, each at the
- * cost read on chain and previewed first; existing terms are skipped
- * (intuition skill, ADR 0014). A failed pin sends nothing.
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047); use `prepareManagerPublication`.
- */
-export function preparePublication({
-  publication,
-  ...args
-}: PrepareArgs & { publication: Publication }): Promise<PublishPlan> {
-  return prepareClaim(
-    args,
-    encodePublication(publication),
-    publication.delegation.delegate,
-  );
-}
-
-/**
  * The transactions that publish a delegation or relay through the delegation
- * account, as `preparePublication`, the triple's object being the wallet the
- * publication names (`to`), never a DA (ADR 0041). A manager link is
- * published by `prepareManagerLinkPublication` (ADR 0053).
+ * account: pin the payload, then `createAtoms` (the delegation atom and, if
+ * missing, the delegate's account atom, its data the checksummed address) and
+ * `createTriples`, each at the cost read on chain and previewed first;
+ * existing terms are skipped (intuition skill, ADR 0014). A failed pin sends
+ * nothing. The triple's object is the wallet the publication names (`to`),
+ * never a DA (ADR 0041). A manager link is published by
+ * `prepareManagerLinkPublication` (ADR 0053).
  */
 export function prepareManagerPublication({
   publication,
@@ -563,7 +465,7 @@ export function prepareManagerPublication({
  * The transactions that publish a wallet's manager link as `(wallet, has
  * delegation account, L)`, `L` the atom of its pinned v2 payload (ADR 0053):
  * `predicateId` is the manifest's `has delegation manager`. Pinned, created
- * and previewed as `preparePublication`.
+ * and previewed as `prepareManagerPublication`.
  */
 export function prepareManagerLinkPublication({
   publication,

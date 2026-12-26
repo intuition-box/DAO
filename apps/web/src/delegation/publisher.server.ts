@@ -4,11 +4,9 @@ import { FRAMEWORK } from "@intuition-box/core/delegation/framework";
 import {
   accountLinkTriples,
   decodeManagerPublication,
-  decodePublication,
   prepareAccountLinks,
   prepareManagerLinkPublication,
   prepareManagerPublication,
-  preparePublication,
   resolveDelegatesTo,
   signsForDelegator,
   type ManagerPublication,
@@ -17,10 +15,7 @@ import {
   type PublishPlan,
 } from "@intuition-box/core/delegation/publication";
 import {
-  checkPublication,
   checkPublicationThroughManager,
-  publicationSigner,
-  type PublicationFault,
   type PublishedContext,
 } from "@intuition-box/core/delegation/published-delegations";
 import {
@@ -239,16 +234,6 @@ async function readContext(publisher: Address): Promise<PublishedContext> {
   };
 }
 
-const FAULT_TEXT: Record<PublicationFault["kind"], string> = {
-  unreadable: "it is not a Quest delegation",
-  "other-chain": "it was signed for another chain",
-  "delegate-mismatch": "its delegate does not match",
-  "not-published-by-signer": "it was not signed by this wallet",
-  withdrawn: "it was withdrawn",
-  "parent-missing": "the delegation it passes on is not published",
-  chain: "it does not verify on chain (signature, voting account, or revoked)",
-};
-
 /** Publications per wallet per hour: each one costs the publisher an atom and a triple. */
 const RATE = { max: 40, windowMs: 60 * 60_000 };
 const recent = new Map<string, number[]>();
@@ -261,13 +246,6 @@ function withinRate(wallet: Address): boolean {
   if (times.length >= RATE.max) return false;
   recent.set(wallet, [...times, now]);
   return true;
-}
-function rateLimit(wallet: Address) {
-  if (!withinRate(wallet))
-    throw new PublisherError(
-      "Too many publications from this wallet: try again later.",
-      429,
-    );
 }
 
 export type PublishedTx = {
@@ -283,109 +261,6 @@ export type PublishResult = {
   triple: boolean;
   transactions: PublishedTx[];
 };
-
-/**
- * Publishes the version-1 (wallet model) delegation or relay a wallet sends: decoded, signed by
- * `requester` (the cookie's wallet, a rate-limit key, not a proof), verified
- * on chain with its published parents, then pinned and created with the
- * publisher's wallet, which keeps a position on the triple. An existing
- * triple the publisher holds nothing on gets that position.
- */
-/**
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047); use `publishThroughManager`.
- */
-export async function publishDelegation(
-  payload: string,
-  requester: Address,
-): Promise<PublishResult> {
-  const { publisher } = deployment();
-  const s = signer(publisher);
-  const publication = decodePublication(payload);
-  if (!publication) throw new PublisherError("Not a Quest delegation.", 400);
-  const ctx = await readContext(s.address);
-  const signedBy = publicationSigner(ctx, publication);
-  if (!signedBy || signedBy !== getAddress(requester)) {
-    throw new PublisherError(
-      "Only the wallet that signed a delegation can ask for its publication.",
-      403,
-    );
-  }
-  const check = await checkPublication(ctx, publication);
-  if (!check.ok)
-    throw new PublisherError(
-      `Not published: ${FAULT_TEXT[check.fault.kind]}.`,
-      422,
-    );
-  rateLimit(signedBy);
-
-  const balance = await publicClient.getBalance({ address: s.address });
-  if (balance < MIN_BALANCE) {
-    console.error("[publisher] low balance", formatEther(balance));
-    throw new PublisherError("The Quest publisher is out of funds.", 503);
-  }
-
-  const vault = {
-    address: ctx.config.multivault,
-    abi: multivaultV2Abi,
-  } as const;
-  const [{ minDeposit }, { defaultCurveId }] = await Promise.all([
-    publicClient.readContract({ ...vault, functionName: "getGeneralConfig" }),
-    publicClient.readContract({
-      ...vault,
-      functionName: "getBondingCurveConfig",
-    }),
-  ]);
-  const plan = await preparePublication({
-    client: publicClient,
-    pin: pinThing,
-    multivault: ctx.config.multivault,
-    predicateId: ctx.predicateId,
-    publication,
-    stake: minDeposit,
-  });
-  if (plan.kind === "pin-failed")
-    throw new PublisherError(
-      `Could not pin the delegation: ${plan.reason}`,
-      502,
-    );
-
-  const transactions: PublishedTx[] = [];
-  for (const [i, call] of plan.calls.entries()) {
-    transactions.push({ part: plan.parts[i].kind, hash: await send(s, call) });
-  }
-  const triple = plan.parts.some((p) => p.kind === "triple");
-  if (!triple) {
-    // someone else created it: the publisher still stands behind it with a position of its own
-    const shares = await publicClient.readContract({
-      ...vault,
-      functionName: "getShares",
-      args: [s.address, plan.tripleId, defaultCurveId],
-    });
-    if (shares === 0n) {
-      const data = encodeFunctionData({
-        abi: multivaultV2Abi,
-        functionName: "deposit",
-        args: [s.address, plan.tripleId, defaultCurveId, 0n],
-      });
-      transactions.push({
-        part: "stake",
-        hash: await send(s, {
-          to: ctx.config.multivault,
-          data,
-          value: minDeposit,
-        }),
-      });
-    }
-  }
-  const atoms = plan.parts.find((p) => p.kind === "atoms");
-  return {
-    publisher: s.address,
-    tripleId: plan.tripleId,
-    atoms: atoms?.kind === "atoms" ? atoms.atoms : null,
-    triple,
-    transactions,
-  };
-}
 
 /**
  * Why the Quest publisher refuses a version-2 publication: final, shown to the
@@ -687,8 +562,8 @@ const disabledAbi = parseAbi([
  * The hashes whose disabling revokes a claim: its delegation's own hash, and
  * for a version-2 delegation or relay the delegate link its terms name (ADR
  * 0039). Null when the triple carries no Quest payload where its predicate
- * puts it: v1 or a v2 delegation or relay as the subject of `delegates to`, a
- * v2 manager link as the object of `has delegation manager` (ADR 0053).
+ * puts it: a v2 delegation or relay as the subject of `delegates to`, a v2
+ * manager link as the object of `has delegation manager` (ADR 0053).
  */
 function revocationHashes(
   ctx: PublishedContext,
@@ -698,8 +573,6 @@ function revocationHashes(
   const predicate = triple.predicate_id.toLowerCase();
   if (predicate === ctx.predicateId.toLowerCase()) {
     const description = triple.subject?.value?.thing?.description;
-    const v1 = decodePublication(description);
-    if (v1) return [v1.delegation.hash];
     const v2 = decodeManagerPublication(description);
     if (!v2 || v2.kind === "manager-link") return null;
     const [caveat] = v2.delegation.caveats;
