@@ -28,17 +28,41 @@ const type = (name: string, ...texts: string[]) => {
   for (const value of texts)
     fireEvent.change(field(name), { target: { value } });
 };
+/** What a browser that writes 12,5 makes of "12.": no value, and bad input. */
+const typeUnfinished = (name: string) => {
+  const validity = { value: { badInput: true }, configurable: true };
+  Object.defineProperty(field(name), "validity", validity);
+  type(name, "");
+  Reflect.deleteProperty(field(name), "validity");
+};
 const shares = () => ["Zet", "Max"].map((name) => Number(field(name).value));
 
 describe("The field of a delegate's share", () => {
   it("waits for the digits after a decimal point", () => {
     render(<Editor />);
-    // a browser that writes 12,5 reads "12." in a number field as ""
-    type("Zet", "1", "12", "");
+    type("Zet", "1", "12");
+    typeUnfinished("Zet");
     expect(field("Zet").value).toBe("");
+    // the others don't move until the number is finished
+    expect(field("Max").value).toBe("88");
     type("Zet", "12.5");
     fireEvent.blur(field("Zet"));
     expect(shares()).toEqual([12.5, 87.5]);
+  });
+
+  it("keeps the last share when a number is left unfinished", () => {
+    render(<Editor />);
+    type("Zet", "12");
+    typeUnfinished("Zet");
+    fireEvent.blur(field("Zet"));
+    expect(shares()).toEqual([12, 88]);
+  });
+
+  it("shows the share picked on a mark instead of the text", () => {
+    render(<Editor />);
+    typeUnfinished("Zet");
+    fireEvent.click(screen.getByRole("button", { name: "Set Zet to 25 %" }));
+    expect(shares()).toEqual([25, 75]);
   });
 
   it("shows the share, and not the text, when there is no room for it", () => {
