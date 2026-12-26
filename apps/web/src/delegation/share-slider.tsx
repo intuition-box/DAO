@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import {
   SHARE_MARKS,
   snapShare,
@@ -5,6 +7,8 @@ import {
 
 /** The thumb's width in px: the marks are placed where its centre travels. */
 const THUMB = 16;
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * One delegate's share of the total per quest, from 0 to 100 %: a number
@@ -27,7 +31,20 @@ export function ShareSlider({
   /** A lone delegate holds the whole total: nothing to move. */
   disabled?: boolean;
 }) {
-  const shown = Math.round(value * 100) / 100;
+  const shown = round2(value);
+  // the field's text while it is edited: a browser reads a number that isn't
+  // finished ("12.", where decimals take a comma) as "", which has to stay for
+  // the digits after it. A share limited meanwhile shows instead of the text
+  const [typed, setTyped] = useState<string | null>(null);
+  const text =
+    typed === "" || (typed !== null && round2(Number(typed)) === shown)
+      ? typed
+      : shown;
+  /** A share picked on the slider or a mark: it takes the place of the text. */
+  const pick = (next: number) => {
+    setTyped(null);
+    onChange(next);
+  };
   return (
     <div className="flex items-start gap-4">
       <div
@@ -38,9 +55,14 @@ export function ShareSlider({
           min="0"
           max="100"
           step="0.01"
-          value={shown}
+          value={text}
           disabled={disabled}
-          onChange={(e) => onChange(Number(e.target.value))}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            // an unfinished number leaves every share as it is
+            if (!e.target.validity.badInput) onChange(Number(e.target.value));
+          }}
+          onBlur={() => setTyped(null)}
           aria-label={`${label} (%)`}
           className="w-13 [appearance:textfield] bg-transparent text-right text-sm font-semibold text-inherit tabular-nums focus:outline-hidden [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
@@ -65,7 +87,7 @@ export function ShareSlider({
             value={value}
             disabled={disabled}
             // near a mark the slider takes the mark: round shares without aiming
-            onChange={(e) => onChange(snapShare(Number(e.target.value)))}
+            onChange={(e) => pick(snapShare(Number(e.target.value)))}
             aria-label={label}
             aria-valuetext={`${shown} %`}
             className="absolute inset-0 m-0 block h-5 w-full cursor-grab appearance-none bg-transparent focus-visible:outline-hidden active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-60 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-primary [&::-moz-range-thumb]:bg-surface [&::-moz-range-track]:bg-transparent [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-solid [&::-webkit-slider-thumb]:border-primary [&::-webkit-slider-thumb]:bg-surface focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-focus/50"
@@ -83,7 +105,7 @@ export function ShareSlider({
                 key={mark}
                 type="button"
                 disabled={disabled}
-                onClick={() => onChange(mark)}
+                onClick={() => pick(mark)}
                 aria-label={`Set ${label} to ${mark} %${amount ? `, ${amount} per quest` : ""}`}
                 style={{ left: `${mark}%` }}
                 className={`absolute top-0 flex -translate-x-1/2 flex-col items-center rounded px-1 text-xs leading-tight whitespace-nowrap tabular-nums motion-color focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden disabled:cursor-not-allowed ${
