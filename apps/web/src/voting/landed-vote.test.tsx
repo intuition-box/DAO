@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router";
 
+import { FRAMEWORK } from "@intuition-box/core/delegation/framework";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +50,17 @@ interface Fate {
   status: "success" | "reverted";
   hash: string;
   replaced?: "cancelled" | "repriced";
+  /** It went through, and the account it was for refused what was in it. */
+  isRefused?: boolean;
 }
+/** Its receipt, with an event of the account's when it went through, and one of the vaults' when they changed. */
+const receiptOf = ({ status, hash, isRefused }: Fate) => ({
+  status,
+  transactionHash: hash,
+  logs: [FRAMEWORK.entryPoint, INTUITION.multivault]
+    .slice(0, status === "reverted" ? 0 : isRefused ? 1 : 2)
+    .map((address) => ({ address })),
+});
 
 let chain: Ledger;
 /** Every transaction the wallet sent, the one of hash 0x1 first. */
@@ -68,7 +80,13 @@ let wallet: {
   refuses?: "depositBatch" | "redeemBatch" | "redeem";
 };
 /** What the indexer has of the chain. */
-let indexer: { holds: Ledger; hashes: string[]; isDown: boolean };
+let indexer: {
+  holds: Ledger;
+  hashes: string[];
+  isDown: boolean;
+  /** It says which transactions it has, and not what is held. */
+  isListDown: boolean;
+};
 
 const holding = (account = ME) =>
   Object.fromEntries(
@@ -156,7 +174,7 @@ const client = {
       ask();
       const fate = fates.get(hash);
       if (fate?.replaced) onReplaced?.({ reason: fate.replaced });
-      if (fate) return { status: fate.status, transactionHash: fate.hash };
+      if (fate) return receiptOf(fate);
       await sleep(1_000);
     }
     throw new Error("Timed out while waiting for transaction");
@@ -166,7 +184,7 @@ const client = {
     const fate = fates.get(hash);
     // it knows a transaction by the hash it landed under
     if (fate?.hash !== hash) throw new Error("Receipt not found");
-    return { status: fate.status, transactionHash: hash };
+    return receiptOf(fate);
   },
 };
 /** What a node that is down answers. */
@@ -195,6 +213,7 @@ vi.mock("@intuition-box/core/intuition/graphql", () => ({
     if (indexer.isDown) throw new Error("Intuition GraphQL HTTP 503");
     if (hash)
       return { events: indexer.hashes.includes(hash) ? [{ id: "1" }] : [] };
+    if (indexer.isListDown) throw new Error("Intuition GraphQL HTTP 503");
     const holds = heldBy(indexer.holds, address);
     const held = (pro: string, con: string) =>
       holds[con]
@@ -244,6 +263,8 @@ const connect = async (account: string | undefined) => {
 };
 
 interface ValuesProps {
+  /** How the page writes the visitor's account, when it isn't as the wallet does. */
+  as?: string;
   /** The value A alone, on its own page. */
   isAlone?: boolean;
   /** Starts from everyone's stakes, or from one's own once there are some, as the pages do. */
@@ -253,8 +274,9 @@ interface ValuesProps {
 }
 
 /** The values, to split a stake between. */
-function Values({ isAlone, hasPerspectives, questId }: ValuesProps) {
-  const [me, setMe] = useState(wallet.account);
+function Values({ as, isAlone, hasPerspectives, questId }: ValuesProps) {
+  const [account, setMe] = useState(wallet.account);
+  const me = as ?? account;
   useEffect(() => {
     switchTo = setMe;
   }, []);
@@ -353,7 +375,7 @@ beforeEach(() => {
   fates = new Map();
   node = { isDown: false, isFailing: false, room: Infinity };
   wallet = { account: ME };
-  indexer = { holds: {}, hashes: [], isDown: false };
+  indexer = { holds: {}, hashes: [], isDown: false, isListDown: false };
   queries = new QueryClient();
   requests.mockReset();
   toastError.mockReset();
@@ -420,6 +442,26 @@ describe("A vote that landed", () => {
     void queries.invalidateQueries();
     await pass(1);
     await close();
+    expect(button("No changes to submit").disabled).toBe(true);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("stays closed until the page could read it", async () => {
+    await open();
+    vote("5", 100, 0);
+    await send("Submit vote (1 vote)");
+    catchUp();
+    indexer.isListDown = true;
+    await pass(60);
+    expect(isClosed()).toBe(true);
+    // it asks little meanwhile
+    requests.mockClear();
+    await pass(300);
+    expect(isClosed()).toBe(true);
+    expect(requests.mock.calls.length).toBeLessThanOrEqual(5 * 4 * 4);
+
+    indexer.isListDown = false;
+    await pass(30);
     expect(button("No changes to submit").disabled).toBe(true);
     expect(sent).toHaveLength(1);
   });
@@ -927,22 +969,34 @@ describe("Redeeming a stake now", () => {
 });
 
 describe("A quest’s vote through the browser key", () => {
-  /** The key sends it, with no wallet to ask. */
-  const cast = (by: string, stake: Holdings) => async () => {
-    sent.push({ by, stake });
-    land(`0x${sent.length}`);
-    return { ok: true, hash: `0x${sent.length}` };
-  };
+  /** The key sends it with no wallet to ask, says so, then waits for its receipt. */
+  const byKey = (
+    stake: Holdings,
+    { by = ME, walletReason = null as string | null } = {},
+  ) => ({
+    kind: "key",
+    carried: walletReason ? 1 : 0,
+    walletReason,
+    cast: async (on?: { submitted?: (hash: string) => void }) => {
+      sent.push({ by, stake });
+      const hash = `0x${sent.length}`;
+      if (node.room-- > 0) land(hash);
+      on?.submitted?.(hash);
+      await client.waitForTransactionReceipt({ hash });
+      return fates.get(hash)?.isRefused
+        ? { ok: false, message: "The account’s call reverted", hash }
+        : { ok: true, hash };
+    },
+  });
+  let leave: () => void;
+
+  beforeEach(async () => {
+    prepare = async () => byKey({ [A]: 5n * ETHER });
+    leave = await open(<Values questId="0xq" />);
+    vote("5", 100, 0);
+  });
 
   it("stays closed until it shows, as one from the wallet", async () => {
-    await open(<Values questId="0xq" />);
-    vote("5", 100, 0);
-    prepare = async () => ({
-      kind: "key",
-      carried: 0,
-      walletReason: null,
-      cast: cast(ME, { [A]: 5n * ETHER }),
-    });
     await send("Submit vote (1 vote)");
     expect(isClosed()).toBe(true);
     catchUp();
@@ -950,24 +1004,169 @@ describe("A quest’s vote through the browser key", () => {
     expect(button("No changes to submit").disabled).toBe(true);
   });
 
-  it("opens again when it cast the voices carried, and the wallet refused one’s own", async () => {
-    await open(<Values questId="0xq" />);
-    vote("5", 100, 0);
-    prepare = async () => ({
-      kind: "key",
-      carried: 1,
-      walletReason: "Your voting account holds less than this vote",
-      cast: cast(ALT, { [A]: 5n * ETHER }),
-    });
-    wallet.refuses = "depositBatch";
+  it("isn’t sent again by the wallet while nobody can say it has landed", async () => {
+    node.room = 0;
     fireEvent.click(button("Submit vote (1 vote)"));
     await pass(1);
+    expect(screen.getByText("Confirming on-chain…")).toBeTruthy();
+    await pass(190);
+    expect(screen.getByText(/It was sent, but/)).toBeTruthy();
     await close();
+    // more than the voting account holds: the wallet would sign this one
+    prepare = async () => ({ kind: "wallet", reason: "" });
+    fireEvent.change(total(), { target: { value: "8" } });
+    expect(isClosed()).toBe(true);
+    fireEvent.click(submit());
+    await pass(2);
+    expect(sent).toHaveLength(1);
+
+    land("0x1");
     catchUp();
+    await pass(30);
+    node.room = Infinity;
+    await send("Update vote (1 vote)");
+    expect(holding()).toEqual({ [A]: 8n * ETHER });
+  });
+
+  it("is closed for whoever left while it was being sent, and came back", async () => {
+    node.room = 0;
+    fireEvent.click(button("Submit vote (1 vote)"));
+    await pass(1);
+    leave();
+    await open(<Values questId="0xq" />);
+    expect(isClosed()).toBe(true);
+  });
+
+  it("says one’s own stake wasn’t sent, when nobody can say the voices it carries have landed", async () => {
+    prepare = async () =>
+      byKey({ [A]: 5n * ETHER }, { by: ALT, walletReason: "It holds less" });
+    node.room = 0;
+    fireEvent.click(button("Submit vote (1 vote)"));
+    await pass(190);
+    expect(screen.queryByText(/It was sent, but/)).toBeNull();
+    expect(screen.getByText(/Your own stake wasn’t sent/)).toBeTruthy();
+    expect(sent.map(({ by }) => by)).toEqual([ALT]);
+  });
+
+  it("says why it was never sent, and can be sent again", async () => {
+    prepare = async () => ({
+      ...byKey({}),
+      cast: async () => {
+        throw new Error("The key can’t pay its gas.");
+      },
+    });
+    await send("Submit vote (1 vote)");
+    expect(screen.getByText("The key can’t pay its gas.")).toBeTruthy();
+    await close();
+    expect(button("Submit vote (1 vote)").disabled).toBe(false);
+  });
+
+  it("can be sent again once the account refused it, in a transaction that went through", async () => {
+    node.room = 0;
+    fireEvent.click(button("Submit vote (1 vote)"));
+    await pass(1);
+    fates.set("0x1", { status: "success", hash: "0x1", isRefused: true });
+    await pass(2);
+    expect(screen.getByText("The account’s call reverted")).toBeTruthy();
+    await close();
+    expect(shown()).toEqual(["5", "100", "0"]);
+    node.room = Infinity;
+    await send("Submit vote (1 vote)");
+    expect(holding()).toEqual({ [A]: 5n * ETHER });
+  });
+
+  it("can be sent again once the page reads that it was refused, which the key couldn’t", async () => {
+    node.room = 0;
+    fireEvent.click(button("Submit vote (1 vote)"));
+    await pass(190);
+    await close();
+    expect(isClosed()).toBe(true);
+    fates.set("0x1", { status: "success", hash: "0x1", isRefused: true });
     await pass(20);
+    expect(shown()).toEqual(["5", "100", "0"]);
+    expect(button("Submit vote (1 vote)").disabled).toBe(false);
+  });
+
+  it("opens at once when the key has read that it was refused, and nobody else can", async () => {
+    prepare = async () => {
+      const prep = byKey({ [A]: 5n * ETHER });
+      return {
+        ...prep,
+        cast: async (on?: { submitted?: (hash: string) => void }) => {
+          node.room = 0;
+          fates.set("0x1", { status: "success", hash: "0x1", isRefused: true });
+          const result = await prep.cast(on);
+          node.isDown = true;
+          return result;
+        },
+      };
+    };
+    // the page's own look at it fails from the start
+    const wait = client.waitForTransactionReceipt;
+    vi.spyOn(client, "waitForTransactionReceipt")
+      .mockImplementationOnce(wait)
+      .mockRejectedValue(new Error("HTTP request failed. Status: 429"));
+    await send("Submit vote (1 vote)");
+    expect(screen.getByText("The account’s call reverted")).toBeTruthy();
+    await close();
+    expect(button("Submit vote (1 vote)").disabled).toBe(false);
+  });
+
+  it("stays closed for the stake the wallet took out first, when the key’s part was refused", async () => {
+    hold({ [A]: 2n * ETHER });
+    await arrive();
+    vote("2", -100, 0);
+    prepare = async () => {
+      // the withdrawal landed, and what the key sends after it is refused
+      node.room = 0;
+      fates.set("0x2", { status: "success", hash: "0x2", isRefused: true });
+      return byKey({ [A_NO]: 2n * ETHER });
+    };
+    fireEvent.click(button("Update vote (1 flip)"));
+    await pass(2);
+    await close();
+    // it would withdraw what it already did
+    expect(isClosed()).toBe(true);
+    catchUp();
+    await pass(5);
+    expect(shown()).toEqual(["2", "-100", "0"]);
+    expect(button("Submit vote (1 vote)").disabled).toBe(false);
+    expect(holding()).toEqual({});
+  });
+
+  it("closes nothing for the voices it casts, when the wallet refused one’s own", async () => {
+    prepare = async () =>
+      byKey(
+        { [A]: 5n * ETHER },
+        {
+          by: ALT,
+          walletReason: "Your voting account holds less than this vote",
+        },
+      );
+    wallet.refuses = "depositBatch";
+    await send("Submit vote (1 vote)");
+    await close();
     // nothing of one's own is on its way
     expect(button("Submit vote (1 vote)").disabled).toBe(false);
     expect(holding()).toEqual({});
+  });
+});
+
+describe("An account two pages write in two ways", () => {
+  it("has its claims closed on both, so one stake isn’t made twice", async () => {
+    node.room = 0;
+    // a route takes it from a cookie, a panel from the wallet
+    const leave = await open(<Values as={ME.toLowerCase()} />);
+    vote("5", 100, 0);
+    fireEvent.click(button("Submit vote (1 vote)"));
+    await pass(1);
+    leave();
+    await open(<Values as={ME} />);
+    vote("5", 100, 0);
+    fireEvent.click(submit());
+    await pass(1);
+    expect(sent).toHaveLength(1);
+    expect(isClosed()).toBe(true);
   });
 });
 
@@ -997,6 +1196,23 @@ describe("The visitor’s other account", () => {
     await pass(30);
     expect(shown()).toEqual(["5", "100", "0"]);
     expect(button("No changes to submit").disabled).toBe(true);
+  });
+
+  it("is the one held back when it sent the vote, before the page knew of it", async () => {
+    await open();
+    vote("5", 100, 0);
+    // the wallet moves first, and the page's address comes from its loader
+    wallet.account = ALT;
+    fireEvent.change(total(), { target: { value: "6" } });
+    node.room = 0;
+    fireEvent.click(button("Submit vote (1 vote)"));
+    await pass(190);
+    await close();
+    expect(sent).toEqual([{ by: ALT, stake: { [A]: 6n * ETHER } }]);
+    await connect(ALT);
+    expect(isClosed()).toBe(true);
+    await connect(ME);
+    expect(isClosed()).toBe(false);
   });
 
   it("isn’t given a vote the first one couldn’t send, nor the other way round", async () => {
@@ -1227,6 +1443,27 @@ describe("Someone who connects a wallet", () => {
     expect(screen.queryByRole("spinbutton")).toBeNull();
     await pass(1);
     expect(shown()).toEqual(["0.01", "0", "0"]);
+  });
+});
+
+describe("A page one left and comes back to", () => {
+  it("never offers what was sent again, though it can’t be read", async () => {
+    const leave = await open();
+    vote("5", 100, 0);
+    await send("Submit vote (1 vote)");
+    leave();
+    catchUp();
+    await pass(20);
+    indexer.isListDown = true;
+    await open();
+    await pass(10);
+    // what it knew was from before, and nothing is better than that
+    expect(screen.queryByLabelText(/Your total stake/)).toBeNull();
+    indexer.isListDown = false;
+    void queries.invalidateQueries();
+    await pass(1);
+    expect(shown()).toEqual(["5", "100", "0"]);
+    expect(button("No changes to submit").disabled).toBe(true);
   });
 });
 

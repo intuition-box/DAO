@@ -60,7 +60,7 @@ export function RedeemStakeModal({
   const { redeem, isPending: awaitingWallet } = useMultivault();
   const checkHeld = useHeldCheck();
   // Until the page shows what was sent, this would redeem it once more.
-  const { behind, follow } = useCatchUp(userAddress);
+  const { behind, follow } = useCatchUp();
   const isBehind = behind.has(termId);
   const [isRedeeming, setIsRedeeming] = useState(false);
   const queryClient = useQueryClient();
@@ -99,7 +99,7 @@ export function RedeemStakeModal({
       await redeem(termId, sharesToRedeem, undefined, {
         onSubmitted: (hash) => {
           isOver = true;
-          follow({ hash, by: userAddress, termIds: [termId] });
+          follow({ hash, before: [{ termId, shares }] });
         },
       });
       toast.success("Stake redeemed");

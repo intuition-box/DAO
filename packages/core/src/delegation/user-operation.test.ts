@@ -590,6 +590,45 @@ describe("keySubmitter", () => {
       chainId: intuitionTestnet.id,
     });
   });
+
+  it("says what it sent before it waits, so a wait that fails doesn’t lose it", async () => {
+    vi.useFakeTimers();
+    const TX: Hex = `0x${"aa".repeat(32)}`;
+    // a node that takes a transaction, then answers nothing about it
+    const answers: Record<string, unknown> = {
+      eth_chainId: toHex(intuitionTestnet.id),
+      eth_getTransactionCount: "0x3",
+      eth_getBlockByNumber: { baseFeePerGas: "0x1", transactions: [] },
+      eth_maxPriorityFeePerGas: "0x1",
+      eth_sendRawTransaction: TX,
+      eth_blockNumber: "0x11",
+    };
+    const request = async ({ method }: { method: string }) => {
+      if (method in answers) return answers[method];
+      throw new Error("429 Too Many Requests");
+    };
+    const onSubmitted = vi.fn<(hash: Hex) => void>();
+    const submitter = keySubmitter(
+      privateKeyToAccount(generatePrivateKey()),
+      intuitionTestnet,
+      custom({ request }),
+      onSubmitted,
+    );
+
+    const failure = submitter
+      .send({
+        to: FRAMEWORK.entryPoint,
+        data: "0x1234",
+        value: 0n,
+        gas: 1_010_000n,
+      })
+      .then(String, String);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await failure).toMatch(/429/);
+    vi.useRealTimers();
+
+    expect(onSubmitted.mock.calls).toEqual([[TX]]);
+  });
 });
 
 describe("floatCovers", () => {

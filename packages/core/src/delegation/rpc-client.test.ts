@@ -7,10 +7,14 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { intuitionTestnet } from "../intuition/network";
-import { createDelegationClient, MULTICALL3 } from "./rpc-client";
+import {
+  createDelegationClient,
+  managerKeySubmitter,
+  MULTICALL3,
+} from "./rpc-client";
 
 const disabledAbi = parseAbi([
   "function disabledDelegations(bytes32 hash) view returns (bool)",
@@ -68,6 +72,35 @@ function countingEndpoint() {
   };
   return { seen, fetchFn };
 }
+
+describe("managerKeySubmitter", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says what the browser key sent", async () => {
+    const TX: Hex = `0x${"aa".repeat(32)}`;
+    const answers: Record<string, unknown> = {
+      eth_chainId: "0x350b",
+      eth_getTransactionCount: "0x0",
+      eth_getBlockByNumber: { baseFeePerGas: "0x1", transactions: [] },
+      eth_maxPriorityFeePerGas: "0x1",
+      eth_sendRawTransaction: TX,
+      eth_getTransactionReceipt: { transactionHash: TX, status: "0x1" },
+    };
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      const { id, method }: RpcCall = JSON.parse(init.body);
+      return Response.json({ jsonrpc: "2.0", id, result: answers[method] });
+    });
+    const onSubmitted = vi.fn<(hash: Hex) => void>();
+
+    const submitter = managerKeySubmitter(
+      { privateKey: `0x${"1".padStart(64, "0")}` },
+      onSubmitted,
+    );
+    await submitter.send({ to: MANAGER, data: "0x", value: 0n, gas: 21_000n });
+
+    expect(onSubmitted.mock.calls).toEqual([[TX]]);
+  });
+});
 
 describe("createDelegationClient: one batched client for every delegation read (fewer RPC requests)", () => {
   it("folds concurrent contract reads into one Multicall3 call in one HTTP request", async () => {

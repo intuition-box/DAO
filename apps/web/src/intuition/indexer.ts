@@ -1,5 +1,5 @@
 import { gqlRequest } from "@intuition-box/core/intuition/graphql";
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { sleep } from "@/lib/misc";
 
@@ -37,6 +37,12 @@ export async function waitForIndexer(
   return false;
 }
 
+/** The reads of what the visitor's wallet holds, each a list of claims with its positions. */
+export const HELD = {
+  queryKey: ["intuition"],
+  predicate: ({ meta }: Pick<Query, "meta">) => meta?.isOwn === true,
+};
+
 /**
  * After a write: wait until the indexer has the transaction(s), then refetch
  * every graph query so the page shows the new state.
@@ -54,7 +60,4 @@ export async function refreshAfterTx(
 
 /** Reads what the visitor's wallet holds again, and nothing else of the page: the indexer limits requests. */
 export const readHeldAgain = (queryClient: QueryClient): Promise<void> =>
-  queryClient.invalidateQueries({
-    queryKey: ["intuition"],
-    predicate: ({ meta }) => meta?.isOwn === true,
-  });
+  queryClient.invalidateQueries(HELD);

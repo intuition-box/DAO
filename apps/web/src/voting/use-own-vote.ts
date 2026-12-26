@@ -70,7 +70,7 @@ export type OwnVotePrep =
   /** The key casts `call`: the own lines, and the carried voices when there are any. */
   | {
       kind: "key";
-      cast: () => Promise<RedemptionResult>;
+      cast: (on?: TxProgress) => Promise<RedemptionResult>;
       /** The own lines the wallet still deposits itself (a carrier whose own part the budget cannot pay, ADR 0061); null when none. */
       walletReason: string | null;
       /** How many carried voices the operation casts. */
@@ -86,7 +86,9 @@ export type OwnVotePrep =
 /** What a planned vote needs to cast itself: the chain's client and the key that signs. */
 interface Caster {
   client: Parameters<typeof castOwnVote>[0];
-  submitter: () => Promise<Parameters<typeof castOwnVote>[1]["submitter"]>;
+  submitter: (
+    on?: TxProgress,
+  ) => Promise<Parameters<typeof castOwnVote>[1]["submitter"]>;
 }
 
 function fromOwnPlan(plan: OwnVotePlan, caster: Caster): OwnVotePrep {
@@ -101,11 +103,11 @@ function fromOwnPlan(plan: OwnVotePlan, caster: Caster): OwnVotePrep {
     kind: "key",
     carried: 0,
     walletReason: null,
-    cast: async () =>
+    cast: async (on) =>
       castOwnVote(caster.client, {
         chainId: DELEGATION_CHAIN_ID,
         plan,
-        submitter: await caster.submitter(),
+        submitter: await caster.submitter(on),
       }),
   };
 }
@@ -136,11 +138,11 @@ function fromCarrierPlan(plan: CarrierVotePlan, caster: Caster): OwnVotePrep {
     carried: plan.carried.casts.length,
     walletReason:
       plan.own.kind === "wallet" ? WALLET_REASON["budget-low"] : null,
-    cast: async () =>
+    cast: async (on) =>
       castCarrierVote(caster.client, {
         chainId: DELEGATION_CHAIN_ID,
         plan: ready,
-        submitter: await caster.submitter(),
+        submitter: await caster.submitter(on),
       }),
   };
 }
@@ -164,12 +166,15 @@ export function useOwnVote({
   } = useDelegationEnv();
 
   /** The key that signs and sends: this browser's, as the plan read it. */
-  const submitter = useCallback(async () => {
-    if (!wallet) throw new Error("Connect a wallet first");
-    const key = await loadManagerKey(DELEGATION_CHAIN_ID, wallet, keys);
-    if (!key) throw new Error("This browser keeps no key for your wallet");
-    return keySubmitter(key);
-  }, [wallet, keys, keySubmitter]);
+  const submitter = useCallback(
+    async (on?: TxProgress) => {
+      if (!wallet) throw new Error("Connect a wallet first");
+      const key = await loadManagerKey(DELEGATION_CHAIN_ID, wallet, keys);
+      if (!key) throw new Error("This browser keeps no key for your wallet");
+      return keySubmitter(key, on);
+    },
+    [wallet, keys, keySubmitter],
+  );
 
   /** Plans the deposits `entries` and says how they go: through the key, a top-up first, the wallet, or not at all. */
   const prepare = useCallback(

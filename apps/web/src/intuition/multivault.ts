@@ -4,6 +4,7 @@ import { multivaultV2Abi } from "@intuition-box/core/intuition/abi";
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  isAddressEqual,
   stringToHex,
   type Hex,
   type PublicClient,
@@ -92,15 +93,26 @@ const applySlippage = (amount: bigint, bps: bigint) =>
 export type Outcome =
   /** Under another hash than the one it was sent with, when the wallet raised its fee. */
   | { kind: "landed"; hash: Hex; receipt: TransactionReceipt }
-  /** The chain refused it: it changed nothing. */
+  /** The chain refused it, or the account it was for did: it changed nothing. */
   | { kind: "reverted" }
   /** The wallet had another one take its place: it can't land any more. */
   | { kind: "cancelled" };
 
+/**
+ * What changed left an event of the vaults. A transaction the chain refused has
+ * none, nor has one that went through while the account refused the vote in it.
+ */
 const readReceipt = (receipt: TransactionReceipt): Outcome =>
-  receipt.status === "success"
+  receipt.logs.some(({ address }) => isAddressEqual(address, MV.address))
     ? { kind: "landed", hash: receipt.transactionHash, receipt }
     : { kind: "reverted" };
+
+/** What to say when nobody can say whether a transaction has landed. */
+export const unconfirmed = (cause: unknown) =>
+  new Error(
+    "It was sent, but the network hasn’t confirmed it yet. It can still go through.",
+    { cause },
+  );
 
 /** How long until the next look at a transaction nobody could say has landed. */
 const LATE_LOOK_MS = 15_000;
@@ -289,10 +301,7 @@ export function useMultivault() {
   const wait = useCallback(
     async (sent: Hex): Promise<Outcome & { kind: "landed" }> => {
       const outcome = await outcomeOf(sent).catch((cause: unknown) => {
-        throw new Error(
-          "It was sent, but the network hasn’t confirmed it yet. It can still go through.",
-          { cause },
-        );
+        throw unconfirmed(cause);
       });
       if (outcome.kind === "cancelled")
         throw new Error("It was cancelled in your wallet.");
@@ -637,6 +646,8 @@ export function useMultivault() {
   );
 
   return {
+    /** The connected wallet, which signs what is sent. */
+    address,
     isPending,
     // re-authorizes and switches the wallet to the Intuition chain (scheduling, lib/quest/ontology.ts)
     requireAccount,

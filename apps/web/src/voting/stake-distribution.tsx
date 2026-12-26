@@ -24,7 +24,11 @@ import { useAccountSetup } from "@/delegation/use-account-setup";
 import { needsRecovery } from "@/delegation/use-manager-security";
 import { useManagerSecurity } from "@/delegation/use-manager-security";
 import { readHeldAgain } from "@/intuition/indexer";
-import { useMultivault, useProtocolConfig } from "@/intuition/multivault";
+import {
+  unconfirmed,
+  useMultivault,
+  useProtocolConfig,
+} from "@/intuition/multivault";
 import { useAuth } from "@/lib/use-auth";
 import { useQuestAtom } from "@/quests/use-quests";
 
@@ -379,7 +383,7 @@ export const StakeDistribution = ({
   const closeRun = useCallback(() => setRun(null), []);
   const running = run?.status === "running";
   // Until the page shows what was sent, the plan would offer it once more.
-  const { behind, follow } = useCatchUp(userAddress);
+  const { behind, follow, unfollow } = useCatchUp();
   const isBehind = data.some(
     ({ id, counterTermId }) => behind.has(id) || behind.has(counterTermId),
   );
@@ -467,18 +471,21 @@ export const StakeDistribution = ({
           },
       );
 
+    // what the vote was planned from
+    const before = heldShares(data);
     /** Closes the claims a part of the vote is on until the page shows it. */
     const followOn = (hash: Hex, lines: ReadonlyArray<{ termId: Hex }>) =>
       follow({
         hash,
-        by: userAddress,
-        termIds: lines.map(({ termId }) => termId),
+        before: before.filter((held) =>
+          lines.some(({ termId }) => termId === held.termId),
+        ),
       });
 
     let current: OpStep["key"] = steps[0].key;
     try {
       patch(current, { status: "signing", detail: "Checking what you hold…" });
-      await checkHeld(heldShares(data));
+      await checkHeld(before);
       // 1) withdrawals first: frees funds and clears the old side of a flip
       if (snapshot.redeems.length > 0) {
         patch("withdraw", { status: "signing", detail: undefined });
@@ -555,9 +562,34 @@ export const StakeDistribution = ({
                 ? `Your browser key casts it with ${prep.carried} carried voices · no popup`
                 : "Your browser key casts it · no popup",
           });
-          const outcome = castOutcome(await prep.cast());
-          if (!outcome.ok) throw new Error(outcome.message);
-          followOn(outcome.hash, lines);
+          let isSent = false;
+          const result = await prep
+            .cast({
+              submitted: (h) => {
+                isSent = true;
+                // with a reason, none of one's own lines are in it: they come next
+                followOn(h, prep.walletReason ? [] : lines);
+                patch("deposit", {
+                  status: "confirming",
+                  detail: undefined,
+                  hash: h,
+                });
+              },
+            })
+            .catch((cause: unknown) => {
+              if (!isSent) throw cause;
+              throw prep.walletReason
+                ? new Error(
+                    "The voices you carry were sent, but the network hasn’t confirmed them yet. Your own stake wasn’t sent. Vote again to send it.",
+                    { cause },
+                  )
+                : unconfirmed(cause);
+            });
+          const outcome = castOutcome(result);
+          if (!outcome.ok) {
+            if (result.hash) unfollow(result.hash);
+            throw new Error(outcome.message);
+          }
           // a carrier's own lines its budget cannot pay go from the wallet (ADR 0061)
           patch("deposit", {
             status: "done",

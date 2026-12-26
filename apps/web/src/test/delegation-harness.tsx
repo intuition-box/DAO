@@ -37,7 +37,10 @@ export const rpcClientMock = {
   delegationClient: () => fakeClient,
   MULTICALL3: "0xcA11bde05977b3631167028862bE2a173976CA11",
   /** The browser key as sender: records what it sends, as the wallet does. */
-  managerKeySubmitter: (key: { privateKey: Hex }) => ({
+  managerKeySubmitter: (
+    key: { privateKey: Hex },
+    onSubmitted?: (hash: Hex) => void,
+  ) => ({
     address: privateKeyToAccount(key.privateKey).address,
     send: async (tx: Sent) => {
       const hash = record(
@@ -45,6 +48,7 @@ export const rpcClientMock = {
         "key",
         privateKeyToAccount(key.privateKey).address,
       );
+      onSubmitted?.(hash);
       return { hash, receipt: { status: "success", logs: net.txLogs[hash] } };
     },
   }),
