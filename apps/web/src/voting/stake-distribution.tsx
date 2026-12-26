@@ -117,7 +117,7 @@ export const StakeDistribution = ({
   questId,
 }: VotingPageProps) => {
   const [selectedTab, setSelectedTab] = useState("voting");
-  const [currentPage, setCurrentPage] = useState(1);
+  const [pickedPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const currency = INTUITION.currencySymbol;
 
@@ -306,6 +306,10 @@ export const StakeDistribution = ({
       .filter(Boolean) as VoteItem[];
   }, [itemsById, sortedItemIds]);
 
+  const totalPages = Math.max(1, Math.ceil(sortedItems.length / rowsPerPage));
+  // longer pages, or fewer claims, can leave fewer pages than the one picked
+  const currentPage = Math.min(pickedPage, totalPages);
+
   const paginatedItems = useMemo(() => {
     const startIndex = (currentPage - 1) * rowsPerPage;
     return sortedItems.slice(startIndex, startIndex + rowsPerPage);
@@ -340,11 +344,6 @@ export const StakeDistribution = ({
     setSliderValues(values);
     setDebouncedSliderValues(values);
   };
-
-  const totalPages = useMemo(
-    () => Math.max(1, Math.ceil(sortedItems.length / rowsPerPage)),
-    [sortedItems.length, rowsPerPage],
-  );
 
   const tabs = [
     { value: "overview", label: "Overview" },

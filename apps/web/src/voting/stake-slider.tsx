@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { Slider } from "@base-ui/react/slider";
 
 import { cn } from "@/lib/misc";
@@ -10,7 +12,7 @@ export interface StakeSliderProps {
   value: number;
   /** Every move of the slider or edit of the field. */
   onChange: (value: number) => void;
-  /** Once a move ends: the pointer lifts, a key is released, or the field loses focus. */
+  /** Once a move ends: the pointer lifts, a key is released, or an edited field loses focus. */
   onCommit?: (value: number) => void;
   /** What the share is of, for assistive technology: the claim's subject. */
   label: string;
@@ -28,6 +30,14 @@ export function StakeSlider({
   label,
 }: StakeSliderProps) {
   const side = value === 0 ? "none" : value > 0 ? "for" : "against";
+  // the field's text while it is edited; null until something is typed, so a
+  // visit alone never rounds the share
+  const [typed, setTyped] = useState<string | null>(null);
+  const shown = round2(value);
+  // a minus on its own reads as "", and has to stay for the digits after it.
+  // A share clamped or cleared meanwhile shows instead of the text
+  const text =
+    typed !== null && round2(Number(typed)) === shown ? typed : shown;
 
   return (
     <div className="flex w-full items-center gap-4">
@@ -42,13 +52,21 @@ export function StakeSlider({
       >
         <input
           type="number"
-          value={round2(value)}
+          value={text}
           step="0.01"
           min="-100"
           max="100"
           placeholder="0"
-          onChange={(e) => onChange(round2(Number(e.target.value)))}
-          onBlur={(e) => onCommit?.(round2(Number(e.target.value)))}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            onChange(round2(Number(e.target.value)));
+          }}
+          onBlur={() => {
+            if (typed === null) return;
+            setTyped(null);
+            // the share as set, not the text: a share there was no room for stays refused
+            onCommit?.(value);
+          }}
           aria-label={`Share of your stake on ${label} (%)`}
           className="w-14.5 [appearance:textfield] bg-transparent text-right text-sm font-semibold tabular-nums focus:outline-hidden [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
