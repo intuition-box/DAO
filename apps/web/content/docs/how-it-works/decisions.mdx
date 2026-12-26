@@ -4,10 +4,10 @@ description: A reader's guide to the architecture decision records behind the DA
 ---
 
 <Facts>
-  <Fact value="104" label="architecture decision records, one decision each" />
+  <Fact value="119" label="architecture decision records, one decision each" />
   <Fact
-    value="0001 to 0106"
-    label="their numbers (0029 and 0030 are not used)"
+    value="0001 to 0182"
+    label="their numbers (0029 and 0030 are not used; some gaps are open pull requests)"
   />
   <Fact value="3" label="stages the design went through" />
   <Fact value="12" label="themes on this page" />
@@ -57,15 +57,16 @@ A separate account per wallet signs delegations and votes, driven by a browser k
 ## The records, by theme
 
 <Accordions>
-<Accordion title="Quests and dates (5)">
+<Accordion title="Quests and dates (6)">
 
-| ADR  | Title                                                                | Decision in one line                                                                                   | Status                    |
-| ---- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------- |
-| 0002 | Quest dates are timestamp atoms                                      | Each date is an atom holding a unix time as text, counted only when an admin holds shares on its claim | Accepted                  |
-| 0009 | Timestamp atoms are plain text, an exception to pinning              | The two date atoms are plain decimal text, the only atoms not pinned to IPFS                           | Accepted                  |
-| 0010 | Quest dates start and end in UTC                                     | Start is 00:00:00 UTC of the first day, end is 23:59:59 UTC of the last                                | Accepted                  |
-| 0011 | The scheduling admin stakes the minimum and redeems the old schedule | Scheduling deposits the minimum on both date claims and withdraws the admin's earlier ones             | Accepted                  |
-| 0075 | Rescheduling earlier names the admins still holding a later schedule | An admin whose dates are hidden is shown who must withdraw a later schedule                            | Accepted, amended by 0171 |
+| ADR  | Title                                                                | Decision in one line                                                                                                             | Status                    |
+| ---- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| 0002 | Quest dates are timestamp atoms                                      | Each date is an atom holding a unix time as text, counted only when an admin holds shares on its claim                           | Accepted                  |
+| 0009 | Timestamp atoms are plain text, an exception to pinning              | The two date atoms are plain decimal text, the only atoms not pinned to IPFS                                                     | Accepted                  |
+| 0010 | Quest dates start and end in UTC                                     | Start is 00:00:00 UTC of the first day, end is 23:59:59 UTC of the last                                                          | Accepted                  |
+| 0011 | The scheduling admin stakes the minimum and redeems the old schedule | Scheduling deposits the minimum on both date claims and withdraws the admin's earlier ones                                       | Accepted                  |
+| 0075 | Rescheduling earlier names the admins still holding a later schedule | An admin whose dates are hidden is shown who must withdraw a later schedule                                                      | Accepted, amended by 0171 |
+| 0171 | A quest is scheduled on its own page                                 | An admin gives a proposal its days and reward in the panel of its page, at the next free week; the menu keeps no page for admins | Proposed                  |
 
 </Accordion>
 <Accordion title="Voting account (2)">
@@ -90,21 +91,23 @@ A separate account per wallet signs delegations and votes, driven by a browser k
 | 0073 | The manager link carries no cap per quest                                      | The link is signed with the largest possible cap; the budget is the bound                                    | Accepted                                               |
 
 </Accordion>
-<Accordion title="Chains, relays and carried votes (11)">
+<Accordion title="Chains, relays and carried votes (13)">
 
-| ADR  | Title                                                                 | Decision in one line                                                                                                                | Status             |
-| ---- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| 0006 | A delegate votes every carried voice with their own split             | First version of the carried vote                                                                                                   | Superseded by 0013 |
-| 0013 | Planning a delegate's carried vote                                    | A delegate casts every usable voice with its own split, each scaled to its cap and budget; no deposit opposite the owner's position | Accepted           |
-| 0017 | Passing on carried voices                                             | Saving one's delegates passes on every carried voice at the same split                                                              | Accepted           |
-| 0018 | Passing on carried voices: implementation choices                     | A voice that would loop or whose cap rounds to zero is skipped, not refused                                                         | Accepted           |
-| 0026 | A carried line under the vault's minimum deposit skips the voice      | Such a voice is skipped with its reason and the others are cast                                                                     | Accepted           |
-| 0046 | A vote through the delegation account is simulated from it first      | The redemption is simulated from the delegation account before signing; fixed call gas                                              | Accepted           |
-| 0047 | The app reads only chains through the delegation account              | No path is kept for the earlier format, which never reached production                                                              | Accepted           |
-| 0052 | An own vote with a refused line is blocked whole                      | The app names the refused line and asks the owner to withdraw first                                                                 | Accepted           |
-| 0059 | A carrier votes its own voice and the voices it carries in one action | One operation, one button                                                                                                           | Accepted           |
-| 0061 | The carrier vote repeats the carrier's split                          | Carried voices repeat the carrier's own split; a short own budget does not hold them back                                           | Accepted           |
-| 0069 | A carried voice whose owner withdrew its approval is left out         | The vote is simulated; a voice refused for a missing approval is dropped and the rest cast                                          | Accepted           |
+| ADR  | Title                                                                 | Decision in one line                                                                                                                             | Status             |
+| ---- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| 0006 | A delegate votes every carried voice with their own split             | First version of the carried vote                                                                                                                | Superseded by 0013 |
+| 0013 | Planning a delegate's carried vote                                    | A delegate casts every usable voice with its own split, each scaled to its cap and budget; no deposit opposite the owner's position              | Accepted           |
+| 0017 | Passing on carried voices                                             | Saving one's delegates passes on every carried voice at the same split                                                                           | Accepted           |
+| 0018 | Passing on carried voices: implementation choices                     | A voice that would loop or whose cap rounds to zero is skipped, not refused                                                                      | Accepted           |
+| 0026 | A carried line under the vault's minimum deposit skips the voice      | Such a voice is skipped with its reason and the others are cast                                                                                  | Accepted           |
+| 0046 | A vote through the delegation account is simulated from it first      | The redemption is simulated from the delegation account before signing; fixed call gas                                                           | Accepted           |
+| 0047 | The app reads only chains through the delegation account              | No path is kept for the earlier format, which never reached production                                                                           | Accepted           |
+| 0052 | An own vote with a refused line is blocked whole                      | The app names the refused line and asks the owner to withdraw first                                                                              | Accepted           |
+| 0059 | A carrier votes its own voice and the voices it carries in one action | One operation, one button                                                                                                                        | Accepted           |
+| 0061 | The carrier vote repeats the carrier's split                          | Carried voices repeat the carrier's own split; a short own budget does not hold them back                                                        | Accepted           |
+| 0069 | A carried voice whose owner withdrew its approval is left out         | The vote is simulated; a voice refused for a missing approval is dropped and the rest cast                                                       | Accepted           |
+| 0175 | A vote is sent as it is shown, or not at all                          | The split is the vote and the total only scales it; an unreadable total sends nothing; a stake under the minimum holds back the whole vote       | Proposed           |
+| 0176 | A stake is checked against the chain before it is sent                | What the page says is held is compared with the chain before signing; any difference sends nothing; a claim stays closed until the page shows it | Proposed           |
 
 </Accordion>
 <Accordion title="Publication (8)">
@@ -121,23 +124,33 @@ A separate account per wallet signs delegations and votes, driven by a browser k
 | 0071 | The signed manager link is kept in the browser until the indexer serves it | A local copy bridges the gap between signing and indexing                                      | Accepted                                                      |
 
 </Accordion>
-<Accordion title="The app's screens (13)">
+<Accordion title="The app's screens (23)">
 
-| ADR  | Title                                                                                     | Decision in one line                                                                                              | Status                                        |
-| ---- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| 0015 | The delegation UI and the resolution output                                               | One profile page: voting account, delegates, voices carried, history; one JSON file per quest                     | Accepted, amended by 0034 and 0096            |
-| 0016 | Delegation UI: implementation choices                                                     | The choices made while building that page                                                                         | Accepted, superseded in part by 0019 and 0020 |
-| 0020 | Delegated votes in the activity feed and the profile History                              | A delegated vote reads as the owner's, "cast by" the delegate                                                     | Accepted; supersedes 0016 and 0019 in part    |
-| 0021 | The signal on a delegate: its whole split on the last 5 ended quests, at each quest's end | What the delegate picker shows about a delegate                                                                   | Accepted, amended by 0034                     |
-| 0023 | A delegate's History shows the votes it cast for others                                   | Found from the redemption events                                                                                  | Accepted                                      |
-| 0024 | The History groups a delegated cast into one block and filters by role                    | One expandable block per cast; filters by role                                                                    | Accepted                                      |
-| 0025 | The Activity feeds group a delegated cast into one block                                  | The same grouping in the global and per-quest feeds                                                               | Accepted                                      |
-| 0034 | Onboarding and the delegate picker with the delegation account                            | Quest pages readable during onboarding; member search and attestations in the picker                              | Accepted                                      |
-| 0042 | The setup runs in one sequence at the first action                                        | No part of the setup is deferred                                                                                  | Accepted                                      |
-| 0072 | A vote tops up the key in an editable field; the setup stays blocking                     | Top-up pre-filled with 1 TRUST; canceling the setup sends nothing                                                 | Accepted; its open point settled by 0073      |
-| 0074 | A lost key shows the recovery; a blocked schedule stays open                              | Recovery replaces the setup when the key is lost; the quest's page says when another admin holds a later schedule | Accepted, amended by 0171                     |
-| 0078 | A Docs page shows the delegated-vote flow                                                 | A diagram of the flow and the setup steps in the app                                                              | Accepted                                      |
-| 0079 | The picker refuses the own wallet, and relayed voices nest under their carrier            | One cannot pick oneself as delegate; relayed voices show nested                                                   | Accepted, amended by 0180                     |
+| ADR  | Title                                                                                     | Decision in one line                                                                                                                                                           | Status                                        |
+| ---- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| 0015 | The delegation UI and the resolution output                                               | One profile page: voting account, delegates, voices carried, history; one JSON file per quest                                                                                  | Accepted, amended by 0034 and 0096            |
+| 0016 | Delegation UI: implementation choices                                                     | The choices made while building that page                                                                                                                                      | Accepted, superseded in part by 0019 and 0020 |
+| 0020 | Delegated votes in the activity feed and the profile History                              | A delegated vote reads as the owner's, "cast by" the delegate                                                                                                                  | Accepted; supersedes 0016 and 0019 in part    |
+| 0021 | The signal on a delegate: its whole split on the last 5 ended quests, at each quest's end | What the delegate picker shows about a delegate                                                                                                                                | Accepted, amended by 0034                     |
+| 0023 | A delegate's History shows the votes it cast for others                                   | Found from the redemption events                                                                                                                                               | Accepted                                      |
+| 0024 | The History groups a delegated cast into one block and filters by role                    | One expandable block per cast; filters by role                                                                                                                                 | Accepted                                      |
+| 0025 | The Activity feeds group a delegated cast into one block                                  | The same grouping in the global and per-quest feeds                                                                                                                            | Accepted                                      |
+| 0034 | Onboarding and the delegate picker with the delegation account                            | Quest pages readable during onboarding; member search and attestations in the picker                                                                                           | Accepted                                      |
+| 0042 | The setup runs in one sequence at the first action                                        | No part of the setup is deferred                                                                                                                                               | Accepted                                      |
+| 0072 | A vote tops up the key in an editable field; the setup stays blocking                     | Top-up pre-filled with 1 TRUST; canceling the setup sends nothing                                                                                                              | Accepted; its open point settled by 0073      |
+| 0074 | A lost key shows the recovery; a blocked schedule stays open                              | Recovery replaces the setup when the key is lost; the quest's page says when another admin holds a later schedule                                                              | Accepted, amended by 0171                     |
+| 0078 | A Docs page shows the delegated-vote flow                                                 | A diagram of the flow and the setup steps in the app                                                                                                                           | Accepted                                      |
+| 0079 | The picker refuses the own wallet, and relayed voices nest under their carrier            | One cannot pick oneself as delegate; relayed voices show nested                                                                                                                | Accepted, amended by 0180                     |
+| 0143 | A member is a row of the view, and their card is their page                               | On Members a person is a row of the view; `/members/<address>` is their page, with what others say of them, their activity and staking; "See who" opens it in a dialog         | Accepted, amended by 0180                     |
+| 0144 | Values and budget lines are rows of the view, each with a page                            | A value's row shows everyone's stakes and the members' vote; a budget line's row shows the dollars its support asks for; each opens its own page                               | Proposed                                      |
+| 0145 | One item is staked on with a side and an amount                                           | On an item's page one picks FOR or AGAINST and an amount, with no slider; an empty or too small amount sends nothing                                                           | Proposed, amended by 0175                     |
+| 0170 | The activity is the DAO's, one line per action                                            | The activity covers everything members decide, by day and by type, on `/activity`, in the History and on every item's page; one transaction touching several items is one line | Proposed                                      |
+| 0172 | The activity says who scheduled a quest and who won it                                    | An admin's stakes on a quest's dates and its end with the winners, read from the vote at the close, are lines of its activity                                                  | Proposed                                      |
+| 0173 | Space peeks at an item beside its view                                                    | Space, a button or ⌥ and a click shows an item's page in a panel over the view, where one stakes and votes too; J and K move it                                                | Proposed                                      |
+| 0174 | A quest is one page with sections                                                         | `/quests/<term ID>` holds the brief, entries and their vote, results, participation and activity, in the order the stage decides, with a panel of properties                   | Accepted                                      |
+| 0177 | The shortcuts are one list, and single keys can be turned off                             | `?` lists every shortcut, `G` and a letter go to a page, `/` opens search; one rule for every single key, and a switch turns the letters and signs off                         | Proposed                                      |
+| 0179 | The inbox is one line per item, and what is read stays in the browser                     | `/inbox` tells each visitor what happened to what is theirs, one line per item with the last news and what they can still do, for 30 days                                      | Proposed                                      |
+| 0180 | Every list is a view, and its page says how it groups                                     | One view for everything the app lists, with the groups, search, keys, peek, and list, board or card display; every page starts with one header                                 | Accepted                                      |
 
 </Accordion>
 <Accordion title="Delegation account and keys (25)">
@@ -206,16 +219,18 @@ A separate account per wallet signs delegations and votes, driven by a browser k
 | 0076 | The snapshot is the last block at or before the end second  | Replaces the first block at or after the end                             | Accepted                                                                  |
 
 </Accordion>
-<Accordion title="The app's stack and the docs (6)">
+<Accordion title="The app's stack and the docs (8)">
 
-| ADR  | Title                                                               | Decision in one line                                                                                                                                                          | Status   |
-| ---- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| 0090 | One app and two packages, one folder per module                     | The app is `apps/web` with one folder per module, the rules with no React are `packages/core`, the components are `packages/ui`; kebab-case names, one `@/` alias, no barrels | Accepted |
-| 0091 | oxlint and oxfmt check every pull request                           | oxlint (type-aware) and oxfmt replace Prettier; CI runs lint, format, typecheck, tests and build on every pull request                                                        | Accepted |
-| 0092 | React Router 8, React 19, Vite 8 and Tailwind CSS 4, served by Node | Every URL in `src/routes.ts`; the image serves with Node 26 and installs with bun                                                                                             | Accepted |
-| 0093 | Pages are rendered on the server                                    | Every page renders on the server; wagmi keeps its state in cookies, so the server renders the wallet the browser holds                                                        | Accepted |
-| 0099 | The docs run on Fumadocs 16, as routes of the app                   | The documentation at `/docs`, wired as Fumadocs' React Router example, rendered on the server, with its own stylesheet                                                        | Accepted |
-| 0106 | The docs' utilities sit in their own layer, above the app's         | On `/docs` the docs' Tailwind utilities go in a `docs` layer above the app's and `<body>` clips its overflow, so the sidebar and the table of contents stay in view           | Proposed |
+| ADR  | Title                                                               | Decision in one line                                                                                                                                                                                   | Status   |
+| ---- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| 0090 | One app and two packages, one folder per module                     | The app is `apps/web` with one folder per module, the rules with no React are `packages/core`, the components are `packages/ui`; kebab-case names, one `@/` alias, no barrels                          | Accepted |
+| 0091 | oxlint and oxfmt check every pull request                           | oxlint (type-aware) and oxfmt replace Prettier; CI runs lint, format, typecheck, tests and build on every pull request                                                                                 | Accepted |
+| 0092 | React Router 8, React 19, Vite 8 and Tailwind CSS 4, served by Node | Every URL in `src/routes.ts`; the image serves with Node 26 and installs with bun                                                                                                                      | Accepted |
+| 0093 | Pages are rendered on the server                                    | Every page renders on the server; wagmi keeps its state in cookies, so the server renders the wallet the browser holds                                                                                 | Accepted |
+| 0099 | The docs run on Fumadocs 16, as routes of the app                   | The documentation at `/docs`, wired as Fumadocs' React Router example, rendered on the server, with its own stylesheet                                                                                 | Accepted |
+| 0101 | The loaders keep their own wallet cookie                            | The loaders keep reading `bp-wallet` with five seconds of grace; `wagmi.store` holds through reconnect but clears at once when it fails, so one cookie waits for the grace to move into wagmi's writer | Proposed |
+| 0107 | The visitor chooses the Intuition network                           | One deployment with testnet by default and mainnet within reach; the `intuition-network` cookie holds the visitor's choice; the server follows it per request and mainnet warns                        | Accepted |
+| 0182 | The docs' utilities sit in their own layer, above the app's         | On `/docs` the docs' Tailwind utilities go in a `docs` layer above the app's and `<body>` clips its overflow, so the sidebar and the table of contents stay in view                                    | Proposed |
 
 </Accordion>
 <Accordion title="Delivery and working rules (9)">
@@ -259,4 +274,4 @@ These records are about how the work was sequenced and reviewed, not about the d
   <Card title="Writing docs" href="/docs/developers/writing-docs" />
 </Cards>
 
-Sources: `spec/README.md` (the index and statuses); `spec/adr/0001` to `0106`; `spec/CONTEXT.md`.
+Sources: `spec/README.md` (the index and statuses); `spec/adr/0001` to `0182`; `spec/CONTEXT.md`.

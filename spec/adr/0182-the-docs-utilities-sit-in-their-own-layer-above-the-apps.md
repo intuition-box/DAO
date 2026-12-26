@@ -1,4 +1,4 @@
-# 0106 — The docs' utilities sit in their own layer, above the app's
+# 0182 — The docs' utilities sit in their own layer, above the app's
 
 **Status:** Proposed (agent, 2026-12-11; the owner reported the two bugs, not this design)
 **Date:** 2026-12-11
