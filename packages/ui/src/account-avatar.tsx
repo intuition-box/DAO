@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 /** Deterministic two-color gradient from an address: the same account always looks the same. */
 const gradientOf = (address: string) => {
   const hue = parseInt(address.slice(2, 8), 16) % 360;
@@ -15,6 +17,8 @@ const SIZE = {
 export interface AccountAvatarProps {
   /** The account, by address: its face is drawn from it. */
   address: string;
+  /** The profile image configured for its name (TNS or ENS), when it has one. */
+  image?: string | null;
   size?: keyof typeof SIZE;
   /** A member wears the brand's ring. */
   member?: boolean;
@@ -22,13 +26,29 @@ export interface AccountAvatarProps {
   stacked?: boolean;
 }
 
+/** The profile image, or nothing when it fails to load so the gradient underneath shows. */
+function AvatarImage({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden
+      className="size-full rounded-full object-cover"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 /**
- * An account's face: a gradient drawn from its address, the same everywhere
- * the account is shown. Decorative: the name or address beside it says who
- * it is.
+ * An account's face: the profile image configured for its name when there is
+ * one, otherwise a gradient drawn from its address, the same everywhere the
+ * account is shown. Decorative: the name or address beside it says who it is.
  */
 export function AccountAvatar({
   address,
+  image,
   size = "default",
   member = false,
   stacked = false,
@@ -41,9 +61,11 @@ export function AccountAvatar({
   return (
     <span
       aria-hidden
-      className={`inline-block shrink-0 rounded-full ${SIZE[size]} ${ring}`}
+      className={`inline-block shrink-0 overflow-hidden rounded-full ${SIZE[size]} ${ring}`}
       // computed at runtime from the address, so an inline style (CLAUDE.md)
       style={{ background: gradientOf(address) }}
-    />
+    >
+      {image && <AvatarImage key={image} src={image} />}
+    </span>
   );
 }

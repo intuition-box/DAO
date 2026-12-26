@@ -21,7 +21,7 @@ export interface SidebarProfileProps {
  */
 export function SidebarProfile({ current, onNavigate }: SidebarProfileProps) {
   const { address } = useAuth();
-  const { nameOf } = useAccountNames([address]);
+  const { nameOf, imageOf } = useAccountNames([address]);
   const name = address ? nameOf(address) : null;
   const named = !!address && name !== shortAddress(address);
 
@@ -40,7 +40,7 @@ export function SidebarProfile({ current, onNavigate }: SidebarProfileProps) {
       className="gap-3 border border-edge bg-surface group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0"
     >
       {address ? (
-        <AccountAvatar address={address} />
+        <AccountAvatar address={address} image={imageOf(address)} />
       ) : (
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-muted">
           <CircleUserRound aria-hidden className="size-5" />
