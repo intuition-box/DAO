@@ -11,7 +11,7 @@ import {
  * testnet 13579 against the deployed enforcer (`deployments/13579.json`).
  * Max delegates to Saulo, Saulo relays to Zet, as in the playground's story.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8574
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8574 --fork-block-number 9950000
  *   FORK_RPC_URL=http://127.0.0.1:8574 bunx vitest run scenarios-rules.fork
  *
  * The clock is pinned: the suite sets the fork's time (`anvil_setTime`, which

@@ -8,7 +8,7 @@ import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
  * EntryPoint, HybridDeleGator and MultiSigDeleGator. Every call is built by
  * the app's services; nothing here hand-builds calldata.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8572
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8572 --fork-block-number 9700000
  *   FORK_RPC_URL=http://127.0.0.1:8572 bunx vitest run delegation-account.fork
  *
  * FORK_GAS_REPORT=<path> writes the gas each user operation used against its

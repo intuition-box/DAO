@@ -9,7 +9,7 @@ import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
  * DelegationAccount, EntryPoint and DeleGators. Every call is built by the
  * app's services; nothing here hand-builds calldata.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8573
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8573 --fork-block-number 9950000
  *   FORK_RPC_URL=http://127.0.0.1:8573 bunx vitest run scenarios-loop.fork
  *
  * The fork's clock is set inside the quests' delegation windows first, so the

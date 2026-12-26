@@ -94,10 +94,26 @@ The harness in `apps/web/src/test/delegation-harness.tsx` exports ready-made moc
 
 ## Fork tests
 
-Files named `*.fork.test.ts`, all in `packages/core`, run against a local anvil fork of the Intuition testnet.
+Two sets of suites run against a local anvil fork of the Intuition testnet: the `*.fork.test.ts` files in `packages/core`, and `contracts/test/fork/`.
 
-- They are skipped unless `FORK_RPC_URL` is set, so a plain `bun run test` never needs a chain.
+- They are skipped unless `FORK_RPC_URL` (Vitest) or `INTUITION_TESTNET_RPC` (Foundry) is set, so a plain `bun run test` or `forge test` never needs a chain.
 - They write only to the fork.
+
+### Every suite at once
+
+What the nightly workflow (`.github/workflows/fork-suites.yml`) runs. It needs `anvil` and `forge` (Foundry v1.7.1, the CI's version), and no key.
+
+```bash
+bun install
+(cd contracts && forge soldeer install)
+cd packages/core && bun run test:fork
+```
+
+`bun run test:fork browser-key` runs only the suites whose path holds that word. `scripts/fork-suites.ts` gives each suite a fresh fork, with its anvil flags and, for some, the testnet block it needs. A Solidity suite that reads `INTUITION_MAINNET_RPC` gets a fork of mainnet 1155 instead. `FORK_UPSTREAM_URL` and `FORK_MAINNET_UPSTREAM_URL` fork another 13579 or 1155 RPC, and `FORK_LOG_DIR` chooses where the logs go.
+
+A suite that does not pass is reported as `TEST` or `RPC`. `RPC` means the chain's RPC did not answer: the preflight failed, or it refused requests (the public one limits bandwidth) and the suite still failed on a second, fresh fork. When a chain has not answered through the whole preflight wait, the next suite on it tries once, so a chain that is down does not cost the wait for every suite. A skipped test fails the run, except a Solidity test that states why it is skipped, which the summary lists.
+
+### One suite by hand
 
 <Steps>
 <Step>
@@ -122,12 +138,13 @@ cd packages/core && FORK_RPC_URL=http://127.0.0.1:8547 bunx vitest run schedule.
 
 Each fork file's header gives its exact commands. They differ:
 
-| Difference       | Detail                                                                                                                                                                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| More anvil flags | `delegation.fork` and `browser-key.fork` start anvil with `--odyssey` (for the chain's P-256 precompile) and `--gas-limit 30000000`. `agent-account.fork` starts it with `--hardfork prague` (for EIP-7702). |
-| A build first    | `delegation.fork` deploys `QuestVoteEnforcer` from the Foundry build output, so run `forge build` in `contracts` first.                                                                                      |
-| A fresh fork     | Some suites move the fork's clock forward. Give each suite a fresh fork, on the port its header names.                                                                                                       |
-| Long runs        | Their timeouts range from 10 to 30 minutes.                                                                                                                                                                  |
+| Difference       | Detail                                                                                                                                                                                                                                                                              |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| More anvil flags | `delegation.fork`, `browser-key.fork` and `voting-account.fork` start anvil with `--gas-limit 30000000`. `agent-account.fork` starts it with `--hardfork prague` (for EIP-7702). Do not add it to `browser-key.fork`: that fork has no P-256 precompile, which anvil's default has. |
+| A testnet block  | `delegation-account.fork` needs `--fork-block-number 9700000` and the three `scenarios-*` suites `--fork-block-number 9950000`: the quest schedules they read were withdrawn at block 9953419.                                                                                      |
+| A build first    | `delegation.fork` deploys `QuestVoteEnforcer` from the Foundry build output, so run `forge build` in `contracts` first.                                                                                                                                                             |
+| A fresh fork     | Some suites move the fork's clock forward. Give each suite a fresh fork, on the port its header names.                                                                                                                                                                              |
+| Long runs        | Their timeouts range from 10 to 30 minutes.                                                                                                                                                                                                                                         |
 
 ## Before you push
 

@@ -9,7 +9,7 @@ import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
  * EntryPoint, HybridDeleGator and MultiSigDeleGator. ADRs 0036-0039, 0051,
  * 0054, 0055 and 0057 for D; ADRs 0041, 0044 and 0047 for E.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8575
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8575 --fork-block-number 9950000
  *   FORK_RPC_URL=http://127.0.0.1:8575 bunx vitest run scenarios-keys.fork
  *
  * FORK_GAS_REPORT=<path> writes the gas each landed user operation used as JSON.

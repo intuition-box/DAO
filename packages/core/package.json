@@ -15,6 +15,7 @@
   "scripts": {
     "resolve": "bun scripts/resolve-quest.ts",
     "test": "vitest run",
+    "test:fork": "node scripts/fork-suites.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
