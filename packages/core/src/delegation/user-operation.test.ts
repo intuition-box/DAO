@@ -13,6 +13,7 @@ import {
   parseTransaction,
   recoverAddress,
   sliceHex,
+  toFunctionSelector,
   toHex,
   zeroAddress,
   type Account,
@@ -55,6 +56,15 @@ const CALL_DATA: Hex = "0xdeadbeef";
 const DIGEST: Hex = `0x${"ab".repeat(32)}`;
 
 const managerErrors = parseAbi(["error CannotUseADisabledDelegation()"]);
+
+/** The revert data of EntryPoint v0.7 refusing the first operation for `reason`. */
+function failedOp(reason: string): Hex {
+  return encodeErrorResult({
+    abi: parseAbi(["error FailedOp(uint256 opIndex, string reason)"]),
+    errorName: "FailedOp",
+    args: [0n, reason],
+  });
+}
 
 function readClient(values: { nonce?: bigint; digest?: Hex } = {}) {
   const readContract = vi.fn<
@@ -519,13 +529,95 @@ describe("runUserOp", () => {
       hash: "0xfeed",
     });
   });
+
+  it.each([
+    [
+      "a FailedOp by its AA code",
+      failedOp("AA13 initCode failed or OOG"),
+      "FailedOp(0, AA13 initCode failed or OOG)",
+      "The account could not be deployed with this operation. Reload the page and retry.",
+    ],
+    [
+      "an AA code with no message by its raw reason",
+      failedOp("AA96 invalid aggregator"),
+      "FailedOp(0, AA96 invalid aggregator)",
+      "FailedOp(0, AA96 invalid aggregator)",
+    ],
+    [
+      "a FailedOpWithRevert by its AA code",
+      encodeErrorResult({
+        abi: parseAbi([
+          "error FailedOpWithRevert(uint256 opIndex, string reason, bytes inner)",
+        ]),
+        errorName: "FailedOpWithRevert",
+        args: [0n, "AA23 reverted", "0xf645eedf"],
+      }),
+      "FailedOpWithRevert(0, AA23 reverted, 0xf645eedf)",
+      "The account refused this operation while validating it.",
+    ],
+    [
+      "a FailedOpWithRevert by the account’s own error",
+      encodeErrorResult({
+        abi: parseAbi([
+          "error FailedOpWithRevert(uint256 opIndex, string reason, bytes inner)",
+        ]),
+        errorName: "FailedOpWithRevert",
+        args: [
+          0n,
+          "AA23 reverted",
+          encodeErrorResult({
+            abi: parseAbi(["error NotASigner()"]),
+            errorName: "NotASigner",
+          }),
+        ],
+      }),
+      `FailedOpWithRevert(0, AA23 reverted, ${toFunctionSelector("NotASigner()")})`,
+      "This key is not a signer of the delegation account.",
+    ],
+    [
+      "any other revert as a refusal",
+      "0xdeadbeef",
+      "The EntryPoint refused the operation",
+      "The EntryPoint refused the operation",
+    ],
+  ] as const)(
+    "reads from a reverted handleOps %s",
+    async (_case, revert, reason, message) => {
+      const op = await builtOp();
+      const submitter: Submitter = {
+        address: SUBMITTER,
+        send: async () => ({
+          hash: "0xfeed",
+          receipt: receipt("reverted", []),
+          revert,
+        }),
+      };
+
+      const result = await runUserOp({
+        chainId: CHAIN_ID,
+        op,
+        sign: async (unsigned) => signed(unsigned),
+        submitter,
+      });
+
+      expect(result).toEqual({ ok: false, reason, message, hash: "0xfeed" });
+    },
+  );
 });
 
 describe("keySubmitter", () => {
-  it("sends the call from the key and waits for its receipt", async () => {
+  const TX: Hex = `0x${"aa".repeat(32)}`;
+  const CALL = {
+    to: FRAMEWORK.entryPoint,
+    data: "0x1234",
+    value: 0n,
+    gas: 1_010_000n,
+  } as const;
+
+  /** A node that mines what the key sends with `status`, and answers `eth_call` by `replay`. */
+  function node(status: "0x1" | "0x0", replay?: () => Promise<Hex>) {
     const key = privateKeyToAccount(generatePrivateKey());
     const sent: Hex[] = [];
-    const TX: Hex = `0x${"aa".repeat(32)}`;
     const request = vi.fn<
       (call: { method: string; params?: unknown[] }) => Promise<unknown>
     >(async ({ method, params }) => {
@@ -554,7 +646,7 @@ describe("keySubmitter", () => {
             transactionHash: TX,
             blockNumber: "0x11",
             blockHash: `0x${"02".repeat(32)}`,
-            status: "0x1",
+            status,
             logs: [],
             from: key.address,
             to: FRAMEWORK.entryPoint,
@@ -565,18 +657,21 @@ describe("keySubmitter", () => {
             type: "0x2",
             logsBloom: `0x${"00".repeat(256)}`,
           };
+        case "eth_call":
+          if (replay) return replay();
+          throw new Error(`unexpected ${method}`);
         default:
           throw new Error(`unexpected ${method}`);
       }
     });
     const submitter = keySubmitter(key, intuitionTestnet, custom({ request }));
+    return { key, sent, request, submitter };
+  }
 
-    const result = await submitter.send({
-      to: FRAMEWORK.entryPoint,
-      data: "0x1234",
-      value: 0n,
-      gas: 1_010_000n,
-    });
+  it("sends the call from the key and waits for its receipt", async () => {
+    const { key, sent, request, submitter } = node("0x1");
+
+    const result = await submitter.send(CALL);
 
     expect(submitter.address).toBe(key.address);
     expect(result.hash).toBe(TX);
@@ -589,6 +684,50 @@ describe("keySubmitter", () => {
       gas: 1_010_000n,
       chainId: intuitionTestnet.id,
     });
+    expect(request.mock.calls.map(([call]) => call.method)).not.toContain(
+      "eth_call",
+    );
+  });
+
+  it("reads why a reverted transaction reverted, by calling it again at its block", async () => {
+    const data = failedOp("AA24 signature error");
+    const { key, request, submitter } = node("0x0", async () => {
+      // a node's answer to a reverting eth_call
+      throw Object.assign(new Error("execution reverted"), { code: 3, data });
+    });
+
+    const result = await submitter.send(CALL);
+
+    expect(result.revert).toBe(data);
+    const replayed = request.mock.calls.find(
+      ([call]) => call.method === "eth_call",
+    );
+    expect(replayed?.[0].params).toEqual([
+      expect.objectContaining({
+        from: key.address,
+        to: FRAMEWORK.entryPoint,
+        data: "0x1234",
+        gas: toHex(1_010_000n),
+      }),
+      "0x11",
+    ]);
+  });
+
+  it.each([
+    ["the call passes this time", async (): Promise<Hex> => "0x"],
+    [
+      "the node does not answer",
+      async (): Promise<Hex> => {
+        throw new Error("fetch failed");
+      },
+    ],
+  ])("keeps the receipt when %s", async (_case, replay) => {
+    const { submitter } = node("0x0", replay);
+
+    const result = await submitter.send(CALL);
+
+    expect(result).toMatchObject({ hash: TX, revert: null });
+    expect(result.receipt.status).toBe("reverted");
   });
 });
 

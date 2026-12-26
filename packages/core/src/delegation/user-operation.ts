@@ -26,7 +26,8 @@ import {
 } from "viem/account-abstraction";
 
 import { FRAMEWORK, votingEnvironment } from "./framework";
-import { refusal, type Preflight } from "./vote";
+import { decodeRevert } from "./revert-messages";
+import { refusal, revertData, type Preflight } from "./vote";
 import type { WalletCall } from "./voting-account";
 
 /**
@@ -311,9 +312,12 @@ export function userOpOutcome(logs: readonly Log[], key: UserOpKey): Preflight {
 /** Whoever sends `handleOps` and pays its gas: the delegation account key, or a wallet. */
 export type Submitter = {
   address: Address;
-  send(
-    call: WalletCall & { data: Hex; gas: bigint },
-  ): Promise<{ hash: Hex; receipt: TransactionReceipt }>;
+  send(call: WalletCall & { data: Hex; gas: bigint }): Promise<{
+    hash: Hex;
+    receipt: TransactionReceipt;
+    /** Why a reverted transaction reverted, when the submitter could read it. */
+    revert?: Hex | null;
+  }>;
 };
 
 /** A local key as submitter: it signs and sends the transaction itself, then waits for the receipt. */
@@ -328,10 +332,23 @@ export function keySubmitter(
     address: account.address,
     async send({ to, data, value, gas }) {
       const hash = await wallet.sendTransaction({ to, data, value, gas });
-      return {
-        hash,
-        receipt: await reader.waitForTransactionReceipt({ hash }),
-      };
+      const receipt = await reader.waitForTransactionReceipt({ hash });
+      if (receipt.status === "success") return { hash, receipt };
+      // a receipt carries no revert data: run the same call again at its block
+      let revert: Hex | null = null;
+      try {
+        await reader.call({
+          account: account.address,
+          to,
+          data,
+          value,
+          gas,
+          blockNumber: receipt.blockNumber,
+        });
+      } catch (error) {
+        revert = revertData(error);
+      }
+      return { hash, receipt, revert };
     },
   };
 }
@@ -340,6 +357,13 @@ export type UserOpResult = (
   | { ok: true }
   | { ok: false; reason: string; message: string }
 ) & { hash: Hex };
+
+/** The refusal of a reverted `handleOps`: its `FailedOp` when it was read. */
+function refusedOperation(revert: Hex | null | undefined) {
+  return revert && decodeRevert(revert).startsWith("FailedOp")
+    ? refusal(revert)
+    : failure("The EntryPoint refused the operation");
+}
 
 /**
  * Signs `op`, has `submitter` send it, and reads its outcome from the receipt.
@@ -357,12 +381,12 @@ export async function runUserOp({
   submitter: Submitter;
 }): Promise<UserOpResult> {
   const signed = await sign(op);
-  const { hash, receipt } = await submitter.send(
+  const { hash, receipt, revert } = await submitter.send(
     buildHandleOpsCall(signed, submitter.address),
   );
   // a FailedOp (signature, nonce, gas) reverts the whole transaction: no event to read
   if (receipt.status !== "success")
-    return { ...failure("The EntryPoint refused the operation"), hash };
+    return { ...refusedOperation(revert), hash };
   return {
     ...userOpOutcome(receipt.logs, { userOpHash: userOpHash(chainId, signed) }),
     hash,

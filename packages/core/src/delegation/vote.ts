@@ -307,7 +307,7 @@ export function buildVotesCall(plan: VotesPlan): RedeemCall {
 }
 
 /** First revert payload in a viem error chain. */
-function revertData(error: unknown): Hex | null {
+export function revertData(error: unknown): Hex | null {
   let current: unknown = error;
   while (current && typeof current === "object") {
     const data: unknown = "data" in current ? current.data : undefined;
