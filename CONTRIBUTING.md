@@ -66,6 +66,7 @@ To run the app locally, follow [Run locally](README.md#run-locally) in the READM
   `CLAUDE.md`).
 - A UI change is checked 375 px wide and on desktop, in both themes, and with the keyboard alone.
 - A choice someone may question later gets an ADR in `spec/adr/`, numbered in order.
+- An ADR takes the next free number when its pull request merges.
 
 ## Reviews
 

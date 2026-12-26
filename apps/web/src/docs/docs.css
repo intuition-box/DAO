@@ -9,7 +9,7 @@
  * each other by load order: the app's `flex` coming last would undo Fumadocs'
  * `max-xl:hidden`. So this build's utilities go in a `docs` layer, declared
  * after the app's `utilities` whichever sheet the browser reads first, and
- * every class of a docs page is in it, in Tailwind's own order (ADR 0106).
+ * every class of a docs page is in it, in Tailwind's own order (ADR 0182).
  *
  * Wave UI's stylesheet is read as a reference: its tokens name the same
  * colors, radii and fonts here as in the app, and nothing of it is written
