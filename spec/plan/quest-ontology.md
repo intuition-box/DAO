@@ -22,7 +22,8 @@ Every quest and every entry is a URL atom: a pinned schema.org Thing with `name`
 | `(quest, starts_on, <date>)`, `(quest, ends_on, <date>)` | admins | schedules the quest (1 week) |
 | `(quest, total cash prize, "250 USDC")`, `(quest, First / Second / Third Place, <amount>)` | admins | reward |
 
-- The quest atom's `url` is the external brief (GitHub issue, Discord post, doc).
+- The quest atom's `url` is the external brief (a file under `quests/` in
+  `intuition-box/quests`).
 - The entry atom's `url` is the deliverable (PR, video, article…).
 - Schedule and reward triples count only when an admin created them, so nobody else
   can schedule a quest or change its reward.

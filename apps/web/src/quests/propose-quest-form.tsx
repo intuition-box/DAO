@@ -74,9 +74,19 @@ export function ProposeQuestForm() {
       plan="Published in up to two wallet transactions, one for the quest and one for the claim."
     >
       <p className="text-sm leading-relaxed text-muted">
-        One quest runs every week, with $250 for three winners. Write the brief
-        somewhere public (a GitHub issue, a Discord post, a doc), then add it
-        here. The most supported proposals are scheduled next.
+        One quest runs every week, with $250 for three winners. Open a pull
+        request in the{" "}
+        <a
+          href="https://github.com/intuition-box/quests"
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden"
+        >
+          quests repository
+        </a>{" "}
+        that adds one file under <code>quests/</code>. Once it is merged, add
+        the link to that file here. The most supported proposals are scheduled
+        next.
       </p>
 
       <Field
@@ -113,7 +123,7 @@ export function ProposeQuestForm() {
         label="Brief"
         hint={
           urlError ||
-          "The full brief, with the rules, the deliverable and how entries are judged."
+          "Link to the file on main: the rules, the deliverable and how entries are judged."
         }
       >
         <Input
