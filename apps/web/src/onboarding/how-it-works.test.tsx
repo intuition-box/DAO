@@ -12,8 +12,11 @@ const open = () =>
     </MemoryRouter>,
   );
 const title = () => screen.getByRole("heading", { level: 2 }).textContent;
-const wait = (seconds: number) =>
-  act(() => void vi.advanceTimersByTime(seconds * 1000));
+/** In small steps: the next beat's clock starts once React has shown it, after `act`. */
+const wait = (seconds: number) => {
+  for (let i = 0; i < seconds * 10; i++)
+    act(() => void vi.advanceTimersByTime(100));
+};
 const next = () =>
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
