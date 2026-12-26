@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { toast, Toaster } from "@waveso/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setSingleKeys } from "@/lib/single-keys";
@@ -104,6 +105,18 @@ describe("G and a letter", () => {
     press("g");
     act(() => void vi.advanceTimersByTime(1600));
     expect(press("v")).toBe(false);
+    expect(address()).toBe("/quests");
+  });
+
+  it("works while a notice is on screen, and with the focus on it", async () => {
+    open(<Toaster />);
+    act(() => void toast.success("Stake redeemed"));
+    const notice = await screen.findByRole("dialog", {
+      name: "Stake redeemed",
+    });
+    // a click anywhere on a notice leaves the focus there
+    act(() => notice.focus());
+    press("g q");
     expect(address()).toBe("/quests");
   });
 

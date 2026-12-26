@@ -434,6 +434,17 @@ describe("The peek", () => {
     expect(isPeekingAt("a")).toBe(true);
   });
 
+  it("stays open when Escape closes a notice", () => {
+    open("/things?peek=a");
+    render(<Toaster />);
+    act(() => void toast.success("Stake redeemed"));
+    const notice = screen.getByRole("dialog", { name: "Stake redeemed" });
+    act(() => notice.focus());
+    press("Escape");
+    expect(notice.hasAttribute("data-ending-style")).toBe(true);
+    expect(isPeekingAt("a")).toBe(true);
+  });
+
   it("works on a board as well", () => {
     open("/things?layout=board");
     fireEvent.click(screen.getByRole("button", { name: "Peek at Thing c" }));

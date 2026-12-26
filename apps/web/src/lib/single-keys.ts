@@ -11,7 +11,7 @@ import { isTyping } from "./is-typing";
 const OVER =
   '[role="dialog"]:not([data-slot="toast"]), [role="listbox"], [role="menu"]';
 
-/** Whether the page may answer a key: pressed without ⌘, Ctrl or Alt, not answered yet, with nothing open over the page. */
+/** Whether the page may answer a key: pressed without ⌘, Ctrl or Alt, not answered yet, with nothing open over the page. Escape on a notice is the notice's. */
 export const isPageKey = (e: KeyboardEvent) =>
   !e.metaKey &&
   !e.ctrlKey &&
@@ -19,6 +19,12 @@ export const isPageKey = (e: KeyboardEvent) =>
   !e.defaultPrevented &&
   // Enter picks the word there, as in Japanese
   !e.isComposing &&
+  // Escape on a notice closes the notice
+  !(
+    e.key === "Escape" &&
+    e.target instanceof Element &&
+    e.target.closest('[data-slot="toast"]')
+  ) &&
   !document.querySelector(OVER);
 
 /**
