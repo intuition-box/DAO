@@ -190,6 +190,25 @@ describe("readInbox: the stakes", () => {
     expect(held).toHaveLength(101);
     expect(questionsOf("InboxHeld")[0].variables.me).toBe(ME);
   });
+
+  it("orders approvals by account_id when created_at and term_id tie across pages", async () => {
+    const approvals = Array.from({ length: 101 }, (_, i) => ({
+      term_id: "membership",
+      created_at: at(5),
+      account_id: getAddress(`0x${(i + 1).toString(16).padStart(40, "0")}`),
+    }));
+    rows.InboxApprovals = approvals;
+    let approvalQuery = "";
+    const orderedGql: GraphqlRequest = async (query, variables) => {
+      if (/query InboxApprovals\b/.test(query)) approvalQuery = query;
+      return gql(query, variables);
+    };
+    const result = await read({ gql: orderedGql });
+    expect(approvalQuery).toMatch(
+      /order_by:\s*\[\s*\{\s*created_at:\s*asc\s*\}\s*,\s*\{\s*term_id:\s*asc\s*\}\s*,\s*\{\s*account_id:\s*asc\s*\}\s*\]/,
+    );
+    expect(result.approvals).toHaveLength(101);
+  });
 });
 
 describe("readInbox: the votes a delegate cast", () => {

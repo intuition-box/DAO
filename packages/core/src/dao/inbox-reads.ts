@@ -157,7 +157,7 @@ const APPROVALS: Question<z.infer<typeof APPROVAL>> = {
           shares: { _gt: "0" }
           term_id: { _in: $terms }
         }
-        order_by: [{ created_at: asc }, { term_id: asc }]
+        order_by: [{ created_at: asc }, { term_id: asc }, { account_id: asc }]
         limit: $limit
         offset: $offset
       ) {
