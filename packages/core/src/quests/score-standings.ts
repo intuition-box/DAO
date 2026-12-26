@@ -69,6 +69,9 @@ export const wholePercents = (parts: number[]) => {
   return floors;
 };
 
+/** Whether a position still holds shares (fully redeemed rows stay in the indexer with shares "0"). */
+const hasShares = (p: { shares: string }) => BigInt(p.shares) > 0n;
+
 /**
  * How each member split its vote: per entry (keyed by the entry's triple id),
  * each member's signed share of its own stake on the quest, FOR minus AGAINST
@@ -83,10 +86,12 @@ export function memberVotes(triples: readonly StandingsTriple[]): {
   const totals = new Map<string, number>();
   const add = (a: string, v: number) => totals.set(a, (totals.get(a) ?? 0) + v);
   for (const t of triples) {
-    t.positions.forEach((p) => add(p.account_id, value(p.shares, t.term)));
-    t.counter_positions.forEach((p) =>
-      add(p.account_id, value(p.shares, t.counter_term)),
-    );
+    t.positions
+      .filter(hasShares)
+      .forEach((p) => add(p.account_id, value(p.shares, t.term)));
+    t.counter_positions
+      .filter(hasShares)
+      .forEach((p) => add(p.account_id, value(p.shares, t.counter_term)));
   }
   const byEntry = new Map<string, Map<string, number>>();
   for (const t of triples) {
@@ -95,10 +100,12 @@ export function memberVotes(triples: readonly StandingsTriple[]): {
       const total = totals.get(a);
       if (total) row.set(a, (row.get(a) ?? 0) + v / total);
     };
-    t.positions.forEach((p) => put(p.account_id, value(p.shares, t.term)));
-    t.counter_positions.forEach((p) =>
-      put(p.account_id, -value(p.shares, t.counter_term)),
-    );
+    t.positions
+      .filter(hasShares)
+      .forEach((p) => put(p.account_id, value(p.shares, t.term)));
+    t.counter_positions
+      .filter(hasShares)
+      .forEach((p) => put(p.account_id, -value(p.shares, t.counter_term)));
     byEntry.set(t.term_id, row);
   }
   return {
@@ -132,11 +139,13 @@ export function scoreStandings(triples: StandingsTriple[]): {
 
   const scored = triples
     .map((t) => {
-      const pro = t.positions.reduce(
+      const activeFor = t.positions.filter(hasShares);
+      const activeAgainst = t.counter_positions.filter(hasShares);
+      const pro = activeFor.reduce(
         (s, p) => s + share(p.account_id, value(p.shares, t.term)),
         0,
       );
-      const con = t.counter_positions.reduce(
+      const con = activeAgainst.reduce(
         (s, p) => s + share(p.account_id, value(p.shares, t.counter_term)),
         0,
       );
@@ -147,15 +156,15 @@ export function scoreStandings(triples: StandingsTriple[]): {
         score: Math.max(0, pro - con),
         net: pro - con,
         voters: new Set(
-          [...t.positions, ...t.counter_positions].map((p) => p.account_id),
+          [...activeFor, ...activeAgainst].map((p) => p.account_id),
         ).size,
-        memberFor: t.positions.reduce((s, p) => s + wei(p.shares, t.term), 0n),
-        memberAgainst: t.counter_positions.reduce(
+        memberFor: activeFor.reduce((s, p) => s + wei(p.shares, t.term), 0n),
+        memberAgainst: activeAgainst.reduce(
           (s, p) => s + wei(p.shares, t.counter_term),
           0n,
         ),
-        membersFor: t.positions.length,
-        membersAgainst: t.counter_positions.length,
+        membersFor: activeFor.length,
+        membersAgainst: activeAgainst.length,
       };
     })
     .sort((a, b) => b.score - a.score);

@@ -66,13 +66,21 @@ const STANDINGS = /* GraphQL */ `
         }
       }
       positions(
-        where: { account_id: { _in: $members }, curve_id: { _eq: $curveId } }
+        where: {
+          account_id: { _in: $members }
+          curve_id: { _eq: $curveId }
+          shares: { _gt: "0" }
+        }
       ) {
         account_id
         shares
       }
       counter_positions(
-        where: { account_id: { _in: $members }, curve_id: { _eq: $curveId } }
+        where: {
+          account_id: { _in: $members }
+          curve_id: { _eq: $curveId }
+          shares: { _gt: "0" }
+        }
       ) {
         account_id
         shares
