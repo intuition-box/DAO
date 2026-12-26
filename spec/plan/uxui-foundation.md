@@ -315,7 +315,7 @@ Step 6 needs the first item. The others land in step 7 or after the merge.
     under the 4.5 to 1 `CLAUDE.md` asks. The app uses it in 99 places (measured 2026-12-11).
   - AGAINST in Wave UI's orange 500 (#BF5801) or the brand's #FC7840.
   - Whether success stays mint.
-- [ ] Google Sans Flex served from the app's own files instead of Google Fonts
+- [x] Google Sans Flex served from the app's own files instead of Google Fonts
 - [ ] Logo rules for the mark and the wordmark (clear space, minimum sizes, each theme)
 - [ ] The voice, how the product writes, on top of `spec/CONTEXT.md`
 - [ ] A `/brand` page, and a brand skill in the repo so every contributor's Claude follows it
