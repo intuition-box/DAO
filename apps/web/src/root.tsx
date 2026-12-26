@@ -19,6 +19,7 @@ import { LoadingBar } from "@/components/loading-bar";
 import { Providers } from "@/components/providers";
 import { RootLayout, SIDEBAR_COOKIE } from "@/components/root-layout";
 import { getEnv } from "@/lib/env.server";
+import { Leaving } from "@/lib/leaving";
 import { withRequestNetwork } from "@/lib/network.server";
 import { skipQueryChanges } from "@/lib/skip-query-changes";
 import { RenderedAt } from "@/lib/use-now";
@@ -150,7 +151,9 @@ export default function App({ loaderData }: Route.ComponentProps) {
         walletConnectProjectId={loaderData.env.WALLETCONNECT_PROJECT_ID}
         walletState={loaderData.walletState}
       >
-        <AppLayout sidebarOpen={loaderData.sidebarOpen} />
+        <Leaving>
+          <AppLayout sidebarOpen={loaderData.sidebarOpen} />
+        </Leaving>
       </Providers>
     </RenderedAt>
   );

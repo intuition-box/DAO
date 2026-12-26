@@ -1,7 +1,8 @@
 import { STAGES, type Stage } from "@intuition-box/core/dao/stage";
 import { netSupport, type Support } from "@intuition-box/core/dao/support";
 
-import type { ViewState } from "./view-state";
+import { isFoundIn } from "./view-groups";
+import type { StageViewState } from "./view-state";
 
 /** What a view needs of an item, whatever its content type. */
 export interface ViewItem {
@@ -41,9 +42,9 @@ export interface ViewType<T extends ViewItem> {
   /** The stages its items go through, each under the name it has there. */
   stages: Partial<Record<Stage, { label: string; first: Compare<T> }>>;
   /** What the visitor's own are called. */
-  mine: Record<NonNullable<ViewState["mine"]>, string>;
+  mine: Record<NonNullable<StageViewState["mine"]>, string>;
   /** The orders it offers, each under the name it has there. `next` is the one `first` gives. */
-  orders: { next: string } & Partial<Record<ViewState["order"], string>>;
+  orders: { next: string } & Partial<Record<StageViewState["order"], string>>;
   /** Whether a list says what each item is, under its title. A board always does. */
   hasDescriptions?: boolean;
 }
@@ -84,7 +85,7 @@ export const latest =
     timeOf(b[date]) - timeOf(a[date]);
 
 /** The orders that are the same in every stage and for every content type. */
-const ORDER: Partial<Record<ViewState["order"], Compare>> = {
+const ORDER: Partial<Record<StageViewState["order"], Compare>> = {
   support: mostBacked,
   members: mostVoted,
   newest,
@@ -94,27 +95,20 @@ const ORDER: Partial<Record<ViewState["order"], Compare>> = {
 export const isSame = (a: string, b: string) =>
   a.toLowerCase() === b.toLowerCase();
 
-/** Whether every word typed is in the title, the description or the keywords. */
-function isFound(item: ViewItem, search: string): boolean {
-  const text =
-    `${item.title} ${item.description} ${item.keywords ?? ""}`.toLowerCase();
-  return search
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word));
-}
-
 /** The items the view's search and filters keep, in every stage. `me` is the visitor's address. */
 export function findItems<T extends ViewItem>(
   items: readonly T[],
-  view: Pick<ViewState, "q" | "mine">,
+  { q, mine }: Pick<StageViewState, "mine"> & { q: string },
   me?: string,
 ): T[] {
   return items.filter(
     (item) =>
-      isFound(item, view.q) &&
-      (view.mine !== "proposed" || (!!me && isSame(item.proposer, me))) &&
-      (view.mine !== "backed" || !!item.support?.mine),
+      isFoundIn(
+        `${item.title} ${item.description} ${item.keywords ?? ""}`,
+        q,
+      ) &&
+      (mine !== "proposed" || (!!me && isSame(item.proposer, me))) &&
+      (mine !== "backed" || !!item.support?.mine),
   );
 }
 
@@ -124,7 +118,7 @@ export function findItems<T extends ViewItem>(
  */
 export function groupByStage<T extends ViewItem>(
   items: readonly T[],
-  view: Pick<ViewState, "stage" | "layout" | "order">,
+  view: Pick<StageViewState, "stage" | "layout" | "order">,
   type: ViewType<T>,
 ): StageGroup<T>[] {
   const isBoard = view.layout === "board";

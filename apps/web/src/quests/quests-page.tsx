@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import type { Stage } from "@intuition-box/core/dao/stage";
 
 import { ButtonLink } from "@/components/button-link";
+import { PageHeader } from "@/components/page-header";
 import { useComposerHref } from "@/components/use-composer-href";
 import { ViewNote } from "@/components/view";
 import { useAccountNames } from "@/members/use-account-names";
@@ -40,19 +41,11 @@ export function QuestsPage({ userAddress }: QuestsPageProps) {
 
   return (
     <div className="w-full py-6">
-      <h1 className="text-3xl font-semibold tracking-tight text-contrast">
-        Quests
-      </h1>
-      <p className="mt-2 max-w-prose text-base leading-relaxed text-muted">
+      <PageHeader title="Quests">
         One quest every week, $250 for three winners. Take it on, and let the
         community decide who wins.{" "}
-        <Link
-          to="/docs/guide/a-week"
-          className="text-contrast underline underline-offset-4"
-        >
-          How a week goes
-        </Link>
-      </p>
+        <Link to="/docs/guide/a-week">How a week goes</Link>
+      </PageHeader>
 
       <div className="mt-6">
         {error ? (
@@ -73,7 +66,7 @@ export function QuestsPage({ userAddress }: QuestsPageProps) {
                 proposer={nameOf(quest.proposer)}
               />
             )}
-            cover={(quest) => quest.image}
+            card={(quest) => ({ cover: quest.image })}
             empty={(stage) => <NoQuest stage={stage} />}
             claims={support.claims}
             itemOf={(claim) => claim.subject?.term_id}

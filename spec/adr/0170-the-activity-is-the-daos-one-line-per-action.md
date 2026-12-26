@@ -5,7 +5,7 @@
 **Extends:** 0025 (the Activity feeds group a delegated cast into one block), 0024 (the History and its
 filters by role)
 **Details:** `packages/core/src/dao/activity.ts`, `packages/core/src/delegation/history-casts.ts`,
-`apps/web/src/activity/use-activity-feed.ts`, `apps/web/src/activity/activity-feed.tsx`,
+`apps/web/src/activity/use-activity-feed.ts`, `apps/web/src/activity/activity-line.ts`,
 `apps/web/src/activity/activity-row.tsx`, `apps/web/src/activity/activity-page.tsx`,
 `apps/web/src/activity/item-activity.tsx`
 

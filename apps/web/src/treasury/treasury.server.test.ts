@@ -140,7 +140,7 @@ describe("getTreasury: the DAO's two Safes, each part read on its own", () => {
     expect(JSON.parse(JSON.stringify(treasury))).toStrictEqual(treasury);
   });
 
-  it("asks the chain again after 5 minutes and the service after 30", async () => {
+  it("asks the chain again after 5 minutes and the service after an hour", async () => {
     const getTreasury = await freshGetTreasury();
     await getTreasury();
     await getTreasury();

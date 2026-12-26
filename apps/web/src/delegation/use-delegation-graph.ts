@@ -63,5 +63,10 @@ export function useDelegationGraph() {
       };
     },
   });
-  return { ...query, deployed };
+  return {
+    ...query,
+    // read again in vain, what was there stays, with no error (use-intuition-query.ts)
+    error: query.isLoadingError ? query.error : null,
+    deployed,
+  };
 }

@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
 
 import { net, resetNet } from "@intuition-box/core/test/fake-network";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -10,9 +11,15 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { PageRef } from "@/dao/page-ref";
+import type { EndedQuest } from "@/quests/use-quests";
 import { wrapper } from "@/test/delegation-harness";
 
-import { ActivityFeed, type ActivityFeedProps } from "./activity-feed";
+import { ActivityPage } from "./activity-page";
+import { HistoryTab } from "./history-tab";
+import { LatestActivity, type LatestActivityProps } from "./latest-activity";
+
+/** The activity's lines wherever they are read: the page, the History, and an item's own page. */
 
 vi.mock(
   "wagmi",
@@ -30,20 +37,13 @@ vi.mock(
   "@/intuition/multivault",
   async () => (await import("@/test/delegation-harness")).multivaultMock,
 );
-// vitest runs without the Remix runtime, whose router context `Link` needs; a plain anchor keeps the link's target
-vi.mock("react-router", () => ({
-  Link: ({
-    to,
-    children,
-    className,
-  }: {
-    to: string;
-    children: ReactNode;
-    className?: string;
-  }) => (
-    <a href={to} className={className}>
-      {children}
-    </a>
+vi.mock("@/lib/use-auth", () => ({ useAuth: () => ({ user: null }) }));
+// each page is tested where it lives
+vi.mock("@/dao/page-of", () => ({
+  PageOf: ({ kind, id }: PageRef) => (
+    <p>
+      The page of the {kind} {id}
+    </p>
   ),
 }));
 
@@ -62,11 +62,23 @@ vi.mock("@/quests/use-quest-outcome", () => ({
   useQuestAtClose: () => close.now,
 }));
 
+/** The quests that ended. */
+const ended = vi.hoisted(() => ({
+  // typing the empty array: a test puts a quest in it
+  now: [] as EndedQuest[],
+}));
+vi.mock("@/quests/use-quests", async (original) => ({
+  ...(await original<object>()),
+  useEndedQuests: () => ended.now,
+}));
+
 /** What the indexer sends to each subscription. */
 const rows = vi.hoisted(() => ({
   // typing the empty arrays: each test fills them with indexer-shaped rows
   signals: [] as unknown[],
   triples: [] as unknown[],
+  /** Sends every subscription what there is now, as the indexer does on a change. */
+  send: [] as Array<() => void>,
 }));
 vi.mock("@intuition-box/core/intuition/graphql", () => ({
   // every other read finds nothing: the claims, the members, the names
@@ -77,11 +89,14 @@ vi.mock("@intuition-box/core/intuition/graphql", () => ({
     _variables: unknown,
     sink: { next: (d: unknown) => void },
   ) => {
-    sink.next(
-      query.includes("ActivitySignals")
-        ? { signals: rows.signals }
-        : { triples: rows.triples },
-    );
+    const send = () =>
+      sink.next(
+        query.includes("ActivitySignals")
+          ? { signals: rows.signals }
+          : { triples: rows.triples },
+      );
+    rows.send.push(send);
+    send();
     return () => {};
   },
 }));
@@ -148,18 +163,24 @@ beforeEach(() => {
     ...Array.from({ length: 10 }, (_, i) => delegatedRow(i)),
   ];
   rows.triples = [];
+  rows.send = [];
+  ended.now = [];
 });
 
-const renderFeed = (props: ActivityFeedProps) => {
+const open = (page: React.ReactElement, at = "/") => {
   const Wrapper = wrapper();
   return render(
-    <Wrapper>
-      <ActivityFeed {...props} />
-    </Wrapper>,
+    <MemoryRouter initialEntries={[at]}>
+      <Wrapper>{page}</Wrapper>
+    </MemoryRouter>,
   );
 };
+const renderPage = (query = "") => open(<ActivityPage />, `/activity${query}`);
 const renderHistory = (account: string) =>
-  renderFeed({ title: "History", account });
+  open(<HistoryTab account={account} />, "/profile?tab=history");
+/** On the page of an item, or of someone. */
+const renderOn = (item: LatestActivityProps) =>
+  open(<LatestActivity {...item} />);
 
 const chip = (name: string) => screen.getByRole("button", { name });
 /** The line a count is on, "2 voices". */
@@ -170,13 +191,22 @@ const lineOf = async (count: string | RegExp) => {
   if (!line) throw new Error("a line is a list item");
   return line;
 };
-/** Every line, whatever its day, without the detail of the ones that open. */
+/** Every line, whatever it is under, without the detail of the ones that open. */
 const listed = () =>
+  [...document.querySelectorAll("[data-view-item]")].map((li) =>
+    (li.querySelector("p")?.textContent ?? "").trim(),
+  );
+/** The bars, as "Today 2". */
+const bars = (level: number) =>
   screen
-    .getAllByRole("list")
-    .filter((list) => list.tagName === "OL")
-    .flatMap((list) => [...list.children])
-    .map((li) => (li.querySelector("p")?.textContent ?? "").trim());
+    .queryAllByRole("heading", { level })
+    .filter((heading) => heading.querySelector("button"))
+    .map((heading) =>
+      [...heading.querySelectorAll("button > span")]
+        .map((part) => part.textContent)
+        .filter(Boolean)
+        .join(" "),
+    );
 
 describe("History: one block per delegated cast (ADR 0024)", () => {
   it("shows the ten votes of one transaction as one block naming the delegate, the voices and the owners", async () => {
@@ -219,6 +249,9 @@ describe("History: the role chips (ADR 0024)", () => {
     renderHistory(OWNER_B.id);
     await lineOf("2 voices");
     expect(chip("All").getAttribute("aria-pressed")).toBe("true");
+    // the tab has a title of its own, so its bars are a level lower
+    expect(bars(3)).toHaveLength(1);
+    expect(bars(2)).toEqual([]);
 
     fireEvent.click(chip("My own"));
     expect(chip("My own").getAttribute("aria-pressed")).toBe("true");
@@ -231,11 +264,7 @@ describe("History: the role chips (ADR 0024)", () => {
     expect(listed()[0]).toContain("cast 2 voices");
 
     fireEvent.click(chip("Cast for others"));
-    expect(
-      screen.getByText(
-        "No votes cast for others yet. Votes you cast with a delegation show here.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("No votes cast for others yet")).toBeTruthy();
   });
 
   it("lists under Cast for others the casts the profile sent as a delegate", async () => {
@@ -245,11 +274,7 @@ describe("History: the role chips (ADR 0024)", () => {
     fireEvent.click(chip("Cast for others"));
     expect(listed()[0]).toMatch(/^You cast 2 voices/);
     fireEvent.click(chip("Cast for me"));
-    expect(
-      screen.getByText(
-        "No votes cast for you yet. Votes your delegates cast with your voting account show here.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("No votes cast for you yet")).toBeTruthy();
   });
 });
 
@@ -257,24 +282,19 @@ describe("History: the empty states of All and My own (ADR 0024)", () => {
   it("says what All and My own would hold when the wallet has no activity", async () => {
     rows.signals = [];
     renderHistory(OWNER_B.id);
+    expect(await screen.findByText("No activity yet")).toBeTruthy();
     expect(
-      await screen.findByText(
-        "No activity yet. What you propose, back and vote on, the votes you cast for others and the ones cast for you will appear here.",
-      ),
+      screen.getByText(/^What you propose, back and vote on/),
     ).toBeTruthy();
     fireEvent.click(chip("My own"));
-    expect(
-      screen.getByText(
-        "Nothing of your own yet. Your proposals, stakes, votes and entries show here.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("Nothing of your own yet")).toBeTruthy();
   });
 });
 
 describe("the activity on someone else's page (ADR 0143)", () => {
   it("speaks of them, with none of the visitor's own filters", async () => {
     rows.signals = [];
-    renderFeed({ title: "Activity", account: OWNER_B.id, isOwn: false });
+    renderOn({ account: OWNER_B.id });
     expect(await screen.findByText(/^Nothing yet\. What they/)).toBeTruthy();
     expect(
       screen.queryByRole("group", { name: "Filter the History" }),
@@ -283,9 +303,9 @@ describe("the activity on someone else's page (ADR 0143)", () => {
   });
 });
 
-describe("the Activity feeds: one block per delegated cast, no chips (ADR 0025)", () => {
+describe("one block per delegated cast, without the History's chips (ADR 0025)", () => {
   it("shows the global feed the cast as one block in its quest, beside the own vote", async () => {
-    renderFeed({ title: "Activity" });
+    renderPage();
     const line = await lineOf("2 voices");
     await waitFor(() =>
       expect(within(line).getByText("0xE596…1AA1")).toBeTruthy(),
@@ -301,7 +321,7 @@ describe("the Activity feeds: one block per delegated cast, no chips (ADR 0025)"
   });
 
   it("drops the quest from the block in a quest's feed, as its other lines do", async () => {
-    renderFeed({ title: "Activity", questId: "0xquest" });
+    renderOn({ questId: "0xquest" });
     const line = await lineOf("2 voices");
     await waitFor(() =>
       expect(within(line).getByText("0xE596…1AA1")).toBeTruthy(),
@@ -314,7 +334,7 @@ describe("the Activity feeds: one block per delegated cast, no chips (ADR 0025)"
 
   it('reads "A delegate" when the transaction sender cannot be read', async () => {
     net.txSenders = {};
-    renderFeed({ title: "Activity" });
+    renderPage();
     await lineOf("2 voices");
     expect(listed()[1]).toMatch(/^A delegate cast 2 voices/);
     expect(screen.queryByText("0xE596…1AA1")).toBeNull();
@@ -411,7 +431,7 @@ describe("what a line says of each thing members decide (ADR 0170)", () => {
     rows.triples = [quest, value, line, ZET].map((c, i) =>
       creation(c, OWNER_B, `0xmade${i}`),
     );
-    renderFeed({ title: "Activity" });
+    renderPage();
     expect(await firstLine(8)).toEqual([
       "wieedze.eth staked FOR the quest Ship a video",
       "wieedze.eth staked AGAINST the value Open books",
@@ -441,7 +461,7 @@ describe("what a line says of each thing members decide (ADR 0170)", () => {
       stake(item, { by: OWNER_A, withdraws: true, against: true }),
     ];
     rows.triples = [creation(item)];
-    renderFeed({ title: "Activity", claimId: item.term_id, preview: 10 });
+    renderOn({ claimId: item.term_id });
     expect(await firstLine(3)).toEqual([
       `wieedze.eth staked FOR ${here}`,
       `0xCd62…ae88 withdrew a stake AGAINST ${here}`,
@@ -454,7 +474,7 @@ describe("what a line says of each thing members decide (ADR 0170)", () => {
       stake(value, { against: true, at: "2026-12-06T10:01:00Z" }),
       stake(value, { withdraws: true }),
     ];
-    renderFeed({ title: "Activity", claimId: value.term_id, preview: 10 });
+    renderOn({ claimId: value.term_id });
     expect(await firstLine(1)).toEqual([
       "wieedze.eth switched from FOR to AGAINST this value",
     ]);
@@ -470,7 +490,7 @@ describe("what a line says of each thing members decide (ADR 0170)", () => {
       stake(other, { by: admin, tx: "0xboth", at: "2026-12-06T09:00:00Z" }),
     ];
     rows.triples = [creation(other, admin, "0xboth")];
-    renderFeed({ title: "Activity" });
+    renderPage();
     expect(await firstLine(3)).toEqual([
       "0x868f…Daf0 approved zet.box as a member",
       "0x868f…Daf0 staked AGAINST zet.box as a member",
@@ -481,7 +501,7 @@ describe("what a line says of each thing members decide (ADR 0170)", () => {
   it("says when someone speaks for themselves, and when the visitor does", async () => {
     const themselves = claim("member", "wieedze.eth", OWNER_B.id);
     rows.signals = [stake(themselves), stake(themselves, { by: OWNER_A })];
-    const everyone = renderFeed({ title: "Activity" });
+    const everyone = renderPage();
     expect(await firstLine(2)).toEqual([
       "wieedze.eth staked FOR themselves as a member",
       "0xCd62…ae88 staked FOR wieedze.eth as a member",
@@ -496,7 +516,7 @@ describe("what a line says of each thing members decide (ADR 0170)", () => {
 
   it("gives a stake someone else paid for to its holder: no one votes for others on a value", async () => {
     rows.signals = [stake(value, { payer: VOTING_A })];
-    renderFeed({ title: "Activity" });
+    renderPage();
     expect(await firstLine(1)).toEqual([
       "wieedze.eth staked FOR the value Open books",
     ]);
@@ -513,7 +533,7 @@ describe("one line per action (ADR 0170)", () => {
       stake(v, { tx: "0xvote", against: i === 2 }),
     );
     rows.triples = values.map((v) => creation(v));
-    renderFeed({ title: "Activity" });
+    renderPage();
     expect(await firstLine(2)).toEqual([
       "wieedze.eth staked on 3 values",
       "wieedze.eth proposed 3 values",
@@ -543,7 +563,7 @@ describe("one line per action (ADR 0170)", () => {
       ...values.map((v) => stake(v, { tx: "0xout", withdraws: true })),
       ...people.map((p) => stake(p, { tx: "0xpeople", against: true })),
     ];
-    renderFeed({ title: "Activity" });
+    renderPage();
     expect(await firstLine(3)).toEqual([
       "wieedze.eth staked FOR 3 values",
       "wieedze.eth withdrew stakes FOR 3 values",
@@ -562,24 +582,178 @@ describe("when a line was", () => {
       stake(value, { at: hoursAgo(0) }),
       stake(value, { at: hoursAgo(24 * 40), by: OWNER_A }),
     ];
-    const page = renderFeed({
-      title: "Activity",
-      page: { intro: "What people do.", controls: <p>filters</p> },
-    });
+    const page = renderPage();
     await firstLine(2);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       "Activity",
     );
-    const days = screen.getAllByRole("heading", { level: 2 });
-    expect(days[0].textContent).toBe("Today");
+    const days = bars(2);
+    expect(days[0]).toBe("Today 1");
     expect(days).toHaveLength(2);
     expect(screen.queryByText("just now")).toBeNull();
     page.unmount();
 
-    renderFeed({ title: "Activity", claimId: value.term_id, preview: 10 });
+    renderOn({ claimId: value.term_id });
     await firstLine(2);
     expect(screen.getByText("just now")).toBeTruthy();
-    expect(screen.queryByText("Today")).toBeNull();
+    expect(bars(2)).toEqual([]);
+  });
+});
+
+describe("the activity in the app's view (ADR 0180)", () => {
+  const value = claim("value", "Open books");
+  const quest = claim("quest", "Ship a video");
+  const values = [value, claim("value", "Open door")];
+  const search = (words: string) =>
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: words },
+    });
+  const press = (key: string) =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key });
+  const peek = () => screen.queryByRole("complementary");
+
+  beforeEach(() => {
+    rows.signals = [
+      stake(value, { at: "2026-12-07T10:00:00Z", by: OWNER_A }),
+      ...values.map((v) =>
+        stake(v, { at: "2026-12-06T10:00:00Z", tx: "0xboth" }),
+      ),
+      stake(quest, { at: "2026-12-05T10:00:00Z", by: OWNER_A }),
+    ];
+  });
+
+  it("finds a line by who, what or an address, and says when nothing matches", async () => {
+    renderPage();
+    await firstLine(3);
+    search("wieedze");
+    expect(listed()).toEqual(["wieedze.eth staked FOR 2 values"]);
+    // in what a line holds, too
+    search("door");
+    expect(listed()).toEqual(["wieedze.eth staked FOR 2 values"]);
+    search(`${OWNER_A.id} video`);
+    expect(listed()).toEqual(["0xCd62…ae88 staked FOR the quest Ship a video"]);
+
+    search("nobody");
+    expect(listed()).toEqual([]);
+    expect(screen.getByText("Nothing matches")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear the filters" }));
+    expect(listed()).toHaveLength(3);
+  });
+
+  it("puts the lines under who did them, and says how long ago each was", async () => {
+    renderPage("?group=person");
+    expect(await firstLine(3)).toEqual([
+      "0xCd62…ae88 staked FOR the value Open books",
+      "0xCd62…ae88 staked FOR the quest Ship a video",
+      "wieedze.eth staked FOR 2 values",
+    ]);
+    expect(bars(2)).toEqual(["0xCd62…ae88 2", "wieedze.eth 1"]);
+    // no bar of a day says which
+    expect(screen.getAllByText(/ago$|Dec/).length).toBeGreaterThan(0);
+  });
+
+  it("folds a day away, by its bar", async () => {
+    renderPage();
+    await firstLine(3);
+    fireEvent.click(
+      within(screen.getAllByRole("heading", { level: 2 })[0]).getByRole(
+        "button",
+      ),
+    );
+    await waitFor(() => expect(listed()).toHaveLength(2));
+  });
+
+  it("moves with J, and peeks with Space at what a line is about", async () => {
+    renderPage();
+    await firstLine(3);
+    press("j");
+    expect(document.activeElement?.textContent).toBe("Open books");
+    press(" ");
+    expect(peek()?.getAttribute("aria-label")).toBe("Open books");
+    expect(
+      screen.getByText("The page of the value atom:Open books"),
+    ).toBeTruthy();
+    // the line about two values has no page of its own: the peek goes past it
+    expect(within(peek()!).getByText("1 of 2")).toBeTruthy();
+    press("j");
+    await waitFor(() =>
+      expect(
+        screen.getByText("The page of the quest atom:Ship a video"),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("keeps what the panel shows, and what is typed there, on a tab that leaves it out", async () => {
+    renderPage();
+    await firstLine(3);
+    press("j");
+    press(" ");
+    const shows = () =>
+      !!within(peek()!).queryByText("The page of the value atom:Open books");
+    expect(shows()).toBe(true);
+    const panel = peek();
+    fireEvent.click(screen.getByRole("button", { name: "Quests" }));
+    await waitFor(() => expect(listed()).toHaveLength(1));
+    expect(shows()).toBe(true);
+    // the same page of it, and not another opened since
+    expect(peek()).toBe(panel);
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    await waitFor(() => expect(listed()).toHaveLength(3));
+    expect(shows()).toBe(true);
+  });
+
+  it("says that the History reads the latest events when a tab finds none among them", async () => {
+    rows.signals = Array.from({ length: 50 }, (_, i) =>
+      stake(value, { tx: `0x${i}`, by: OWNER_A }),
+    );
+    renderHistory(OWNER_A.id);
+    await waitFor(() => expect(listed().length).toBeGreaterThan(40));
+    fireEvent.click(screen.getByRole("button", { name: "Cast for me" }));
+    expect(
+      await screen.findByText("None in your latest activity"),
+    ).toBeTruthy();
+    expect(screen.queryByText("No votes cast for you yet")).toBeNull();
+  });
+
+  it("says to a screen reader that a line came in, once it has the first ones", async () => {
+    renderPage();
+    await firstLine(3);
+    expect(screen.getByRole("status").textContent).toBe("");
+    rows.signals = [
+      stake(quest, { at: "2026-12-08T10:00:00Z" }),
+      ...rows.signals,
+    ];
+    act(() => rows.send.forEach((send) => send()));
+    await firstLine(4);
+    expect(screen.getByRole("status").textContent).toBe("1 new line");
+  });
+
+  it("stops at a line about several things too, which Enter or a click unfolds", async () => {
+    renderPage();
+    await firstLine(3);
+    press("j");
+    press("j");
+    const toggle = screen.getByRole("button", { name: "2 values" });
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      screen.queryByRole("button", { name: /^Peek at .*values/ }),
+    ).toBeNull();
+  });
+
+  it("stays closed for a link that asks to peek at such a line", async () => {
+    const page = renderPage();
+    const line = await lineOf("2 values");
+    const id = line.getAttribute("data-view-item") ?? "";
+    page.unmount();
+    renderPage(`?peek=${encodeURIComponent(id)}`);
+    await firstLine(3);
+    expect(peek()).toBeNull();
+    // and J goes to the first line, as with nothing in the peek
+    press("j");
+    expect(document.activeElement?.textContent).toBe("Open books");
+    expect(peek()).toBeNull();
   });
 });
 
@@ -613,14 +787,14 @@ const bothDates = (quest: string, over: Parameters<typeof stake>[1] = {}) => [
 describe("who scheduled a quest (ADR 0172)", () => {
   it("says who, and for which days, once for the two dates and with no amount", async () => {
     rows.signals = bothDates("Ship a video", { tx: "0xdates" });
-    const page = renderFeed({ title: "Activity" });
+    const page = renderPage();
     expect(await firstLine(1)).toEqual([
       "0x868f…Daf0 scheduled the quest Ship a video for Dec 6 to Dec 13, 2026",
     ]);
     expect(page.container.textContent).not.toContain("tTRUST");
     page.unmount();
 
-    renderFeed({ title: "Activity", questId: "atom:Ship a video" });
+    renderOn({ questId: "atom:Ship a video" });
     expect(await firstLine(1)).toEqual([
       "0x868f…Daf0 scheduled this quest for Dec 6 to Dec 13, 2026",
     ]);
@@ -631,7 +805,7 @@ describe("who scheduled a quest (ADR 0172)", () => {
       ...bothDates("Ship a video", { tx: "0xdates" }),
       ...bothDates("Write a guide", { tx: "0xdates" }),
     ];
-    renderFeed({ title: "Activity" });
+    renderPage();
     expect(await firstLine(1)).toEqual(["0x868f…Daf0 scheduled 2 quests"]);
     fireEvent.click(screen.getByRole("button", { name: "2 quests" }));
     expect(
@@ -651,7 +825,7 @@ describe("who scheduled a quest (ADR 0172)", () => {
       ...bothDates("Write a guide", { tx: "0xtwo", withdraws: true }),
       ...bothDates("Fix a bug", { tx: "0xtwo", withdraws: true }),
     ];
-    renderFeed({ title: "Activity" });
+    renderPage();
     expect(await firstLine(2)).toEqual([
       "0x868f…Daf0 withdrew the dates Dec 6 to Dec 13, 2026 from the quest Ship a video",
       "0x868f…Daf0 withdrew the dates of 2 quests",
@@ -665,7 +839,7 @@ describe("who scheduled a quest (ADR 0172)", () => {
       dateStake("Ship a video", "starts_on", { tx: "0xc", withdraws: true }),
       dateStake("Ship a video", "ends_on", { tx: "0xd", withdraws: true }),
     ];
-    renderFeed({ title: "Activity", questId: "atom:Ship a video" });
+    renderOn({ questId: "atom:Ship a video" });
     expect(await firstLine(4)).toEqual([
       "0x868f…Daf0 scheduled this quest from Dec 6, 2026",
       "0x868f…Daf0 scheduled this quest until Dec 13, 2026",
@@ -702,22 +876,32 @@ describe("who won a quest (ADR 0172)", () => {
   ])("names %j in order", async (winners, words) => {
     rows.signals = [];
     closedWith(...winners);
-    renderFeed({ title: "Activity", questId: QUEST.id, ended: [QUEST] });
+    renderOn({ questId: QUEST.id, ended: [QUEST] });
     expect(await firstLine(1)).toEqual([`This quest ended, ${words}`]);
   });
 
   it("says when no member voted, and no more than the end when the vote can't be read", async () => {
     rows.signals = [];
+    ended.now = [QUEST];
     closedWith();
-    const none = renderFeed({ title: "Activity", ended: [QUEST] });
+    const none = renderPage();
     expect(await firstLine(1)).toEqual([
       "The quest Ship a video ended with no winner",
     ]);
     none.unmount();
 
     close.now = { closed: null, isLoading: false };
-    renderFeed({ title: "Activity", ended: [QUEST] });
+    renderPage();
     expect(await firstLine(1)).toEqual(["The quest Ship a video ended"]);
+  });
+
+  it("says that the votes are being read, until they are", async () => {
+    rows.signals = [];
+    close.now = { closed: null, isLoading: true };
+    renderOn({ questId: QUEST.id, ended: [QUEST] });
+    expect(await firstLine(1)).toEqual([
+      "This quest ended. Reading the votes at the close…",
+    ]);
   });
 
   it("puts the end among the lines by its date, and leads to the results", async () => {
@@ -726,7 +910,8 @@ describe("who won a quest (ADR 0172)", () => {
       stake(quest, { at: "2026-12-14T09:00:00Z", withdraws: true }),
       stake(quest, { at: "2026-12-13T09:00:00Z" }),
     ];
-    renderFeed({ title: "Activity", ended: [QUEST], preview: 10 });
+    ended.now = [QUEST];
+    renderPage();
     expect(await firstLine(3)).toEqual([
       "wieedze.eth withdrew a stake FOR the quest Ship a video",
       "The quest Ship a video ended, won by A film",
@@ -738,24 +923,9 @@ describe("who won a quest (ADR 0172)", () => {
         .getAttribute("href"),
     ).toBe("/quests/atom:Ship a video#results");
   });
-
-  it("leaves out an end older than the last line shown, when there are more", async () => {
-    closedWith("A film");
-    rows.signals = [
-      stake(quest, { at: "2026-12-20T09:00:00Z" }),
-      stake(quest, { at: "2026-12-19T09:00:00Z" }),
-    ];
-    const cut = renderFeed({ title: "Activity", ended: [QUEST], limit: 2 });
-    await firstLine(2);
-    cut.unmount();
-    renderFeed({ title: "Activity", ended: [QUEST], limit: 3 });
-    expect((await firstLine(3)).at(-1)).toMatch(
-      /^The quest Ship a video ended/,
-    );
-  });
 });
 
-describe("A quest's own feed", () => {
+describe("the activity on an item's own page", () => {
   const QUEST = "0xquest";
   /** A stake on the claim that proposed the quest. */
   const backing = (id: string, type: "Triple" | "CounterTriple") => ({
@@ -776,8 +946,6 @@ describe("A quest's own feed", () => {
       },
     },
   });
-  const renderQuest = (preview?: number) =>
-    renderFeed({ title: "Activity", questId: QUEST, limit: 100, preview });
 
   it("tells who backed the quest apart from who voted on its entries", async () => {
     rows.signals = [
@@ -785,7 +953,7 @@ describe("A quest's own feed", () => {
       backing("a2", "CounterTriple"),
       ownRow,
     ];
-    renderQuest();
+    renderOn({ questId: QUEST });
     expect(await firstLine(3)).toEqual([
       "wieedze.eth staked FOR this quest",
       "wieedze.eth staked AGAINST this quest",
@@ -794,13 +962,13 @@ describe("A quest's own feed", () => {
   });
 
   it("shows the latest rows, and the rest when asked", async () => {
-    rows.signals = Array.from({ length: 5 }, (_, i) =>
+    rows.signals = Array.from({ length: 12 }, (_, i) =>
       backing(`b${i}`, "Triple"),
     );
-    renderQuest(2);
-    await firstLine(2);
-    fireEvent.click(screen.getByRole("button", { name: "Show all 5" }));
-    expect(listed()).toHaveLength(5);
+    renderOn({ questId: QUEST });
+    await firstLine(10);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 12" }));
+    expect(listed()).toHaveLength(12);
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 });

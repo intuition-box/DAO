@@ -1,80 +1,96 @@
-import { useSearchParams } from "react-router";
-
 import { ITEM_KINDS, type ItemKind } from "@intuition-box/core/dao/activity";
-import { ToggleGroup, ToggleGroupItem } from "@waveso/ui/toggle-group";
+import { z } from "zod";
 
+import { PageHeader } from "@/components/page-header";
+import { useView } from "@/components/use-view";
+import { ViewNote } from "@/components/view";
+import { viewChoice } from "@/components/view-choice";
+import { viewAddress } from "@/components/view-state";
 import { useEndedQuests } from "@/quests/use-quests";
 
-import { ActivityFeed } from "./activity-feed";
+import { LINE_GROUPS } from "./activity-line";
+import { ActivityOffline } from "./activity-offline";
+import { ActivityView } from "./activity-view";
+import { LiveStatus } from "./live-status";
+import { useActivityLines } from "./use-activity-lines";
 
-/** What the page can be narrowed to, in the sidebar's order. A quest's entries go with it. */
-const TYPES: ReadonlyArray<{
-  /** As `?type=` says it; none for all of them. */
-  value: string;
-  label: string;
-  kinds: readonly ItemKind[];
-}> = [
-  { value: "all", label: "All", kinds: ITEM_KINDS },
-  { value: "quests", label: "Quests", kinds: ["quest", "entry"] },
-  { value: "values", label: "Values", kinds: ["value"] },
-  { value: "members", label: "Members", kinds: ["member"] },
-  { value: "budget", label: "Budget", kinds: ["budgetLine"] },
-];
+/** What the page can be narrowed to, as `?type=` says it, in the sidebar's order. A quest's entries go with it. */
+const TYPES = {
+  quests: { label: "Quests", kinds: ["quest", "entry"] },
+  values: { label: "Values", kinds: ["value"] },
+  members: { label: "Members", kinds: ["member"] },
+  budget: { label: "Budget", kinds: ["budgetLine"] },
+} as const satisfies Record<
+  string,
+  { label: string; kinds: readonly ItemKind[] }
+>;
 
-const PARAM = "type";
+type Type = keyof typeof TYPES;
+// the keys of the object above, which `Object.keys` types as any text
+const TYPE_NAMES = Object.keys(TYPES) as [Type, ...Type[]];
+
+const ACTIVITY_VIEW = viewAddress(
+  "type",
+  z.object({
+    /** One type of item, or all of them. */
+    type: z.enum(TYPE_NAMES).nullable().catch(null),
+    group: z.enum(LINE_GROUPS).catch("day"),
+  }),
+);
+
+/** How many of the latest events the page reads. */
+const LIMIT = 100;
 
 /** Everything people do in the DAO, newest first, or what they do on one content type. */
 export function ActivityPage() {
-  const [params, setParams] = useSearchParams();
-  // a type the page doesn't know, as in a link made by hand, reads as all of them
-  const type = TYPES.find((t) => t.value === params.get(PARAM)) ?? TYPES[0];
+  const controls = useView(ACTIVITY_VIEW);
+  const { type } = controls.view;
+  const kinds: readonly ItemKind[] = type ? TYPES[type].kinds : ITEM_KINDS;
   const ended = useEndedQuests();
-
-  const pick = (value: string) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (value === TYPES[0].value) next.delete(PARAM);
-        else next.set(PARAM, value);
-        return next;
-      },
-      { preventScrollReset: true },
-    );
+  const activity = useActivityLines({
+    kinds,
+    ended: kinds.includes("quest") ? ended : undefined,
+    limit: LIMIT,
+  });
 
   return (
     <div className="w-full py-6">
-      <ActivityFeed
+      <PageHeader
         title="Activity"
-        page={{
-          intro:
-            "What people propose, back and vote on in the DAO, as it happens on the graph.",
-          controls: (
-            // wider than a phone: the types scroll sideways, out to the page's edges;
-            // the vertical padding leaves room for the focus ring
-            <div className="-mx-4 -my-1 [scrollbar-width:none] overflow-x-auto px-4 py-1">
-              <ToggleGroup
-                aria-label="Show the activity of"
-                size="sm"
-                spacing={1}
-                value={[type.value]}
-                // pressing the current type again would leave none: it stays on
-                onValueChange={([next]) => {
-                  if (next) pick(next);
-                }}
-              >
-                {TYPES.map(({ value, label }) => (
-                  <ToggleGroupItem key={value} value={value}>
-                    {label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </div>
-          ),
-        }}
-        kinds={type.kinds}
-        ended={type.kinds.includes("quest") ? ended : undefined}
-        limit={100}
-      />
+        aside={<LiveStatus status={activity.status} />}
+      >
+        What people propose, back and vote on in the DAO, as it happens on the
+        graph.
+      </PageHeader>
+      <div className="mt-6">
+        <ActivityView
+          noun="activity"
+          activity={activity}
+          controls={controls}
+          tabs={viewChoice<Type | null>({
+            label: "Show the activity of",
+            value: type,
+            options: [
+              { value: null, label: "All" },
+              ...TYPE_NAMES.map((value) => ({
+                value,
+                label: TYPES[value].label,
+              })),
+            ],
+            onPick: (next) => controls.change({ type: next }),
+          })}
+          empty={
+            activity.isOffline ? (
+              <ActivityOffline />
+            ) : (
+              <ViewNote title="No activity yet">
+                What people propose, back and vote on will appear here as it
+                happens.
+              </ViewNote>
+            )
+          }
+        />
+      </div>
     </div>
   );
 }

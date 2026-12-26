@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 
 import { inboxOf, type GivenVoice } from "@intuition-box/core/dao/inbox";
@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAddress, isAddress, type Address } from "viem";
 
 import { itemClaimsQuery } from "@/activity/use-item-claims";
+import { PeekedPageContext } from "@/components/peeked-page-context";
 import { useCarriedVoices } from "@/delegation/use-carried-voices";
 import {
   DELEGATION_CHAIN_ID,
@@ -78,8 +79,8 @@ export interface InboxProviderProps {
 
 /**
  * The visitor's inbox (glossary, Inbox; ADR 0179), for every page of the app.
- * It is read once the page has what it needs, or at once on its own. Being
- * on the page of an item reads its line, however one got there.
+ * It is read once the page has what it needs, or at once on its own. Seeing an
+ * item reads its line, on its page or in a peek, however one got there.
  */
 export function InboxProvider({ children }: InboxProviderProps) {
   const { address: wallet } = useAuth();
@@ -103,7 +104,8 @@ export function InboxProvider({ children }: InboxProviderProps) {
   const collectionId =
     deployment.kind === "deployed" ? deployment.config.collectionId : null;
   const lines = useMemo(() => {
-    if (!wallet || !reads.data || isLoading) return undefined;
+    // without the quests it would say that nothing is new, or half of it
+    if (!wallet || !reads.data || isLoading || questsError) return undefined;
     const voices =
       collectionId && carried?.kind === "found"
         ? carried.voices.map((voice) => givenVoice(voice, collectionId))
@@ -116,14 +118,29 @@ export function InboxProvider({ children }: InboxProviderProps) {
       voices,
       ...reads.data,
     });
-  }, [wallet, reads.data, isLoading, quests, carried, collectionId, minute]);
+  }, [
+    wallet,
+    reads.data,
+    isLoading,
+    questsError,
+    quests,
+    carried,
+    collectionId,
+    minute,
+  ]);
 
+  /** The address of the page a peek shows, beside any list. */
+  const [peekedPage, setPeekedPage] = useState("");
   useEffect(() => {
+    const seen: Array<{ pathname: string; search: string }> = [location];
+    // a peek of the inbox is about one of its lines, which its address says
+    if (peekedPage && location.pathname !== INBOX_PATH)
+      seen.push(new URL(peekedPage, window.location.origin));
     const here = (lines ?? []).filter(
-      (line) => isUnread(line) && leadsTo(line, location),
+      (line) => isUnread(line) && seen.some((at) => leadsTo(line, at)),
     );
     markRead(here);
-  }, [lines, isUnread, markRead, location]);
+  }, [lines, isUnread, markRead, location, peekedPage]);
 
   const inbox = useMemo(
     () => ({
@@ -137,5 +154,9 @@ export function InboxProvider({ children }: InboxProviderProps) {
     }),
     [wallet, lines, quests, reads.error, questsError, isUnread, markRead],
   );
-  return <InboxContext value={inbox}>{children}</InboxContext>;
+  return (
+    <PeekedPageContext value={setPeekedPage}>
+      <InboxContext value={inbox}>{children}</InboxContext>
+    </PeekedPageContext>
+  );
 }

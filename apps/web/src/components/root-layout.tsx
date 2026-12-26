@@ -83,12 +83,16 @@ export function RootLayout({ children, sidebarOpen }: RootLayoutProps) {
       <InboxProvider>
         <AppSidebar />
         <SidebarInset className="min-w-0">
-          <header className="flex items-center gap-3 px-4 pt-4">
-            <MenuButton />
-            <div className="ml-auto flex items-center gap-3">
-              <NetworkSwitch />
-              <LowBalanceBadge />
-              <AuthButton />
+          {/* lays out by its own width, as the pages do: the open menu leaves it less */}
+          <header className="@container px-4 pt-4">
+            <div className="flex items-center gap-2 @xl:gap-3">
+              <MenuButton />
+              {/* too narrow for them, they take a second line and none leaves the screen */}
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-2 @xl:gap-3">
+                <NetworkSwitch />
+                <LowBalanceBadge />
+                <AuthButton />
+              </div>
             </div>
           </header>
           {/* one centered column for every page, as tall as the page or the

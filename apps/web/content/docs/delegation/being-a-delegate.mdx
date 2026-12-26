@@ -18,16 +18,17 @@ Anyone can name you as a delegate. With no signature and no acceptance from you,
 
 ## The voices you carry
 
-The "Voices I carry" tab of your profile: one card per wallet that delegates or relays to you.
+The "Voices I carry" tab of your profile: a line for each voice, under the wallet that handed it to you.
 
-| On a card     | Meaning                                                                                  |
-| ------------- | ---------------------------------------------------------------------------------------- |
-| Quests        | The domain: every quest, or one quest                                                    |
-| Cap per quest | The most you may stake for that owner on one quest. Through a chain, its lowest cap.     |
-| Budget left   | What the owner's voting account holds. At zero, you cannot cast until the owner tops up. |
+| On a line                        | Meaning                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| "gave you their voice"           | It is theirs                                                                             |
+| "'s voice, passed on by"         | They relayed it to you, and the line names everyone it came through, up to them          |
+| "Every quest", or a quest's name | The domain                                                                               |
+| "Up to" an amount "a quest"      | The most you may stake for that owner on one quest. Through a chain, its lowest cap.     |
+| An amount "left"                 | What the owner's voting account holds. At zero, you cannot cast until the owner tops up. |
 
-- A voice that came through someone is nested under that wallet, one level per relay.
-- A wallet that only relays still gets a card: "Relays these voices; no voice of its own to you."
+Point at a line and press Space to look at the page of whose voice it is. The search finds a voice by anyone it came through.
 
 **Passing them on:** saving "My delegates" sends them to your delegates at your shares. A voice that arrives later shows "Pass on to my delegates". Until you use it, you cast it yourself. See [chains](/docs/delegation/chains).
 
@@ -145,4 +146,4 @@ The "History" tab of your profile. A cast for others is one line, "You cast 2 vo
   [revoke and recover](/docs/delegation/revoke-and-recover).
 </Callout>
 
-Sources: `spec/plan/profile.md`; `spec/plan/delegate-phase.md`; ADRs 0013, 0017, 0018, 0020, 0021, 0023, 0024, 0025, 0026, 0039, 0052, 0059, 0061, 0069, 0070, 0079, 0096; `apps/web/src/delegation/voices-i-carry.tsx`, `apps/web/src/delegation/carried-voices.tsx`, `apps/web/src/voting/stake-distribution.tsx`, `apps/web/src/voting/use-own-vote.ts`, `apps/web/src/activity/activity-feed.tsx`.
+Sources: `spec/plan/profile.md`; `spec/plan/delegate-phase.md`; ADRs 0013, 0017, 0018, 0020, 0021, 0023, 0024, 0025, 0026, 0039, 0052, 0059, 0061, 0069, 0070, 0079, 0096, 0180; `apps/web/src/delegation/voices-i-carry.tsx`, `apps/web/src/delegation/carried-voices.tsx`, `apps/web/src/voting/stake-distribution.tsx`, `apps/web/src/voting/use-own-vote.ts`, `apps/web/src/activity/history-tab.tsx`.

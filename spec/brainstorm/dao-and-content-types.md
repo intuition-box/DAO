@@ -218,6 +218,10 @@ One list engine shows every content type, the way Linear shows every issue.
 - **Space peeks at an item** (2026-12-23, ADR 0173), whose page shows in a panel beside the list or the
   board. It works for every content type, and shows what the list has read already, so `J` and `K` go
   through the proposals as fast as one reads.
+- **Everything else the app lists is on it** (2026-12-26, ADR 0180), the activity, the inbox, the
+  delegations, the treasury's transfers, the delegates one picks and the voices one carries. Each page
+  names its groups, a day, a month or a person where these have a stage. Cards are a third layout, and a
+  page may draw what it lists, as the graph of the delegations.
 - **Not yet.** Filters by proposer's name and by my votes. The members' vote on the proposals and the
   nominations, where a member's old stakes on quests that ended would count too. The views across
   content types.
@@ -255,7 +259,7 @@ ADR 0174).
   the menu is for admins only any more.
 - **A person is on the same layout** (ADR 0143), with the question first on a nomination and last on a
   member. The names on it lead to other people's pages. What others say of them is the one detailed view
-  of a person, which the delegate cards and "My delegates" open in a dialog.
+  of a person, which "My delegates" opens in a dialog, and the peek shows beside the people one picks.
 - **The browser's tab names the item.**
 - **Every item has its activity** (ADR 0170), and `/activity` holds the whole DAO's by day, or one
   type's. One transaction is one line, and an admin's stake on a membership reads "approved".
@@ -294,7 +298,8 @@ expire. The same events feed the Discord bot of
 ### Built (2026-12-25)
 
 - **It is at `/inbox`** (ADR 0179), under Search in the menu with the number of unread lines, and `G I`. One line
-  per item says the last thing that happened and what one can still do. Space peeks at the item beside it.
+  per item says the last thing that happened and what one can still do. It is a view as the other lists are
+  (ADR 0180), by how recent the lines are, with a tab for the unread ones.
 - **All of the above is in it**, and the voices one is given, the time delegates can vote, the stakes on what one
   proposed, and for an admin what waits to be decided.
 - **What is read is kept in the browser**, and being on an item's page reads its line.
@@ -400,7 +405,8 @@ One source of truth per idea, as `CLAUDE.md` asks.
    the board is the default for quests. Built as compact rows, to confirm.
 6. **The wallet.** At the bottom of the sidebar, with the account's face and menu (recommended),
    or in the top bar as today.
-7. **All claims.** The developers' docs (recommended), a tools page, or removed.
+7. **All claims.** The developers' docs, a tools page, or removed. Settled on 2026-12-25, removed. No
+   page led to it, and each claim is voted on where it belongs. Its address leads to the quests.
 8. **Short identifiers.** Linear's `ENG-123` comes from a counter. Ours are term IDs, and a
    counter would be a second key the graph doesn't hold. The readable slug covers most of the
    need.

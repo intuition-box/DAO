@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildDelegationGraph,
   linksFor,
+  shareOf,
   type GraphLink,
 } from "./delegation-graph";
 
@@ -16,6 +17,7 @@ const link = (
   owner = from,
   kind: GraphLink["kind"] = "delegation",
 ): GraphLink => ({
+  id: `${from}>${to}:${owner}`,
   from,
   to,
   kind,
@@ -122,6 +124,29 @@ describe("buildDelegationGraph", () => {
     const g = buildDelegationGraph([link(A, A)], []);
     expect(g.edges).toHaveLength(0);
     expect(g.height).toBeGreaterThan(0);
+  });
+});
+
+describe("shareOf", () => {
+  const capped = (from: string, to: string, capPerQuest: bigint | null) => ({
+    ...link(from, to),
+    capPerQuest,
+  });
+
+  it("is a link's part of what its wallet delegates of its own voice", () => {
+    const links = [
+      capped(A, B, 72n),
+      // the same wallet, written in another case
+      capped(A.toLowerCase(), C, 28n),
+      { ...link(A, D, B, "relay"), capPerQuest: 500n },
+      capped(B, C, 9n),
+    ];
+    expect(links.map((l) => shareOf(l, links))).toEqual([0.72, 0.28, null, 1]);
+  });
+
+  it("is unknown without a cap, which leaves the others theirs", () => {
+    const links = [capped(A, B, null), capped(A, C, 3n), capped(B, C, 0n)];
+    expect(links.map((l) => shareOf(l, links))).toEqual([null, 1, null]);
   });
 });
 

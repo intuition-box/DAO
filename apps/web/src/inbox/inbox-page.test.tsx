@@ -1,7 +1,8 @@
-import { MemoryRouter } from "react-router";
+import { useState } from "react";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 
 import type { InboxLine, InboxNews } from "@intuition-box/core/dao/inbox";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InboxContext, type Inbox } from "./inbox-context";
@@ -17,10 +18,16 @@ const auth = vi.hoisted(() => ({ ready: true, authenticated: true }));
 const login = vi.hoisted(() => vi.fn<() => void>());
 vi.mock("@/lib/use-auth", () => ({ useAuth: () => ({ ...auth, login }) }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({
-    nameOf: (a: string) =>
-      ({ [ZET]: "zet.box", [MAX]: "max.eth" })[a] ?? "0xdddd…dddd",
-  }),
+  useAccountNames: () => {
+    const names: Record<string, string> = {
+      [ZET]: "zet.box",
+      [MAX]: "max.eth",
+    };
+    return {
+      nameOf: (a: string) => names[a] ?? "0xdddd…dddd",
+      hasName: (a: string) => a in names,
+    };
+  },
 }));
 vi.mock("@/quests/standings", () => ({
   useQuestMembers: () => ({ members: [] }),
@@ -282,50 +289,201 @@ describe("The inbox", () => {
     line("quest", "0xq", opened(), "Write the guide"),
     line("member", MAX, { kind: "waiting", by: ZET }, ""),
   ];
+  const titles = () =>
+    screen.queryAllByRole("link").map((link) => link.getAttribute("href"));
+  const press = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  const search = (value: string) =>
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search your inbox" }),
+      { target: { value } },
+    );
 
   it("asks for a wallet, and shows a known one's while it reconnects", () => {
     auth.authenticated = false;
     const { unmount } = inbox(lines);
-    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }));
+    press("Connect wallet");
     expect(login).toHaveBeenCalled();
+    expect(screen.queryByRole("searchbox")).toBeNull();
     unmount();
     auth.ready = false;
     inbox(lines);
-    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(titles()).toHaveLength(2);
   });
 
   it("says when there is nothing, when it is read, and when it can't be", () => {
     const empty = inbox([]);
     expect(screen.getByText("Nothing new")).toBeTruthy();
+    // with nothing to search
+    expect(screen.queryByRole("searchbox")).toBeNull();
     empty.unmount();
     const reading = inbox(undefined);
-    expect(screen.getByRole("status")).toBeTruthy();
+    expect(
+      screen.getByRole("status", { name: "Reading your inbox" }),
+    ).toBeTruthy();
     reading.unmount();
     inbox(undefined, { error: new Error("the indexer is down") });
     expect(screen.getByText("Your inbox couldn’t be loaded")).toBeTruthy();
   });
 
+  it("puts the lines under how recent they are, and folds them", () => {
+    const old = new Date(Date.now() - 12 * 86_400_000);
+    inbox(lines.map((l) => ({ ...l, at: old })));
+    const bar = screen.getByRole("heading", { name: "Previous 30 days 2" });
+    fireEvent.click(within(bar).getByRole("button"));
+    expect(titles()).toEqual([]);
+  });
+
+  it("finds a line by what it is about, and by who it names", () => {
+    inbox(lines);
+    search("guide");
+    expect(titles()).toEqual(["/quests/0xq#entries"]);
+    search("ZET");
+    expect(titles()).toEqual([`/members/${MAX}#membership`]);
+    search("nobody");
+    expect(titles()).toEqual([]);
+    expect(screen.getByText("Nothing matches")).toBeTruthy();
+    press("Clear the filters");
+    expect(titles()).toHaveLength(2);
+  });
+
   it("marks everything as read, and offers it only while something isn't", () => {
     const { unmount } = inbox(lines);
-    fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
+    expect(screen.getAllByText("Unread", { selector: "a *" })).toHaveLength(2);
+    press("Mark all as read");
     expect(markRead).toHaveBeenCalledWith(lines);
     unmount();
     inbox(lines, { unread: 0, isUnread: () => false });
     expect(
       screen.queryByRole("button", { name: "Mark all as read" }),
     ).toBeNull();
-    expect(screen.queryByText("Unread")).toBeNull();
+    expect(screen.queryByText("Unread", { selector: "a *" })).toBeNull();
   });
 
-  it("peeks at what a line is about, which reads it, and moves on with J", async () => {
+  it("says a name in words, and an address in figures", () => {
+    const waits = { kind: "waiting", by: ZET } as const;
+    inbox([line("member", MAX, waits), line("member", NOBODY_KNOWS, waits)]);
+    const titled = (title: string) =>
+      screen.getByTitle(title).classList.contains("font-mono");
+    expect(titled("max.eth")).toBe(false);
+    expect(titled("0xdddd…dddd")).toBe(true);
+  });
+
+  it("peeks at what a line is about, and moves on with J", async () => {
     inbox(lines);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Peek at Write the guide" }),
-    );
+    press("Peek at Write the guide");
     expect(await screen.findByText("the page of quest 0xq")).toBeTruthy();
-    expect(markRead).toHaveBeenCalledWith([lines[0]]);
     fireEvent.keyDown(document.body, { key: "j" });
     expect(await screen.findByText(`the page of ${MAX}`)).toBeTruthy();
-    expect(markRead).toHaveBeenLastCalledWith([lines[1]]);
+  });
+
+  it("peeks at the quest of an entry, which has no page of its own", async () => {
+    const entry = line("entry", "0xe", opened(), "A film");
+    inbox([{ ...entry, item: { ...entry.item, questId: "0xq" } }]);
+    press("Peek at A film");
+    expect(await screen.findByText("the page of quest 0xq")).toBeTruthy();
+  });
+});
+
+describe("The Unread tab", () => {
+  const about = (id: string) => line("value", id, opened(), `Value ${id}`);
+  const LINES = [about("a"), about("b"), about("c")];
+  /** Reads a line by its place, as its page or a peek does. */
+  let read: (at: number) => void;
+  /** Connects another wallet, whose lines are about the same things. */
+  let connect: (wallet: string) => void;
+
+  /** The page with what each wallet read kept for real, "b" already, and "a" for ZET. */
+  function Page() {
+    const [wallet, setWallet] = useState(ME);
+    const [known, setKnown] = useState<ReadonlySet<string>>(
+      new Set([`${ME} value:b`, `${ZET} value:a`]),
+    );
+    const markOf = ({ id }: InboxLine) => `${wallet} ${id}`;
+    const isUnread = (l: InboxLine) => !known.has(markOf(l));
+    const mark = (lines: readonly InboxLine[]) =>
+      setKnown((prev) => new Set([...prev, ...lines.map(markOf)]));
+    read = (at) => act(() => mark([LINES[at]]));
+    connect = (next) => act(() => setWallet(next));
+    return (
+      <InboxContext
+        value={{
+          wallet,
+          lines: LINES,
+          quests: [],
+          error: null,
+          unread: LINES.filter(isUnread).length,
+          isUnread,
+          markRead: mark,
+        }}
+      >
+        <InboxPage />
+      </InboxContext>
+    );
+  }
+  const open = (address: string) => {
+    const router = createMemoryRouter([{ path: "/inbox", element: <Page /> }], {
+      initialEntries: [address],
+    });
+    render(<RouterProvider router={router} />);
+    return router;
+  };
+  const press = (name: string) =>
+    act(async () => void fireEvent.click(screen.getByRole("button", { name })));
+  /** The lines shown, a dot after the ones unread. */
+  const shown = () =>
+    screen
+      .queryAllByRole("link")
+      .map(
+        (link) =>
+          `${link.getAttribute("href")?.at(-1)}${within(link).queryByText("Unread") ? "•" : ""}`,
+      )
+      .join(" ");
+
+  it("lists what is unread, and is in the address", async () => {
+    const router = open("/inbox");
+    expect(shown()).toBe("a• b c•");
+    await press("Unread");
+    expect(shown()).toBe("a• c•");
+    expect(router.state.location.search).toBe("?show=unread");
+    await press("All");
+    expect(shown()).toBe("a• b c•");
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("keeps a line read there in its place, until one leaves the tab", async () => {
+    open("/inbox?show=unread");
+    read(0);
+    expect(shown()).toBe("a c•");
+    await press("All");
+    await press("Unread");
+    expect(shown()).toBe("c•");
+  });
+
+  it("starts again with another wallet, whose lines have the same IDs", async () => {
+    open("/inbox?show=unread");
+    expect(shown()).toBe("a• c•");
+    connect(ZET);
+    expect(shown()).toBe("b• c•");
+    await press("Mark all as read");
+    expect(shown()).toBe("");
+  });
+
+  it("empties once everything is marked as read, and says so", async () => {
+    open("/inbox?show=unread");
+    read(0);
+    await press("Mark all as read");
+    expect(shown()).toBe("");
+    expect(screen.getByText("Nothing unread")).toBeTruthy();
+    await press("All");
+    expect(shown()).toBe("a b c");
+  });
+
+  it("leaves for all the lines when a search there finds nothing", async () => {
+    const router = open("/inbox?show=unread&q=value+b");
+    expect(shown()).toBe("");
+    await press("Clear the filters");
+    expect(shown()).toBe("a• b c•");
+    expect(router.state.location.search).not.toContain("show");
   });
 });

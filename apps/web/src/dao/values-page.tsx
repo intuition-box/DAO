@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { ButtonLink } from "@/components/button-link";
+import { PageHeader } from "@/components/page-header";
 import { ProposedBy } from "@/components/proposed-by";
 import { SupportBar } from "@/components/support-bar";
 import { useComposerHref } from "@/components/use-composer-href";
@@ -40,21 +41,11 @@ export function ValuesPage({ userAddress }: ValuesPageProps) {
 
   return (
     <div className="w-full py-6">
-      <h1 className="text-3xl font-semibold tracking-tight text-contrast">
-        Values
-      </h1>
-      <p className="mt-2 max-w-prose text-base leading-relaxed text-muted">
+      <PageHeader title="Values">
         What intuition.box stands for, written by the people in it. Stake FOR
         the values the DAO should hold and AGAINST the ones it shouldn’t. Anyone
-        can{" "}
-        <Link
-          to={proposeHref}
-          className="text-contrast underline underline-offset-4"
-        >
-          propose a value
-        </Link>
-        .
-      </p>
+        can <Link to={proposeHref}>propose a value</Link>.
+      </PageHeader>
 
       <div className="mt-6">
         {error ? (

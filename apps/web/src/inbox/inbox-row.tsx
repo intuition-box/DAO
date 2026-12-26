@@ -9,8 +9,9 @@ import {
 } from "@waveso/ui/item";
 
 import { StageIcon } from "@/components/stage-icon";
-import { ViewLink, type ViewLinkProps } from "@/components/view-link";
+import { ViewLink } from "@/components/view-link";
 import { LOCALE } from "@/lib/locale";
+import { cn } from "@/lib/misc";
 import { timeAgo } from "@/lib/relative-time";
 
 import { isPerson, lineHref, titleOf, type InboxWords } from "./inbox-line";
@@ -44,13 +45,12 @@ const stageOf = ({ news }: InboxLine): Stage =>
       ? "upcoming"
       : "live";
 
-export interface InboxRowProps extends Pick<
-  ViewLinkProps,
-  "peeked" | "onPeek"
-> {
+export interface InboxRowProps {
   line: InboxLine;
   words: InboxWords;
   isUnread: boolean;
+  /** Whether someone is known by a name, and not by their address alone. */
+  hasName: (address: string) => boolean;
   isMember: (address: string) => boolean;
   /** The time, in ms, for how long ago it was. */
   now: number;
@@ -64,37 +64,32 @@ export function InboxRow({
   line,
   words,
   isUnread,
+  hasName,
   isMember,
   now,
-  peeked,
-  onPeek,
 }: InboxRowProps) {
   const { id, item, at } = line;
   const title = titleOf(item, words);
+  const isAddress = isPerson(item, words.me) && !hasName(item.id);
   const face = faceOf(line, words.me);
   return (
-    <ViewLink
-      item={{ id, title }}
-      href={lineHref(line)}
-      peeked={peeked}
-      onPeek={onPeek}
-      className="flex-nowrap items-start gap-3 pl-6"
-    >
-      {isUnread && <UnreadDot className="top-4.5 left-2">Unread</UnreadDot>}
-      <ItemMedia className="size-8">
+    <ViewLink item={{ id, title }} href={lineHref(line)}>
+      {/* before the face and level with it, clear of a member's ring */}
+      {isUnread && (
+        <UnreadDot className="top-4.75 left-0.5 size-1.5">Unread</UnreadDot>
+      )}
+      <ItemMedia className="size-5">
         {face ? (
-          <AccountAvatar address={face} member={isMember(face)} />
+          <AccountAvatar address={face} size="xs" member={isMember(face)} />
         ) : (
-          <span className="grid size-8 place-items-center rounded-full bg-secondary">
-            <StageIcon stage={stageOf(line)} />
-          </span>
+          <StageIcon stage={stageOf(line)} />
         )}
       </ItemMedia>
       <ItemContent>
         <div className="flex items-baseline justify-between gap-3">
           <ItemTitle
             title={title}
-            className={isUnread ? undefined : "font-normal"}
+            className={cn(isAddress && "font-mono", !isUnread && "font-normal")}
           >
             {title}
           </ItemTitle>

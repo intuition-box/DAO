@@ -25,11 +25,11 @@ vi.mock("@/dao/dao-claims", () => ({ useDaoClaims: () => claims() }));
 vi.mock("@/members/use-account-names", () => ({
   useAccountNames: () => ({ nameOf: () => "zet.box" }),
 }));
-// what it is asked for: the feed reads the indexer, and is tested where it lives
-vi.mock("@/activity/activity-feed", () => ({
-  ActivityFeed: ({ title, claimId }: { title: string; claimId: string }) => (
+// what it is asked for: the activity reads the indexer, and is tested where it lives
+vi.mock("@/activity/latest-activity", () => ({
+  LatestActivity: ({ claimId }: { claimId: string }) => (
     <section>
-      <h2>{title}</h2>
+      <h2>Activity</h2>
       <p>What happened on {claimId}</p>
     </section>
   ),

@@ -3,8 +3,13 @@ import { useSyncExternalStore } from "react";
 import { browserStore } from "./browser-store";
 import { isTyping } from "./is-typing";
 
-/** What stands over the page and has the keys: the composer, the command menu, an open list. */
-const OVER = '[role="dialog"], [role="listbox"], [role="menu"]';
+/**
+ * What stands over the page and has the keys: the composer, the command menu,
+ * an open list. A notice takes none, though Base UI gives it the role of a
+ * dialog, and it may stay for a minute.
+ */
+const OVER =
+  '[role="dialog"]:not([data-slot="toast"]), [role="listbox"], [role="menu"]';
 
 /** Whether the page may answer a key: pressed without ⌘, Ctrl or Alt, not answered yet, with nothing open over the page. */
 export const isPageKey = (e: KeyboardEvent) =>

@@ -31,8 +31,11 @@ The inbox gathers what happened to what is yours, and says what you can still do
 
 ## Reading it
 
-- A dot marks a line you haven't read. "Mark all as read" clears them all.
-- Opening the page of an item reads its line, however you got there.
+It works as the [list of the quests](/docs/guide#find-a-quest) does, with the lines under how recent they are, from today to the previous 30 days.
+
+- A dot marks a line you haven't read, and **Unread** above the list keeps only those. "Mark all as read" clears them all.
+- Seeing an item reads its line, on its own page or in the panel beside a list. A line you read under **Unread** stays there until you leave it.
+- The search finds a line by what it is about, or by a person it names.
 - `J` and `K` move through the lines, Space peeks at the item beside them, and Enter opens it.
 
 <Callout type="info">
@@ -40,6 +43,6 @@ The inbox gathers what happened to what is yours, and says what you can still do
   Another browser or phone has its own count.
 </Callout>
 
-A line leaves 30 days after its last news. Your [History](/docs/guide/activity) keeps everything you did.
+A line leaves 30 days after its last news. Your [History](/docs/guide/activity) shows your last 50 events, however old they are.
 
-Sources: ADR 0179, ADR 0033, ADR 0172, `spec/CONTEXT.md`, `packages/core/src/dao/inbox.ts`, `packages/core/src/dao/inbox-reads.ts`, `apps/web/src/inbox/inbox-provider.tsx`, `apps/web/src/inbox/inbox-words.tsx`, `apps/web/src/inbox/inbox-marks.ts`
+Sources: ADR 0179, ADR 0180, ADR 0033, ADR 0172, `spec/CONTEXT.md`, `packages/core/src/dao/inbox.ts`, `packages/core/src/dao/inbox-reads.ts`, `apps/web/src/inbox/inbox-provider.tsx`, `apps/web/src/inbox/inbox-page.tsx`, `apps/web/src/inbox/inbox-line.ts`, `apps/web/src/inbox/inbox-words.tsx`, `apps/web/src/inbox/inbox-marks.ts`

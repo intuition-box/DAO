@@ -25,7 +25,7 @@ function ProofSlider({
   relation: Relation;
   max: number;
   min: number;
-  onChange: (min: number) => void;
+  onChange: (min: number, isMoving: boolean) => void;
 }) {
   const on = min > 0;
   // a minimum set while the list was longer stays reachable
@@ -47,11 +47,11 @@ function ProofSlider({
         min={0}
         max={end}
         step={1}
-        value={min}
+        // a list, or Wave UI gives it a second thumb
+        value={[min]}
         disabled={max === 0 && !on}
-        onValueChange={(value) =>
-          onChange(Array.isArray(value) ? value[0] : value)
-        }
+        onValueChange={(value) => onChange([value].flat()[0], true)}
+        onValueCommitted={(value) => onChange([value].flat()[0], false)}
         getThumbAriaLabel={() => RELATION_LABEL[relation]}
       />
       <div
@@ -89,9 +89,7 @@ function Group<T extends string>({
     : options.filter((o, i) => i < SHOWN || ticked.includes(o.value));
   return (
     <fieldset>
-      <legend className="text-xs font-medium tracking-widest text-subtle uppercase">
-        {title}
-      </legend>
+      <legend className="text-sm text-muted">{title}</legend>
       {options.length === 0 ? (
         <p className="mt-2 text-xs text-subtle">{empty}</p>
       ) : (
@@ -146,7 +144,8 @@ export function DelegateFilters({
 }: {
   options: FilterOptions;
   value: Filters;
-  onChange: (value: Filters) => void;
+  /** `isMoving` while a slider is held. */
+  onChange: (value: Filters, isMoving?: boolean) => void;
   loading: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -181,9 +180,7 @@ export function DelegateFilters({
       <div className={`mt-4 space-y-6 ${open ? "" : "hidden"} @3xl:block`}>
         {loading && <p className="text-xs text-subtle">Reading Atlas…</p>}
         <fieldset>
-          <legend className="text-xs font-medium tracking-widest text-subtle uppercase">
-            Social proof, at least
-          </legend>
+          <legend className="text-sm text-muted">Social proof, at least</legend>
           <div className="mt-3 space-y-4 px-2">
             {/* named and ordered as the counts on a card */}
             {RELATION_ORDER.flatMap((r) =>
@@ -194,11 +191,11 @@ export function DelegateFilters({
                 relation={p.value}
                 max={p.max}
                 min={value.proof[p.value]}
-                onChange={(min) =>
-                  onChange({
-                    ...value,
-                    proof: { ...value.proof, [p.value]: min },
-                  })
+                onChange={(min, isMoving) =>
+                  onChange(
+                    { ...value, proof: { ...value.proof, [p.value]: min } },
+                    isMoving,
+                  )
                 }
               />
             ))}

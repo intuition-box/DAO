@@ -122,7 +122,7 @@ spec/                      glossary, plans, ADRs, research
 - A server-only file ends in `.server.ts`. A browser-only one ends in `.client.ts`, and the server
   sees it as empty, so nothing the server renders may import it.
 - Inside the app, `@/` points to `apps/web/src`. Packages are imported one file at a time
-  (`@intuition-box/core/delegation/vote`, `@intuition-box/ui/delegate-card`,
+  (`@intuition-box/core/delegation/vote`, `@intuition-box/ui/account-avatar`,
   `@waveso/ui/button`).
 
 ## Code
@@ -136,7 +136,7 @@ spec/                      glossary, plans, ADRs, research
   types) and never swallowed. A wallet or contract failure reaches the person as the sentence
   `walletFailure` or `revertMessage` gives, from `packages/core/src/delegation`. A failing page
   shows its own `ErrorBoundary`, never a blank app.
-- **Names.** Files and folders in kebab-case (`delegate-card.tsx`, `use-voting-account.ts`).
+- **Names.** Files and folders in kebab-case (`item-card.tsx`, `use-voting-account.ts`).
   Components and types in PascalCase, functions and variables in camelCase with functions named
   by their verb, constants in SCREAMING_SNAKE_CASE. Hooks start with `use`, event handlers with
   `handle`, booleans with `is`, `has` or `can`.
@@ -160,6 +160,9 @@ spec/                      glossary, plans, ADRs, research
   and Wave UI's tokens.
 - **Components own their look.** A page passes a component its data and callbacks, never a size,
   a color or a copy of its behavior, and never a string of classes standing in for a component.
+- **Every list is a `View`** (`apps/web/src/components/view.tsx`), with the controls, the bars that
+  fold, the keys and the peek they all share. Its page gives it the groups and what a row shows
+  (ADR 0180). A page starts with a `PageHeader`, and an item's with its `ItemPage`.
 - **Themes.** Paper and Graphite follow the system, and every screen works in both.
 - **Copy.** Sentence case for titles, labels and buttons. Capitals only for acronyms, tickers
   (TRUST) and short badges, never for a title or a sentence. One short sentence per message, in

@@ -8,9 +8,11 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { toast, Toaster } from "@waveso/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { View } from "./view";
+import { PeekedPageContext } from "./peeked-page-context";
+import { StageView } from "./stage-view";
 import { newest, type ViewItem, type ViewType } from "./view-items";
 
 const TYPE: ViewType<ViewItem> = {
@@ -42,26 +44,26 @@ const Address = () => {
   const { pathname, search } = useLocation();
   return <output>{pathname + search}</output>;
 };
-const open = (at = "/things") =>
-  render(
-    <MemoryRouter initialEntries={[at]}>
-      <View
-        type={TYPE}
-        items={ITEMS}
-        isLoading={false}
-        empty={() => null}
-        href={({ id }) => `/things/${id}`}
-        properties={() => null}
-        peek={(id) => (
-          <>
-            <p>The page of {id}</p>
-            <input aria-label={`Stake on ${id}`} />
-          </>
-        )}
-      />
-      <Address />
-    </MemoryRouter>,
-  );
+const page = (at: string, type = TYPE, items = ITEMS, isLoading = false) => (
+  <MemoryRouter initialEntries={[at]}>
+    <StageView
+      type={type}
+      items={items}
+      isLoading={isLoading}
+      empty={() => null}
+      href={({ id }) => `/things/${id}`}
+      properties={() => null}
+      peek={(id) => (
+        <>
+          <p>The page of {id}</p>
+          <input aria-label={`Stake on ${id}`} />
+        </>
+      )}
+    />
+    <Address />
+  </MemoryRouter>
+);
+const open = (at = "/things", type = TYPE) => render(page(at, type));
 
 const link = (id: string) => screen.getByRole("link", { name: `Thing ${id}` });
 const peek = () => screen.queryByRole("complementary");
@@ -72,6 +74,20 @@ const isPeekingAt = (id: string) =>
 /** Presses a key where the focus is, and says whether the view took it. */
 const press = (key: string, init: KeyboardEventInit = {}) =>
   !fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
+/** Moves the pointer over an item. */
+const pointAt = (id: string) => {
+  const item = link(id).closest("li");
+  if (!item) throw new Error("an item is a list item");
+  fireEvent.mouseOver(item);
+  fireEvent.pointerMove(item);
+};
+/** Presses a button with the pointer, which leaves the focus on it. */
+const click = (button: HTMLElement) => {
+  fireEvent.mouseOver(button);
+  fireEvent.pointerDown(button);
+  button.focus();
+  fireEvent.click(button);
+};
 /** Long enough for a held key, or the address, to come to rest. */
 const rest = () => act(() => void vi.advanceTimersByTime(300));
 const address = () => screen.getByRole("status").textContent;
@@ -122,6 +138,173 @@ describe("The peek", () => {
     expect(screen.getByText("The page of b")).toBeTruthy();
     rest();
     expect(isPeekingAt("c")).toBe(true);
+  });
+
+  it("looks where the pointer or the keys went last", () => {
+    open();
+    const peeksAt = (id: string) => {
+      press(" ");
+      rest();
+      expect(isPeekingAt(id)).toBe(true);
+      press(" ");
+      expect(peek()).toBeNull();
+    };
+    pointAt("a");
+    peeksAt("a");
+    // the focus is back on "a"
+    pointAt("c");
+    peeksAt("c");
+    press("k");
+    peeksAt("b");
+    // moved while the panel is open, the pointer still on "a"
+    pointAt("a");
+    press(" ");
+    press("j");
+    rest();
+    press(" ");
+    peeksAt("b");
+  });
+
+  it("takes Space from the button a click left in focus, not from one the keys went to", () => {
+    open();
+    const bar = within(
+      screen.getByRole("heading", { name: /Ended/ }),
+    ).getByRole("button");
+    click(bar);
+    // with nothing to look at, it is the button's
+    expect(press(" ")).toBe(false);
+    pointAt("b");
+    expect(press(" ")).toBe(true);
+    rest();
+    expect(isPeekingAt("b")).toBe(true);
+    click(bar);
+    expect(press(" ")).toBe(true);
+    expect(peek()).toBeNull();
+
+    press("Tab");
+    bar.focus();
+    pointAt("b");
+    expect(press(" ")).toBe(false);
+  });
+
+  it("goes from the bar of a stage to the items beside it", () => {
+    open();
+    const bar = (name: RegExp) =>
+      within(screen.getByRole("heading", { name })).getByRole("button");
+    for (const [from, key, to] of [
+      [/Ended/, "j", "c"],
+      [/Ended/, "k", "b"],
+      [/Live/, "j", "a"],
+    ] as const) {
+      act(() => bar(from).focus());
+      expect(press(key)).toBe(true);
+      expect(document.activeElement).toBe(link(to));
+    }
+    // nothing stands above the first one
+    act(() => bar(/Live/).focus());
+    expect(press("k")).toBe(false);
+    expect(document.activeElement).toBe(bar(/Live/));
+  });
+
+  it("does one thing for one press of Enter, however long it is held", () => {
+    open();
+    // on the button that peeks, which the browser clicks as Enter goes down
+    const button = screen.getByRole("button", { name: "Peek at Thing b" });
+    act(() => button.focus());
+    expect(press("Enter")).toBe(false);
+    fireEvent.click(button);
+    expect(isPeekingAt("b")).toBe(true);
+    press("Enter", { repeat: true });
+    expect(address()).toBe("/things");
+    press("Escape");
+
+    // in the search, it lands on the first item found, which a link would open
+    act(() => screen.getByRole("searchbox").focus());
+    expect(press("Enter")).toBe(true);
+    expect(document.activeElement).toBe(link("a"));
+    expect(press("Enter", { repeat: true })).toBe(true);
+    fireEvent.keyUp(link("a"), { key: "Enter" });
+    // the next press is the link's
+    expect(press("Enter")).toBe(false);
+  });
+
+  it("leaves Space with Shift to the browser, which scrolls up", () => {
+    open();
+    pointAt("a");
+    expect(press(" ", { shiftKey: true })).toBe(false);
+    expect(peek()).toBeNull();
+  });
+
+  it("answers from a slider, where no letter goes", () => {
+    open("/things?peek=a");
+    const slider = document.createElement("input");
+    slider.type = "range";
+    document.body.append(slider);
+    slider.focus();
+    expect(press("Escape")).toBe(true);
+    expect(peek()).toBeNull();
+    slider.focus();
+    expect(press("j")).toBe(true);
+    expect(document.activeElement).toBe(link("a"));
+    slider.focus();
+    pointAt("b");
+    expect(press(" ")).toBe(true);
+    expect(isPeekingAt("b")).toBe(true);
+    slider.remove();
+  });
+
+  it("closes with the button of the item it shows", () => {
+    open("/things?peek=b");
+    const button = () =>
+      screen.getByRole("button", { name: "Peek at Thing b" });
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(button());
+    expect(peek()).toBeNull();
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keeps an item that leaves the list, with what one typed, until one closes it", () => {
+    const { rerender } = open("/things?peek=b");
+    const typed = () =>
+      screen.queryByRole<HTMLInputElement>("textbox", { name: "Stake on b" });
+    fireEvent.change(typed()!, { target: { value: "0.5" } });
+    const without = ITEMS.filter(({ id }) => id !== "b");
+    rerender(page("/things?peek=b", TYPE, without));
+    expect(typed()?.value).toBe("0.5");
+    // it has no place in the list any more
+    expect(within(peek()!).queryByText(/^\d of \d$/)).toBeNull();
+    press("Escape");
+    expect(peek()).toBeNull();
+    // the focus isn't lost: the keys go on from the list
+    expect(document.activeElement?.contains(link("a"))).toBe(true);
+    press("j");
+    expect(document.activeElement).toBe(link("a"));
+  });
+
+  it("tells the address of the page it shows, once it rests, and that it closed", () => {
+    const seen: string[] = [];
+    render(
+      <PeekedPageContext value={(href) => void seen.push(href)}>
+        {page("/things?peek=a")}
+      </PeekedPageContext>,
+    );
+    rest();
+    expect(seen.at(-1)).toBe("/things/a");
+    // a held key passes over b
+    press("j");
+    press("j");
+    rest();
+    expect(seen.at(-1)).toBe("/things/c");
+    press("Escape");
+    expect(seen.at(-1)).toBe("");
+  });
+
+  it("goes on from an item that left the list, to the ones that are there", () => {
+    const { rerender } = open("/things?peek=b");
+    rerender(page("/things?peek=b", TYPE, [ITEMS[0], ITEMS[2]]));
+    press("j");
+    rest();
+    expect(isPeekingAt("a")).toBe(true);
   });
 
   it("skips the items of a folded stage", () => {
@@ -213,13 +396,31 @@ describe("The peek", () => {
     expect(peek()).toBeNull();
   });
 
-  it("leaves Space to a button, and doesn't open and close while it is held", () => {
+  it("leaves Space to a button of its own", () => {
     open("/things?peek=a");
-    act(() => screen.getByRole("button", { name: "Next" }).focus());
+    click(screen.getByRole("button", { name: "Next" }));
     expect(press(" ")).toBe(false);
-    act(() => peek()?.focus());
+  });
+
+  it("opens, or closes, once while Space is held", () => {
+    open();
+    press("j");
+    press(" ");
     expect(press(" ", { repeat: true })).toBe(true);
     expect(isPeekingAt("a")).toBe(true);
+    press(" ");
+    expect(press(" ", { repeat: true })).toBe(true);
+    expect(peek()).toBeNull();
+  });
+
+  it("answers under a notice, which takes no key", async () => {
+    vi.useRealTimers();
+    open("/things?peek=a");
+    render(<Toaster />);
+    act(() => void toast.success("It is on its way to the graph"));
+    // Base UI calls it a dialog
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    for (const key of ["j", "k", "Escape", "/"]) expect(press(key)).toBe(true);
   });
 
   it("leaves the keys to what stands over the page", () => {
@@ -245,6 +446,52 @@ describe("The peek", () => {
   it("stays closed for an item the view doesn't have", () => {
     open("/things?peek=nothing");
     expect(peek()).toBeNull();
+  });
+});
+
+describe("Cards", () => {
+  const bar = (name: RegExp) => screen.getByRole("button", { name });
+  /** What Display offers, the one in use with a dot. */
+  const layouts = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Display" }));
+    return within(screen.getByRole("group", { name: "Layout" }))
+      .getAllByRole("button")
+      .map(
+        (b) =>
+          `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "•" : ""}`,
+      );
+  };
+
+  it("stand under the bar of each stage, which folds, and the keys go through them", () => {
+    open("/things?layout=cards");
+    press("j");
+    expect(document.activeElement).toBe(link("a"));
+    fireEvent.click(bar(/^Live ?2$/));
+    expect(screen.queryByRole("link", { name: "Thing a" })).toBeNull();
+    act(() => (document.activeElement as HTMLElement).blur());
+    press("j");
+    expect(document.activeElement).toBe(link("c"));
+  });
+
+  it("stand beside the peek while it is open", () => {
+    open("/things?layout=cards&peek=b");
+    const beside = () => link("b").closest("ul")?.parentElement?.dataset;
+    expect(isPeekingAt("b")).toBe(true);
+    expect(beside()).toHaveProperty("peeking");
+    press("Escape");
+    expect(beside()).not.toHaveProperty("peeking");
+  });
+
+  it("are one of three layouts", () => {
+    open("/things?layout=cards");
+    expect(layouts()).toEqual(["List", "Board", "Cards•"]);
+  });
+
+  it("take the place of a board where it would have one column", () => {
+    const { live } = TYPE.stages;
+    open("/things?layout=board", { ...TYPE, stages: { live } });
+    expect(layouts()).toEqual(["List", "Cards•"]);
+    expect(bar(/^Live ?2$/)).toBeTruthy();
   });
 });
 
@@ -286,5 +533,50 @@ describe("The search of a view", () => {
     fireEvent.change(field(), { target: { value: "nothing like it" } });
     expect(press("Enter")).toBe(false);
     expect(document.activeElement).toBe(field());
+  });
+});
+
+describe("What a view says of what it is narrowed to", () => {
+  /** What a screen reader is told as the list changes. */
+  const said = () =>
+    [...document.querySelectorAll("[aria-live=polite]")]
+      .map((part) => part.textContent)
+      .join("");
+  const search = (value: string) =>
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value } });
+
+  it("is how many are left, none too, and nothing when it isn't", () => {
+    open();
+    expect(said()).toBe("");
+    search("thing");
+    expect(said()).toBe("3 found");
+    search("nobody");
+    expect(said()).toBe("0 found");
+    search("");
+    expect(said()).toBe("");
+  });
+
+  it("speaks of stages where there are several", () => {
+    const { live } = TYPE.stages;
+    const { unmount } = open("/things?q=nobody");
+    expect(screen.getByText(/, in every stage\.$/)).toBeTruthy();
+    unmount();
+    open("/things?q=nobody", { ...TYPE, stages: { live } });
+    expect(screen.getByText(/look at everyone’s\.$/)).toBeTruthy();
+  });
+
+  it("waits for the stakes to say what one backed, and says when they can't be read", () => {
+    const support = (value: ViewItem["support"]) =>
+      ITEMS.map((item) => ({ ...item, support: value }));
+    const at = "/things?mine=backed";
+    const { rerender } = render(page(at, TYPE, support(undefined)));
+    expect(screen.getByRole("status", { name: "Reading things" })).toBeTruthy();
+    rerender(page(at, TYPE, support(null)));
+    expect(screen.getByText("Your stakes couldn’t be read")).toBeTruthy();
+    const none = { for: 0n, against: 0n, backers: 0, mine: null };
+    rerender(page(at, TYPE, support(none)));
+    expect(screen.getByText("No things match")).toBeTruthy();
+    rerender(page(at, TYPE, support({ ...none, mine: "for" })));
+    expect(link("a")).toBeTruthy();
   });
 });

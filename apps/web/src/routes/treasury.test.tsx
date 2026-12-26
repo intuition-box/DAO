@@ -1,6 +1,12 @@
 import { createRoutesStub } from "react-router";
 
-import { render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { Address, Hex } from "viem";
 import { describe, expect, it, vi } from "vitest";
 
@@ -154,79 +160,6 @@ describe("Treasury: the DAO's two Safes, read from Ethereum", () => {
     expect(total.nextElementSibling?.textContent).toBe("$24,318.40");
   });
 
-  it("lists each Safe's transfers in its card: a refill leaves one and enters the other", async () => {
-    renderTreasury();
-    const sent = within(
-      await screen.findByRole("table", { name: "Treasury transfers" }),
-    ).getByRole("row", { name: /Internal/ });
-    expect(within(sent).getByText("2026-11-02")).toBeTruthy();
-    expect(sent.textContent).toContain("−2,000.00 USDC");
-    expect(within(sent).getByRole("link", { name: "Operations" })).toBeTruthy();
-
-    const received = within(
-      screen.getByRole("table", { name: "Operations transfers" }),
-    ).getByRole("row", { name: /Internal/ });
-    expect(received.textContent).toContain("+2,000.00 USDC");
-    expect(
-      within(received).getByRole("link", { name: "Treasury" }),
-    ).toBeTruthy();
-
-    // a payment out is listed apart, under the streams
-    const payout = within(
-      screen.getByRole("table", { name: "Other payments" }),
-    ).getByRole("row", { name: /Out/ });
-    expect(within(payout).getByText("Operations")).toBeTruthy();
-    const counterparty = within(payout).getByRole("link", {
-      name: "0x2222…2222",
-    });
-    expect(counterparty.getAttribute("href")).toBe(
-      `https://etherscan.io/address/${CONTRIBUTOR}`,
-    );
-    expect(counterparty.getAttribute("target")).toBe("_blank");
-    expect(counterparty.getAttribute("rel")).toBe("noreferrer");
-    expect(
-      within(payout)
-        .getByRole("link", { name: "2026-11-03" })
-        .getAttribute("href"),
-    ).toBe(`https://etherscan.io/tx/${hash(1)}`);
-  });
-
-  it("tags both legs of a swap, in place of in and out", async () => {
-    const [payout] = TREASURY_DATA.transfers;
-    renderTreasury({
-      ...TREASURY_DATA,
-      transfers: [
-        {
-          ...payout,
-          id: "sold",
-          safe: "treasury",
-          token: "USDT",
-          amount: "10010",
-          exchange: true,
-        },
-        {
-          ...payout,
-          id: "bought",
-          safe: "treasury",
-          direction: "in",
-          amount: "10000.46",
-          exchange: true,
-        },
-      ],
-    });
-    const transfers = await screen.findByRole("table", {
-      name: "Treasury transfers",
-    });
-    const legs = within(transfers).getAllByRole("row", { name: /Swap/ });
-    expect(legs.map((leg) => leg.textContent)).toStrictEqual([
-      expect.stringContaining("−10,010.00 USDT"),
-      expect.stringContaining("+10,000.46 USDC"),
-    ]);
-    expect(within(transfers).queryByText("In")).toBeNull();
-    expect(within(transfers).queryByText("Out")).toBeNull();
-    expect(screen.getByText(/is marked swap/)).toBeTruthy();
-  });
-
   it("says when it was read, in UTC", async () => {
     renderTreasury();
     expect(await screen.findByText("2026-12-12 14:05 UTC")).toBeTruthy();
@@ -279,34 +212,39 @@ describe("Treasury: the DAO's two Safes, read from Ethereum", () => {
     ).toBeTruthy();
   });
 
-  it("lists every payment, and says from when they are read", async () => {
-    const many = Array.from({ length: 30 }, (_, i) => ({
-      ...TREASURY_DATA.transfers[0],
-      id: `payout-${i}`,
-      hash: hash(100 + i),
-    }));
+  it("lists every transfer once, and says from when they are read", async () => {
     renderTreasury({
       ...TREASURY_DATA,
-      transfers: many,
       transfersSince: "2026-08-14T09:30:00.000Z",
     });
-    const payments = await screen.findByRole("table", {
-      name: "Other payments",
+    const transfers = within(
+      await screen.findByRole("region", { name: "Transfers" }),
+    );
+    expect(transfers.getAllByRole("listitem")).toHaveLength(2);
+    expect(transfers.getByText("Internal transfer")).toBeTruthy();
+    expect(
+      transfers.getByText("Transfers before 2026-08-14 are not read here."),
+    ).toBeTruthy();
+  });
+
+  it("leads from a Safe's card to its transfers", async () => {
+    renderTreasury();
+    const operations = await screen.findByRole("region", {
+      name: "Operations",
     });
-    // the header row, then one row per payment
-    expect(within(payments).getAllByRole("row")).toHaveLength(31);
-    expect(
-      within(payments).getByRole("columnheader", { name: "Receiver" }),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("Payments before 2026-08-14 are not read here."),
-    ).toBeTruthy();
+    fireEvent.click(
+      within(operations).getByRole("link", { name: "See its transfers" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Which Safe" }).textContent,
+      ).toBe("Operations"),
+    );
   });
 
   it("says so when there is no transfer to show", async () => {
     renderTreasury({ ...TREASURY_DATA, transfers: [] });
-    // one line in each Safe's card
-    expect(await screen.findAllByText("No transfers to show.")).toHaveLength(2);
-    expect(screen.getByText("No payments to show.")).toBeTruthy();
+    expect(await screen.findByText("No transfer to show")).toBeTruthy();
+    expect(screen.queryByText(/are not read here/)).toBeNull();
   });
 });

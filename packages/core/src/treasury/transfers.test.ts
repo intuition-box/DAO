@@ -5,7 +5,6 @@ import { SAFES, type Safe } from "./safes";
 import {
   coveredSince,
   mergeTransfers,
-  transfersOf,
   monthlyFlows,
   toTransfers,
   type Transfer,
@@ -563,35 +562,5 @@ describe("monthlyFlows: money in and out per UTC month", () => {
 
   it("has no row for an empty list", () => {
     expect(monthlyFlows([])).toStrictEqual([]);
-  });
-});
-
-describe("transfersOf: one Safe's own view", () => {
-  const payout = transfer({ id: "payout", safe: "operations" });
-  const refill = transfer({
-    id: "refill",
-    safe: "treasury",
-    internal: true,
-    counterparty: OPERATIONS.address,
-  });
-  const grant = transfer({ id: "grant", safe: "treasury" });
-
-  it("keeps the Safe's own transfers and turns a refill it received around", () => {
-    expect(transfersOf([payout, refill, grant], "operations")).toStrictEqual([
-      payout,
-      {
-        ...refill,
-        safe: "operations",
-        direction: "in",
-        counterparty: TREASURY.address,
-      },
-    ]);
-  });
-
-  it("lists a refill once for the Safe that sent it, as it is", () => {
-    expect(transfersOf([payout, refill, grant], "treasury")).toStrictEqual([
-      refill,
-      grant,
-    ]);
   });
 });

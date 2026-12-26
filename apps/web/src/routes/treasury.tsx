@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+
 import {
   MISSIONS,
   QUEST_BUDGET,
@@ -8,18 +10,19 @@ import {
   streamPayeeAt,
 } from "@intuition-box/core/treasury/funding";
 import { safeAppUrl } from "@intuition-box/core/treasury/safes";
-import { transfersOf } from "@intuition-box/core/treasury/transfers";
 import { Alert, AlertDescription, AlertTitle } from "@waveso/ui/alert";
 
+import { PageHeader } from "@/components/page-header";
 import { pageMeta } from "@/lib/page-meta";
-import { formatUsd, formatUtcDay, formatUtcMinute } from "@/treasury/format";
+import { skipQueryChanges } from "@/lib/skip-query-changes";
+import { formatUsd, formatUtcMinute } from "@/treasury/format";
 import { MissionsCard } from "@/treasury/missions-card";
 import { FlowLink, FunderCard } from "@/treasury/money-flow";
 import { QuestBudgetCard } from "@/treasury/quest-budget-card";
 import { SafeCard } from "@/treasury/safe-card";
 import { ServicesCard } from "@/treasury/services-card";
 import { StreamCard } from "@/treasury/stream-card";
-import { TransfersTable } from "@/treasury/transfers-table";
+import { Transfers } from "@/treasury/transfers";
 import { getTreasury } from "@/treasury/treasury.server";
 
 import type { Route } from "./+types/treasury";
@@ -28,29 +31,22 @@ export async function loader() {
   return getTreasury();
 }
 
+// the filters of the transfers' view live in the query
+export const shouldRevalidate = skipQueryChanges;
+
 export const meta: Route.MetaFunction = ({ matches }) =>
   pageMeta(
     "Treasury",
-    "The intuition.box DAO’s funds: two Safe accounts on Ethereum, their signers, holdings and recent transfers.",
+    "The intuition.box DAO’s funds: two Safe accounts on Ethereum, their signers, holdings and transfers.",
     matches,
   );
 
-/** Past this many, the page says how many transfers it leaves out. */
-
 /**
  * The DAO's funds, read from Ethereum: what each Safe holds, who signs for
- * it, and the latest money in and out.
+ * it, the path of the money, and every transfer.
  */
 export default function TreasuryPage({ loaderData }: Route.ComponentProps) {
   const treasury = loaderData;
-  // a stream's payments are told by its card: the Safes list everything else
-  const others = treasury.transfers.filter((transfer) => !transfer.stream);
-  // a payment leaves the DAO: missions, rewards, reimbursements. The rest
-  // (money in, refills, swaps) is told by each Safe's card.
-  const isPayment = (transfer: (typeof others)[number]) =>
-    transfer.direction === "out" && !transfer.internal && !transfer.exchange;
-  const payments = others.filter(isPayment);
-  const moves = others.filter((transfer) => !isPayment(transfer));
   const treasurySafe = treasury.safes.find((safe) => safe.key === "treasury");
   const operationsSafe = treasury.safes.find(
     (safe) => safe.key === "operations",
@@ -95,13 +91,11 @@ export default function TreasuryPage({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="w-full py-6">
-      <h1 className="text-3xl font-semibold tracking-tight text-contrast">
-        Treasury
-      </h1>
-      <p className="mt-2 max-w-prose text-base leading-relaxed text-muted">
+      <PageHeader title="Treasury">
         The DAO’s funds sit in two Safe accounts on Ethereum, and a transfer out
-        of either needs several signers. This page reads both from the chain.
-      </p>
+        of either needs several signers. This page reads both from the chain.{" "}
+        <Link to="#transfers">See every transfer</Link>
+      </PageHeader>
       <p className="mt-2 text-sm text-subtle">
         Read on{" "}
         <time dateTime={treasury.readAt}>
@@ -144,11 +138,7 @@ export default function TreasuryPage({ loaderData }: Route.ComponentProps) {
         <p className="mt-1 max-w-prose text-base leading-relaxed text-muted">
           From the funder to the people paid every month. The amounts between
           the steps are the ones agreed; each card shows what Ethereum holds or
-          what was paid. In a Safe’s transfers, one between the two Safes is
-          marked internal and a Safe trading one token for another is marked
-          swap: neither is money in or out. The notes are the ones the signers
-          wrote when they signed a payment. Spam tokens and transfers worth less
-          than $1 are left out.
+          what was paid.
         </p>
         <ol className="mt-4">
           <li>
@@ -156,11 +146,7 @@ export default function TreasuryPage({ loaderData }: Route.ComponentProps) {
           </li>
           {treasurySafe && (
             <li>
-              <SafeCard
-                safe={treasurySafe}
-                transfers={transfersOf(moves, "treasury")}
-                since={treasury.transfersSince}
-              />
+              <SafeCard safe={treasurySafe} />
             </li>
           )}
           <li>
@@ -168,11 +154,7 @@ export default function TreasuryPage({ loaderData }: Route.ComponentProps) {
           </li>
           {operationsSafe && (
             <li>
-              <SafeCard
-                safe={operationsSafe}
-                transfers={transfersOf(moves, "operations")}
-                since={treasury.transfersSince}
-              />
+              <SafeCard safe={operationsSafe} />
             </li>
           )}
           {/* what leaves Operations splits in two: what a module streams,
@@ -181,7 +163,7 @@ export default function TreasuryPage({ loaderData }: Route.ComponentProps) {
             {/* the month's expenses in all, then how they are paid */}
             <FlowLink
               usd={streamed + byHand}
-              basis="Our monthly expenses: the streams and the manual payments. Other payments come on top"
+              basis="Our monthly expenses: the streams and the manual payments. Missions, rewards and reimbursements come on top"
             />
             <div className="grid gap-x-4 @6xl:grid-cols-5">
               {/* each branch in its own tinted panel, so the split reads at a glance */}
@@ -220,43 +202,26 @@ export default function TreasuryPage({ loaderData }: Route.ComponentProps) {
             </div>
           </li>
         </ol>
+      </section>
 
-        {/* what the streams do not pay: missions, rewards, reimbursements */}
-        <section
-          aria-labelledby="other-payments"
-          // paid by hand, as the blue branch: the same tint
-          className="mt-4 rounded-xl border border-info/30 bg-info/5 p-5 shadow-lg shadow-info/10"
+      <section className="mt-12" aria-labelledby="transfers">
+        <h2
+          id="transfers"
+          className="scroll-mt-6 text-xl font-semibold text-contrast"
         >
-          <h2
-            id="other-payments"
-            className="text-lg font-semibold text-contrast"
-          >
-            Other payments
-          </h2>
-          <p className="mt-1 max-w-prose text-sm text-muted">
-            What the Safes paid outside the streams: missions, rewards and
-            reimbursements, with the note the signers wrote. The whole history,
-            newest first.
-          </p>
-          {payments.length === 0 ? (
-            <p className="mt-4 text-sm text-muted">No payments to show.</p>
-          ) : (
-            <div className="mt-2">
-              <TransfersTable
-                transfers={payments}
-                label="Other payments"
-                withSafe
-                party="Receiver"
-              />
-            </div>
-          )}
-          {treasury.transfersSince && (
-            <p className="mt-2 text-xs text-subtle">
-              Payments before {formatUtcDay(treasury.transfersSince)} are not
-              read here.
-            </p>
-          )}
-        </section>
+          Transfers
+        </h2>
+        <p className="mt-1 mb-4 max-w-prose text-base leading-relaxed text-muted">
+          Everything the two Safes received, paid and moved, with the note the
+          signers wrote. A transfer between them, or a swap of one token for
+          another, is neither money in nor money out. Spam tokens and transfers
+          worth less than $1 are left out.
+        </p>
+        <Transfers
+          transfers={treasury.transfers}
+          since={treasury.transfersSince}
+          isWhole={treasury.hasFlows}
+        />
       </section>
     </div>
   );

@@ -10,10 +10,10 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ActivityFeedProps } from "./activity-feed";
 import { ActivityPage } from "./activity-page";
+import type { Activity, ActivityLinesOptions } from "./use-activity-lines";
 
-/** What the page asks the feed for, last. */
+/** What the page asks for, last. */
 const asked = vi.hoisted(() => ({
   kinds: [] as readonly string[],
   ended: [] as readonly string[],
@@ -21,18 +21,23 @@ const asked = vi.hoisted(() => ({
 vi.mock("@/quests/use-quests", () => ({
   useEndedQuests: () => [{ id: "0xq", title: "Ship a video", end: new Date() }],
 }));
-vi.mock("./activity-feed", () => ({
-  ActivityFeed: ({ title, page, kinds, ended }: ActivityFeedProps) => {
+vi.mock("./use-activity-lines", () => ({
+  useActivityLines: ({ kinds, ended }: ActivityLinesOptions): Activity => {
     asked.kinds = kinds ?? [];
     asked.ended = (ended ?? []).map((quest) => quest.id);
-    return (
-      <>
-        <h1>{title}</h1>
-        {page?.controls}
-      </>
-    );
+    return {
+      lines: [],
+      isCut: false,
+      isLoading: false,
+      status: "live",
+      isOffline: false,
+      nameOf: (address) => address,
+      isMember: () => false,
+      isFresh: () => false,
+    };
   },
 }));
+vi.mock("@/lib/use-auth", () => ({ useAuth: () => ({ user: null }) }));
 
 const open = (address: string) => {
   const router = createMemoryRouter(

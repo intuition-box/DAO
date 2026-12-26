@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { toast } from "@waveso/ui/toast";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { daoClaim, type ClaimFixture } from "@/test/dao-claims";
@@ -228,11 +229,89 @@ describe("A claim's card", () => {
   });
 });
 
+describe("A percentage field", () => {
+  it("keeps a minus on its own, for the digits after it", () => {
+    open();
+    // a browser reads "-" in a number field as ""
+    fireEvent.change(share("A"), { target: { value: "" } });
+    expect(share("A").value).toBe("");
+    fireEvent.change(share("A"), { target: { value: "-5" } });
+    fireEvent.blur(share("A"));
+    expect(shares()).toEqual([-5, 0]);
+  });
+
+  it("shows what is left when more is typed", () => {
+    open();
+    setShares(60, 80);
+    expect(shares()).toEqual([60, 40]);
+  });
+});
+
+describe("The pages of a long list", () => {
+  /** This many values to vote on. */
+  const values = (count: number) => (
+    <QueryClientProvider client={client}>
+      <StakeDistribution
+        userAddress={ME}
+        triplesData={
+          {
+            triples: Array.from({ length: count }, (_, i) =>
+              daoClaim({ id: `0x${i + 10}`, name: `Value ${i}` }),
+            ),
+            // only the claims are read
+          } as GetTriplesWithPositionsData
+        }
+      />
+    </QueryClientProvider>
+  );
+
+  it("go back to the last one when the list gets shorter", () => {
+    const { rerender } = render(values(25));
+    fireEvent.click(button("3"));
+    expect(screen.getByText("Page 3 of 3")).toBeTruthy();
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(5);
+    rerender(values(12));
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy();
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(2);
+    expect(button("Next page").disabled).toBe(true);
+  });
+});
+
 describe("One's own vote", () => {
   it("opens with nothing to change, the smallest stake beside the largest", () => {
     open(held(500n * ETHER), held(CENT));
     expect(button("No changes to submit").disabled).toBe(true);
     expect(screen.queryByText(/withdrawal/)).toBeNull();
+  });
+
+  it("is left as it was by a visit to a percentage field", () => {
+    // 0.002% and 1.244% of the total, which the fields show as 0 and 1.24
+    for (const b of [CENT, (6298n * CENT) / 10n]) {
+      const { unmount } = open(held(500n * ETHER), held(b));
+      for (const name of ["A", "B"]) {
+        fireEvent.focus(share(name));
+        fireEvent.blur(share(name));
+      }
+      expect(button("No changes to submit").disabled).toBe(true);
+      expect(screen.queryByText(/withdraw/)).toBeNull();
+      unmount();
+    }
+  });
+
+  it("is left as it was by a share there was no room for", () => {
+    const dismiss = vi.spyOn(toast, "dismiss");
+    // 0.002% and 1.244% of the total, with every vote placed
+    for (const b of [CENT, (6298n * CENT) / 10n]) {
+      const { unmount } = open(held(500n * ETHER), held(b));
+      fireEvent.change(share("B"), { target: { value: "5" } });
+      dismiss.mockClear();
+      fireEvent.blur(share("B"));
+      expect(button("No changes to submit").disabled).toBe(true);
+      // leaving the field keeps the notice that says why
+      expect(dismiss).not.toHaveBeenCalled();
+      unmount();
+    }
+    dismiss.mockRestore();
   });
 
   it("follows what is held once a wallet is connected", () => {

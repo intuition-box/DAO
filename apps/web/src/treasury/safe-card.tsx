@@ -1,26 +1,19 @@
+import { Link } from "react-router";
+
 import {
   SAFE_THRESHOLD_DOCS,
   safeAppUrl,
 } from "@intuition-box/core/treasury/safes";
-import type { Transfer } from "@intuition-box/core/treasury/transfers";
 import { Badge } from "@waveso/ui/badge";
 
 import { AddressLink } from "./address-link";
-import { formatTokenAmount, formatUsd, formatUtcDay } from "./format";
+import { formatTokenAmount, formatUsd } from "./format";
 import { SafeLogo } from "./safe-logo";
-import { TransfersTable } from "./transfers-table";
 import type { TreasurySafe } from "./types";
 
 export interface SafeCardProps {
   safe: TreasurySafe;
-  /** What came into this Safe or moved inside the DAO, as the Safe sees it, newest first: its payments out are listed elsewhere. */
-  transfers: readonly Transfer[];
-  /** The transfers are read only from this date on. `null`: all of them are. */
-  since: string | null;
 }
-
-/** How many transfers a card lists. */
-const SHOWN_TRANSFERS = 25;
 
 const label = "text-xs font-medium tracking-widest text-subtle uppercase";
 
@@ -31,13 +24,11 @@ const link =
  * One of the DAO's Safes, in three bands:
  * - what it is and what it holds in all;
  * - its address, its signing rule and the way to the Safe app;
- * - what it holds, token by token, beside its own recent transfers, which
- *   scroll in the card so that it stays short.
+ * - what it holds, token by token, and the way to its transfers.
  */
-export function SafeCard({ safe, transfers, since }: SafeCardProps) {
+export function SafeCard({ safe }: SafeCardProps) {
   const titleId = `safe-${safe.key}`;
   const held = safe.holdings.filter((holding) => holding.amount !== "0");
-  const shown = transfers.slice(0, SHOWN_TRANSFERS);
   // a dollar stablecoin's amount is its value: the value is only worth a
   // second figure for a token whose price moves
   const priced = (token: string) => token === "ETH";
@@ -93,7 +84,7 @@ export function SafeCard({ safe, transfers, since }: SafeCardProps) {
         </a>
       </p>
 
-      <div className="grid gap-x-8 gap-y-6 p-5 @4xl:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 p-5">
         <div>
           <h3 className={label}>Holdings</h3>
           {safe.holdings.length === 0 ? (
@@ -107,15 +98,12 @@ export function SafeCard({ safe, transfers, since }: SafeCardProps) {
           ) : (
             <dl
               aria-label={`${safe.name} holdings`}
-              className="mt-2 divide-y divide-line"
+              className="mt-2 flex flex-wrap gap-x-8 gap-y-3"
             >
               {held.map((holding) => (
-                <div
-                  key={holding.token}
-                  className="flex items-baseline justify-between gap-4 py-2"
-                >
+                <div key={holding.token}>
                   <dt className="text-sm text-muted">{holding.token}</dt>
-                  <dd className="text-end font-mono text-contrast tabular-nums">
+                  <dd className="font-mono text-contrast tabular-nums">
                     {formatTokenAmount(holding.amount, holding.token)}
                     {priced(holding.token) && (
                       <span className="block text-xs text-subtle">
@@ -128,35 +116,12 @@ export function SafeCard({ safe, transfers, since }: SafeCardProps) {
             </dl>
           )}
         </div>
-
-        <div className="min-w-0">
-          <h3 className={label}>Money in and moved</h3>
-          {shown.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">No transfers to show.</p>
-          ) : (
-            <div
-              className="mt-1 max-h-56 overflow-y-auto"
-              // reachable by keyboard, to scroll it
-              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-              tabIndex={0}
-              role="group"
-              aria-label={`${safe.name} recent transfers, scrollable`}
-            >
-              <TransfersTable
-                transfers={shown}
-                label={`${safe.name} transfers`}
-              />
-            </div>
-          )}
-          {(transfers.length > shown.length || since) && (
-            <p className="mt-2 text-xs text-subtle">
-              {transfers.length > shown.length &&
-                `Showing the ${shown.length} most recent of ${transfers.length} transfers. `}
-              {since &&
-                `Transfers before ${formatUtcDay(since)} are not read here.`}
-            </p>
-          )}
-        </div>
+        <Link
+          to={{ search: `?safe=${safe.key}`, hash: "#transfers" }}
+          className={`text-sm ${link}`}
+        >
+          See its transfers
+        </Link>
       </div>
     </section>
   );

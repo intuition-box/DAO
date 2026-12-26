@@ -26,8 +26,8 @@ end, mainnet's first quest had seven entries, six members and not one member's v
   line stays for 30 days, since the activity and the History keep everything.
 - **What is read is kept in this browser**, for each wallet and network, up to the last news of a line. The app
   has no server that knows a visitor. On a first visit, the last week is new.
-- **Being on an item's page reads its line**, however one got there, and so does the peek. A count that asks for
-  what one has just seen is a count one stops reading.
+- **Being on an item's page reads its line**, however one got there, and so does a peek at it, from the inbox or
+  from the list it is on. A count that asks for what one has just seen is a count one stops reading.
 - **A vote is called a delegate's only when the delegation's log says so.** The visitor's own votes through their
   browser key are paid by the same voting account (ADR 0033). On testnet 32 of 128 votes paid that way were the
   owner's own. A vote whose log can't be read is left out until it can.

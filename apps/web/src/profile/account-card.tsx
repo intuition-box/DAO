@@ -136,7 +136,7 @@ export function AccountCard({
       aria-busy={loading || undefined}
       data-emphasis={emphasis}
       ref={frame}
-      className={`flex min-w-0 flex-col rounded-lg border motion-color focus-visible:outline-hidden ${FRAME[loading ? "live" : state]} ${emphasis ? EMPHASIS[emphasis] : ""}`}
+      className={`flex min-w-0 scroll-mt-6 flex-col rounded-lg border motion-color focus-visible:outline-hidden ${FRAME[loading ? "live" : state]} ${emphasis ? EMPHASIS[emphasis] : ""}`}
     >
       <div className="flex items-center gap-3 px-4 pt-4">
         {loading ? (

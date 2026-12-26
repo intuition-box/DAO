@@ -6,7 +6,7 @@ const midnightOf = (date: Date): number =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 /** How many days later `to` is, as people count them, by the midnights between: from 11 PM to 1 AM is one. */
-const daysBetween = (from: Date, to: Date): number =>
+export const daysBetween = (from: Date, to: Date): number =>
   // rounded, since a day is an hour shorter or longer when the clocks change
   Math.round((midnightOf(to) - midnightOf(from)) / DAY);
 

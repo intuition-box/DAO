@@ -17,7 +17,7 @@ The home page has one card per area, each with a figure and a link to its page.
 | Values   | Propose a value, and stake FOR or AGAINST the ones proposed. The list ranks them by support.              | [Values](/docs/guide/values)                            |
 | Members  | Nominate an account, and stake FOR or AGAINST a nomination. Approvers decide who is a member.             | [Members, participants and admins](/docs/guide/members) |
 | Budget   | Read how the monthly funding is split and what moved, propose a budget line and stake on the ones listed. | [Budget](/docs/guide/budget)                            |
-| Treasury | Read what the DAO's two Safe accounts hold, who signs their transfers, and their recent transfers.        | [Treasury](/docs/guide/treasury)                        |
+| Treasury | Read what the DAO's two Safe accounts hold, how many signers a transfer needs, and every transfer.        | [Treasury](/docs/guide/treasury)                        |
 
 <Callout type="warn">
   The areas do not count the same way. A quest counts each member once, whatever
@@ -93,19 +93,17 @@ You can read every page without a wallet. Voting, staking, submitting and propos
 | Inbox        | What happened to what is yours, and what you can still do about it. See [your inbox](/docs/guide/inbox).                                                                                                                                |
 | Profile      | Four tabs: Accounts, My delegates, Voices I carry and History.                                                                                                                                                                          |
 | Home         | One card per area members decide: Quests, Values, Members, Budget, Treasury.                                                                                                                                                            |
-| Quests       | Every quest under its stage, as a list or a board, with a search and filters. See [Find a quest](#find-a-quest).                                                                                                                        |
+| Quests       | Every quest under its stage, as a list, a board or cards, with a search and filters. See [Find a quest](#find-a-quest).                                                                                                                 |
 | Values       | The values proposed for intuition.box, ranked by stake, and a button to propose one.                                                                                                                                                    |
 | Members      | The members and the people nominated, with what others say of each. Open someone to stake on their membership, or stake on several at once.                                                                                             |
 | Budget       | The split of the monthly funding today, what moved each month, and the budget lines members ask for.                                                                                                                                    |
-| Treasury     | The DAO's two Safe accounts on Ethereum: holdings, signers and recent transfers.                                                                                                                                                        |
-| Delegations  | A graph of who lends their vote to whom.                                                                                                                                                                                                |
-| Activity     | What people propose, back and vote on in the DAO, by day, all of it or one type at a time.                                                                                                                                              |
+| Treasury     | The DAO's two Safe accounts on Ethereum: holdings, signers, and every transfer by month.                                                                                                                                                |
+| Delegations  | Who lends their vote to whom, under who gives it, with a search. Display draws it as a graph.                                                                                                                                           |
+| Activity     | What people propose, back and vote on in the DAO, by day or by person, with a search.                                                                                                                                                   |
 | Get started  | An introduction to quests and to delegation, where you choose your delegates.                                                                                                                                                           |
 | Docs         | This documentation.                                                                                                                                                                                                                     |
 
 The menu groups the pages by what you come for, under Overview, Vote, People and Money. Get started, Docs and your profile are at its foot.
-
-Every claim about a quest or an entry is also listed at `/vote-list`, up to 100, with a search by subject, predicate and object.
 
 </Tab>
 <Tab value="A quest's page">
@@ -138,10 +136,10 @@ The **Quests** page lists every quest under its stage.
 - Pick a stage above the list to see it alone. Press a stage's name in the list to fold it.
 - The search finds words in the titles and the descriptions.
 - With a wallet connected, "Proposed by me" and "Backed by me" keep what is yours.
-- **Display** switches to a board, with one column for each stage. It also orders the quests by "Most support" or "Newest".
+- **Display** switches to a board, with one column for each stage, or to cards, which say more of each quest. It also orders the quests by "Most support" or "Newest".
 - `J` and `K` move from one quest to the next, and Enter opens it.
 
-The page's address keeps all of it, so a link shares the view you see.
+The page's address keeps all of it but the stages you folded, so a link shares the view you see.
 
 The **Members** page works the same way, with two stages, Members and Nominated. Its search also finds a wallet address, a skill or a tool.
 
@@ -153,7 +151,7 @@ Point at a quest and press Space, or press the button at the end of its row. Its
 - Enter, or "Open the page", goes to the quest's page. Going back finds the panel open on the same quest.
 - Space or Escape closes the panel.
 
-It works the same for members, values and budget lines, on a list or on a board. On a phone, a quest opens on its page.
+It works the same for members, values and budget lines, on a list, a board or cards, and for the lines of the [activity](/docs/guide/activity#find-a-line) and of [your inbox](/docs/guide/inbox#reading-it), which show what each one is about. Among [the people one delegates to](/docs/delegation/choose-delegates) a click chooses someone, and the keys or the button look at them. On a phone, a quest opens on its page.
 
 ## From the keyboard
 
@@ -177,4 +175,4 @@ On any page of the app, press `?` to see every shortcut. This documentation has 
   <Card title="Questions and answers" href="/docs/guide/faq" />
 </Cards>
 
-Sources: `README.md`, `spec/CONTEXT.md`, `spec/plan/quest-ontology.md`, `packages/core/src/quests/constants.ts`, `spec/plan/dao-app.md`, `apps/web/src/home/home.tsx`, `apps/web/src/quests/quests-page.tsx`, `apps/web/src/components/view.tsx`, `apps/web/src/components/view-items.ts`, `apps/web/src/members/members-page.tsx`, `apps/web/src/components/nav.ts`, `apps/web/src/components/root-layout.tsx`, `apps/web/src/components/composer.tsx`, `apps/web/src/components/shortcuts.tsx`, `packages/core/src/dao/claims.ts`, `apps/web/src/quests/quest-page.tsx`, `apps/web/src/quests/quest-panel.tsx`, `apps/web/src/routes/vote-list.tsx`, `apps/web/src/profile/profile-tab.ts`.
+Sources: `README.md`, `spec/CONTEXT.md`, `spec/plan/quest-ontology.md`, `packages/core/src/quests/constants.ts`, `spec/plan/dao-app.md`, `apps/web/src/home/home.tsx`, `apps/web/src/quests/quests-page.tsx`, `apps/web/src/components/view.tsx`, `apps/web/src/components/view-items.ts`, `apps/web/src/members/members-page.tsx`, `apps/web/src/components/nav.ts`, `apps/web/src/components/root-layout.tsx`, `apps/web/src/components/composer.tsx`, `apps/web/src/components/shortcuts.tsx`, `packages/core/src/dao/claims.ts`, `apps/web/src/quests/quest-page.tsx`, `apps/web/src/quests/quest-panel.tsx`, `apps/web/src/profile/profile-tab.ts`.

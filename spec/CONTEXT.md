@@ -196,10 +196,14 @@ _Avoid_: form, modal, editor.
 the composer, or the tab, loses nothing. It is never on the graph, so a proposal is not a draft.
 _Avoid_: unsaved changes, local copy.
 
-**View**: the one list of a content type's items, by stage, as a list or a board. Its search,
-filters and order are kept in the page's address, so a link shares it
-(spec/brainstorm/dao-and-content-types.md).
+**View**: the one way the app lists things, in groups, as a list, a board or cards, with the same
+controls above it. A page may draw them in its place, as the graph of the delegations. Its search, filters,
+groups and order are kept in the page's address, so a link shares it (ADR 0180).
 _Avoid_: table, grid, feed.
+
+**Group**: what a view puts together under one bar, which folds. A stage, a day, a month, a person, or how
+recent it is (ADR 0180).
+_Avoid_: section, category.
 
 **Peek**: a quick look at an item without leaving its view, its page in a panel beside the list. Space opens
 it, and `J` and `K` move it from one item to the next (ADR 0173).

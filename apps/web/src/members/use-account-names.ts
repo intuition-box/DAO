@@ -55,6 +55,8 @@ export function useAccountNames(
       staleTime: 5 * 60_000,
       initialData: () => wider()?.data,
       initialDataUpdatedAt: () => wider()?.readAt,
+      // someone new comes in: the names of the others stay while theirs is read
+      placeholderData: (known) => known,
     },
   );
   const names = useMemo(() => {

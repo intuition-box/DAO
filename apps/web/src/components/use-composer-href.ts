@@ -5,8 +5,8 @@ export type ComposerType = "quest" | "member" | "entry" | "value" | "budget";
 
 /** The query that opens the composer, `?new=quest`, on any page. */
 export const COMPOSER_PARAM = "new";
-/** The quest an entry goes to, when the composer is opened from it. */
-export const COMPOSER_QUEST_PARAM = "quest";
+/** The quest an entry goes to, when the composer is opened from it. Not `quest`, which the delegations are narrowed by. */
+export const COMPOSER_QUEST_PARAM = "to";
 
 /**
  * Where a link opens the composer: the current page, with its query, and the

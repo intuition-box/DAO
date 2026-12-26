@@ -65,5 +65,10 @@ export function useCarriedVoices() {
     ...carriedVoicesQuery({ wallet, client, published }),
     enabled: !!wallet && !!client && deployment.kind === "deployed",
   });
-  return { data: query.data, isLoading: query.isLoading, error: query.error };
+  return {
+    data: query.data,
+    isLoading: query.isLoading,
+    // read again in vain, what was there stays, with no error (use-intuition-query.ts)
+    error: query.isLoadingError ? query.error : null,
+  };
 }

@@ -58,19 +58,3 @@ export function DelegatesSkeleton() {
     </Loading>
   );
 }
-
-/** The voices carried: one row, the size of the line shown when there are none. */
-export function VoicesSkeleton() {
-  return (
-    <Loading
-      label="Loading the voices you carry…"
-      className="flex items-center gap-3 rounded-lg border border-edge px-5 py-6"
-    >
-      <Skeleton className="size-8 shrink-0 rounded-full" />
-      <div className="min-w-0 flex-1 space-y-2">
-        <Skeleton className="h-3.5 w-48" />
-        <Skeleton className="h-3 w-72 max-w-full" />
-      </div>
-    </Loading>
-  );
-}

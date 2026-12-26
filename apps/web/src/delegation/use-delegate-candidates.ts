@@ -20,7 +20,11 @@ import {
 } from "./use-delegation-env";
 
 /** A candidate, and how many Atlas attestations are on it (0 when Atlas says nothing of it). */
-export type DelegateCandidate = DelegateSuggestion & { attestations: number };
+export type DelegateCandidate = Omit<DelegateSuggestion, "quests"> & {
+  /** Quests it voted on; undefined while the votes aren't read, or when they can't be. */
+  quests?: number;
+  attestations: number;
+};
 
 /**
  * Who the onboarding offers as delegates. First the people of Atlas (user,
@@ -64,6 +68,7 @@ export function useDelegateCandidates(exclude?: Address) {
   });
 
   const memberKey = members.join(",");
+  const hasVotes = !!voters.data;
   const candidates: DelegateCandidate[] = useMemo(() => {
     const known = delegateSuggestions({
       members,
@@ -91,16 +96,20 @@ export function useDelegateCandidates(exclude?: Address) {
       ...known
         .filter((c) => !listed.has(c.account))
         .map((c) => ({ ...c, attestations: 0 })),
-    ];
+      // nobody is said not to have voted when nobody knows
+    ].map((c) => (hasVotes ? c : { ...c, quests: undefined }));
     // the member list is rebuilt each render; its content is the key
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memberKey, voters.data, atlas.data, exclude]);
+  }, [memberKey, voters.data, hasVotes, atlas.data, exclude]);
 
   return {
     candidates,
     memberCount: members.length,
+    /** Whether the votes are read. They aren't where nobody delegates yet. */
+    hasVotes,
     isLoading: loadingMembers || (!!ids && voters.isLoading) || atlas.isLoading,
-    // Atlas failing leaves the members and the voters
-    error: membersError ?? voters.error,
+    // Atlas failing leaves the members and the voters, and either of these the others
+    membersError,
+    votesError: voters.isLoadingError ? voters.error : null,
   };
 }

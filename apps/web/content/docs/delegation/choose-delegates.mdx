@@ -64,15 +64,16 @@ Your own wallet is left out. The accounts that the most people trust come first.
 
 ## What a card shows
 
-| On the card                                                 | Meaning                                                                               |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Name and address                                            | The name on Intuition, or "No name on Intuition"                                      |
-| Trusted by, Collaborated with, Followed by, Interacted with | How many accounts attest each                                                         |
-| Skills, Tools                                               | What it is said to have and use. +2: two accounts endorse it. −1: one opposes it.     |
-| Votes on quests                                             | "Voted on N quests", or "No vote on a quest yet"                                      |
-| Voices carried                                              | "carries N voices", and how many from members. See [chains](/docs/delegation/chains). |
+| On the card      | Meaning                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Name and address | The name on Intuition, or the address alone                                                                                    |
+| Trusted by       | How many accounts trust them, with the first faces, then how many worked with them, follow them or interacted with them        |
+| Skills and tools | What they are said to have and use, Governance first, then the most endorsed. +2: there are two more                           |
+| −3 on a skill    | Three accounts oppose it: they hold a stake AGAINST the claim                                                                  |
+| Votes on quests  | "Voted on N quests", or "No vote yet"                                                                                          |
+| Voices carried   | "Carries N voices", and how many from members, in orange above a quarter of the members. See [chains](/docs/delegation/chains) |
 
-Zero and "None attested" mean nothing was found on Intuition, not that something is wrong.
+What a card doesn't say was not found on Intuition, which doesn't mean that something is wrong. When who is a member, or who voted, couldn't be read, the page says so above the list. **Display** shows the same people as a list, a line each.
 
 <Callout type="warn">
   Anyone can write these claims, and one person can hold several wallets. This
@@ -82,11 +83,13 @@ Zero and "None attested" mean nothing was found on Intuition, not that something
 <Accordions>
 <Accordion title="Who is behind a card's numbers">
 
-**See who** appears on a card with at least one attestation. It opens what others say of that person, the same view as on their page, over the list. Your choice, your search and your filters stay as they were. It shows:
+Point at a card and press Space, or press the button at its corner, which is always there on a phone. The person's page opens in a panel beside the list, as [anywhere in the app](/docs/guide#look-without-leaving-the-list). Your choice, your search and your filters stay as they were. The panel shows:
 
-- a warning when the account already carries the voices of more than a quarter of the members;
-- the people behind each count, by name, members with a green ring. A name opens their page in a new tab;
+- first, a warning when the account already carries the voices of more than a quarter of the members;
+- the people behind each count, by name, members with a green ring;
 - who endorses and who opposes each skill and tool.
+
+From the keyboard, `J` and `K` go from one box to the next, and Space ticks it.
 
 </Accordion>
 <Accordion title="Where the Atlas data comes from">
@@ -105,7 +108,7 @@ The people of Atlas (members first), then the remaining members, then the accoun
 
 ## Search
 
-The field above the cards filters as you type, by part of a name or of an address.
+The field above the list filters as you type, by part of a name or of an address.
 
 | You enter                       | The page                                        |
 | ------------------------------- | ----------------------------------------------- |
@@ -121,10 +124,10 @@ The field above the cards filters as you type, by part of a name or of an addres
 | Skills                 | It has at least one ticked skill                   |
 | Tools                  | It uses at least one ticked tool                   |
 
-A second skill widens the list. A tool as well as a skill narrows it. "Clear", followed by the number of filters set, removes them all.
+A second skill widens the list. A tool as well as a skill narrows it. "Clear", followed by the number of filters set, removes them all. The page's address keeps them, so Back from someone's page finds the list as it was.
 
 ## Later, on your profile
 
 In "My delegates", each delegate shows "Voted on N of the last 5 quests", which opens to how it split its own stakes on each.
 
-Sources: `spec/brainstorm/onboarding.md`; `spec/brainstorm/delegate-picker-signals.md`; ADRs 0013, 0021, 0034; `apps/web/src/routes/onboarding.tsx`, `apps/web/src/onboarding/choose-delegates.tsx`, `apps/web/src/onboarding/delegate-filters.tsx`, `apps/web/src/delegation/delegate-card.tsx`, `apps/web/src/members/person-dialog.tsx`, `apps/web/src/members/person-reputation.tsx`, `apps/web/src/delegation/delegate-signal.tsx`, `apps/web/src/delegation/use-delegate-candidates.ts`; `packages/core/src/delegation/atlas-signals.ts`, `delegate-filters.ts`, `onboarding-choice.ts`, `voices-carried.ts`.
+Sources: `spec/brainstorm/onboarding.md`; `spec/brainstorm/delegate-picker-signals.md`; ADRs 0013, 0021, 0034, 0180; `apps/web/src/routes/onboarding.tsx`, `apps/web/src/onboarding/choose-delegates.tsx`, `apps/web/src/onboarding/delegate-filters.tsx`, `apps/web/src/onboarding/use-delegate-filters.ts`, `apps/web/src/onboarding/candidate-properties.tsx`, `apps/web/src/members/person-summary.tsx`, `apps/web/src/members/attribute-badge.tsx`, `apps/web/src/members/person-reputation.tsx`, `apps/web/src/delegation/delegate-signal.tsx`, `apps/web/src/delegation/use-delegate-candidates.ts`; `packages/core/src/delegation/atlas-signals.ts`, `delegate-filters.ts`, `onboarding-choice.ts`, `voices-carried.ts`.

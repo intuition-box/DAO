@@ -1,6 +1,6 @@
 # 0086 — The choosing advice shows only where one chooses
 
-**Status:** Accepted (user, 2026-12-09), amended by 0143 for where the note is
+**Status:** Accepted (user, 2026-12-09), amended by 0143 and 0180 for where the note is
 **Date:** 2026-12-09
 **Details:** `apps/quest/app/components/onboarding/DelegateCard.tsx`; refines ADR 0084
 

@@ -1,6 +1,6 @@
 # 0084 — A person is shown by the onboarding's delegate card
 
-**Status:** Accepted (user, 2026-12-09), amended by 0143
+**Status:** Accepted (user, 2026-12-09), amended by 0143 and 0180
 **Date:** 2026-12-09
 **Details:** `apps/quest/app/components/onboarding/DelegateCard.tsx`,
 `apps/quest/app/components/profile/VoicesICarry.tsx`, `apps/quest/app/routes/app+/members.tsx`,

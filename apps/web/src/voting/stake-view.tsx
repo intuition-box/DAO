@@ -10,9 +10,10 @@ import { Skeleton } from "@waveso/ui/skeleton";
 import { ArrowLeft } from "lucide-react";
 
 import { ButtonLink } from "@/components/button-link";
-import { View, ViewNote, type ViewProps } from "@/components/view";
+import { StageView, type StageViewProps } from "@/components/stage-view";
+import { ViewNote } from "@/components/view";
 import type { StageGroup, ViewItem } from "@/components/view-items";
-import { readView } from "@/components/view-state";
+import { STAGE_VIEW } from "@/components/view-state";
 import type { ClaimStandings } from "@/quests/standings";
 
 import { StakeDistribution } from "./stake-distribution";
@@ -30,7 +31,7 @@ export interface StageStakes {
 }
 
 export interface StakeViewProps<T extends ViewItem> extends Omit<
-  ViewProps<T>,
+  StageViewProps<T>,
   "stageAction"
 > {
   /** The claims behind the items: every one of them, whatever its stage. */
@@ -76,7 +77,7 @@ function StakeViewContent<T extends ViewItem>({
 }: StakeViewProps<T>): ReactNode {
   const [params] = useSearchParams();
   const several = useStakeSeveral();
-  const { stage } = readView(params);
+  const { stage } = STAGE_VIEW.read(params);
   const said = several.isOpen && stage ? stakes[stage] : undefined;
 
   if (!said) {
@@ -87,7 +88,7 @@ function StakeViewContent<T extends ViewItem>({
           Stake on several
         </ButtonLink>
       );
-    return <View {...view} stageAction={stageAction} />;
+    return <StageView {...view} stageAction={stageAction} />;
   }
 
   if (hasClaimsError)

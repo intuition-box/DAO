@@ -6,6 +6,7 @@
  */
 
 export type GraphLink = {
+  id: string;
   from: string;
   to: string;
   kind: "delegation" | "relay";
@@ -215,6 +216,26 @@ export function buildDelegationGraph(
     height,
     ballot: { x: BALLOT_X, y: height / 2 },
   };
+}
+
+/**
+ * The part of what a wallet delegates of its own voice that a link hands on,
+ * 0 to 1, among the links given: its cap over the caps of all of them. Null
+ * for a relay, which hands on someone else's voice, and without a cap to read.
+ */
+export function shareOf(
+  { kind, from, capPerQuest }: GraphLink,
+  links: readonly GraphLink[],
+): number | null {
+  if (kind === "relay" || capPerQuest === null) return null;
+  const total = links.reduce(
+    (sum, link) =>
+      link.kind === "delegation" && key(link.from) === key(from)
+        ? sum + (link.capPerQuest ?? 0n)
+        : sum,
+    0n,
+  );
+  return total > 0n ? Number((capPerQuest * 10_000n) / total) / 10_000 : null;
 }
 
 /**

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatMonth,
   formatTokenAmount,
   formatUsd,
   formatUtcDay,
   formatUtcMinute,
+  formatUtcShortDay,
 } from "./format";
 
 describe("how the Treasury page writes money and dates", () => {
@@ -36,5 +38,11 @@ describe("how the Treasury page writes money and dates", () => {
     expect(formatUtcMinute("2026-12-12T14:05:09.000Z")).toBe(
       "2026-12-12 14:05 UTC",
     );
+    expect(formatUtcShortDay("2026-11-30T23:30:00-05:00")).toBe("Dec 1");
+  });
+
+  it("names a month, wherever it is read", () => {
+    expect(formatMonth("2026-01")).toBe("January 2026");
+    expect(formatMonth("2026-12", "short")).toBe("Dec 2026");
   });
 });

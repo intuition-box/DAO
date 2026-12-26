@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 
 import {
   NO_FILTERS,
@@ -6,7 +7,6 @@ import {
   filterCount,
   filterOptions,
   passesFilters,
-  type DelegateFilters as Filters,
 } from "@intuition-box/core/delegation/delegate-filters";
 import {
   RECOMMENDED_DELEGATES,
@@ -14,27 +14,49 @@ import {
   equalShareText,
   toggleDelegate,
 } from "@intuition-box/core/delegation/onboarding-choice";
+import { AccountAvatar } from "@intuition-box/ui/account-avatar";
+import { Alert, AlertDescription } from "@waveso/ui/alert";
 import { Button } from "@waveso/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  InputGroupText,
-} from "@waveso/ui/input-group";
-import { Search } from "lucide-react";
+import { LayoutGrid, List, Users } from "lucide-react";
 import { getAddress, isAddress, type Address } from "viem";
+import { z } from "zod";
 
-import { accountName } from "@/components/account";
+import { accountName, shortAddress } from "@/components/account";
 import { AccountPicker } from "@/components/account-picker";
-import { DelegateCard } from "@/delegation/delegate-card";
-import { useDelegateCandidates } from "@/delegation/use-delegate-candidates";
+import { ItemCard } from "@/components/item-card";
+import { ItemRow } from "@/components/item-row";
+import { useView } from "@/components/use-view";
+import { View, ViewNote } from "@/components/view";
+import { viewChoice } from "@/components/view-choice";
+import { isFoundIn } from "@/components/view-groups";
+import { isSame } from "@/components/view-items";
+import { viewAddress } from "@/components/view-state";
+import { LoadedNote } from "@/delegation/loaded-note";
+import {
+  useDelegateCandidates,
+  type DelegateCandidate,
+} from "@/delegation/use-delegate-candidates";
 import { useDelegateReputation } from "@/delegation/use-delegate-reputation";
-import { useHydrated } from "@/lib/use-hydrated";
+import { useMore } from "@/lib/use-more";
+import { PersonPage } from "@/members/person-page";
+import { PersonSummary } from "@/members/person-summary";
 import { useAccountNames } from "@/members/use-account-names";
 
+import { CandidateProperties } from "./candidate-properties";
 import { DelegateFilters } from "./delegate-filters";
+import { useDelegateFilters } from "./use-delegate-filters";
 
-/** Cards listed at first, and added each time the end of the list is reached. */
+const LAYOUTS = [
+  { value: "cards", label: "Cards", icon: LayoutGrid },
+  { value: "list", label: "List", icon: List },
+] as const;
+
+const PICKER_VIEW = viewAddress(
+  null,
+  z.object({ layout: z.enum(["cards", "list"]).catch("cards") }),
+);
+
+/** How many people are listed at first, and added as the end of the list comes near. */
 const PAGE = 24;
 /** Accounts whose reputation is read: the whole list, as long as it stays near Atlas's size. */
 const READ_LIMIT = 400;
@@ -83,13 +105,14 @@ function ChoiceMeter({ count }: { count: number }) {
 /**
  * The onboarding's choice of delegates (user, 2026-12-08): the people of
  * Atlas, members and the accounts that voted, the ones the most people trust
- * first, each with what the graph says about it. Above the cards, a field searches the list as it is typed (a
- * whole address that is not listed can be added); beside them, filters on
- * Atlas's social proof, skills and tools. Choosing
- * signs nothing; the set is handed to "My delegates", split in equal parts.
+ * first, in the app's view (ADR 0180). Each says what the graph knows of
+ * them, and a peek shows their page, so nothing is lost. The search takes a
+ * whole address too, to add someone who isn't listed. Beside it are filters on
+ * Atlas's social proof, skills and tools. Choosing signs nothing; the set is
+ * handed to "My delegates", split in equal parts.
  */
 export function ChooseDelegates({
-  chosen,
+  chosen: kept,
   onChange,
   wallet,
   onContinue,
@@ -101,8 +124,19 @@ export function ChooseDelegates({
   onContinue: () => void;
   onBack: () => void;
 }) {
-  const { candidates, memberCount, isLoading, error } =
-    useDelegateCandidates(wallet);
+  const {
+    candidates,
+    memberCount,
+    hasVotes,
+    isLoading,
+    membersError,
+    votesError,
+  } = useDelegateCandidates(wallet);
+  const self = wallet ? getAddress(wallet) : null;
+  // whom one chose before connecting may be the wallet itself
+  const chosen = useMemo(() => kept.filter((a) => a !== self), [kept, self]);
+  const [params] = useSearchParams();
+  const { view, change, q, search } = useView(PICKER_VIEW);
   const [typed, setTyped] = useState("");
   const members = useMemo(
     () => new Set(candidates.filter((c) => c.member).map((c) => c.account)),
@@ -123,17 +157,17 @@ export function ChooseDelegates({
     [chosen, listed],
   );
   const shown = useMemo(
-    () => [
+    (): DelegateCandidate[] => [
       ...extras.map((account) => ({
         account,
-        label: null as string | null,
-        quests: 0,
+        label: null,
+        quests: hasVotes ? 0 : undefined,
         member: false,
         attestations: 0,
       })),
       ...candidates,
     ],
-    [extras, candidates],
+    [extras, candidates, hasVotes],
   );
   const names = useAccountNames(shown.map((c) => c.account));
   const nameOf = (c: { account: Address; label: string | null }) =>
@@ -148,11 +182,9 @@ export function ChooseDelegates({
   const atlasOf = (a: Address) => reputation.of(a).atlas;
   const options = filterOptions(shown.map((c) => atlasOf(c.account)));
 
-  // the search, as typed (a part of a name or of an address), and the filters ticked beside the list
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const asked = query.trim().toLowerCase();
-  const narrowed = !!asked || filterCount(filters) > 0;
+  const [filters, setFilters] = useDelegateFilters();
+  const asked = q.trim();
+  const isNarrowed = asked !== "" || filterCount(filters) > 0;
   // the most trusted first; an account chosen from outside the list stays on top
   const ranked = [
     ...shown.slice(0, extras.length),
@@ -160,43 +192,30 @@ export function ChooseDelegates({
   ];
   const matching = ranked.filter(
     (c) =>
-      (!asked ||
-        nameOf(c).toLowerCase().includes(asked) ||
-        c.account.toLowerCase().includes(asked)) &&
+      (!asked || isFoundIn(`${nameOf(c)} ${c.account}`, asked)) &&
       passesFilters(atlasOf(c.account), filters),
   );
-  const [limit, setLimit] = useState(PAGE);
-  // with nothing narrowing the list, the chosen stay listed whatever the page
-  // no observer (an old browser): everything is listed
-  const unpaged = useHydrated() && typeof IntersectionObserver === "undefined";
-  const visible = matching.filter(
-    (c, i) => unpaged || i < limit || (!narrowed && chosen.includes(c.account)),
+  const isCards = view.layout === "cards";
+  // as far as whom the peek shows and the one after, for its arrows to go on from there
+  const peeked = matching.findIndex((c) =>
+    isSame(c.account, params.get("peek") ?? ""),
   );
-  const more = matching.length > visible.length;
-  // lazy loading (user, 2026-12-08): the next cards come when the end of the list nears the screen
-  const sentinel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!more || !el || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) =>
-        entries.some((e) => e.isIntersecting) && setLimit((n) => n + PAGE),
-      { rootMargin: "600px 0px" },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-    // observed again after each page, so a list still short of the screen keeps filling
-  }, [more, visible.length]);
+  const {
+    shown: listedCount,
+    end,
+    restart,
+  } = useMore(matching.length, PAGE, peeked === -1 ? 0 : peeked + 2);
+  // with nothing narrowing the list, the chosen stay listed however far they are
+  const listedNow = matching.filter(
+    (c, i) => i < listedCount || (!isNarrowed && chosen.includes(c.account)),
+  );
 
   const count = chosen.length;
   const advice = choiceAdvice(count);
-  const self = wallet ? getAddress(wallet) : null;
   const typedSelf =
     isAddress(typed.trim()) && getAddress(typed.trim()) === self;
-  // a whole address typed in the filter: one that is not listed can be added as it is
-  const askedAddress = isAddress(query.trim())
-    ? getAddress(query.trim())
-    : null;
+  // a whole address typed in the search: one that is not listed can be added as it is
+  const askedAddress = isAddress(asked) ? getAddress(asked) : null;
   const askedSelf = !!askedAddress && askedAddress === self;
   const canAdd =
     !!askedAddress &&
@@ -208,7 +227,18 @@ export function ChooseDelegates({
     if (!address || address === self) return setTyped(value);
     if (!chosen.includes(address)) onChange([...chosen, address]);
     setTyped("");
-    setQuery("");
+    search("");
+  };
+  /** The list has nobody yet, and no one is asked for by their address. */
+  const isReading = isLoading && shown.length === 0 && !askedAddress;
+  const matches = `${matching.length} of ${shown.length}`;
+  /** What nobody could say of the people listed. */
+  const unread = [membersError && "is a member", votesError && "voted"].filter(
+    (what) => what !== null,
+  );
+  const handleClear = () => {
+    search("");
+    setFilters(NO_FILTERS);
   };
 
   return (
@@ -256,128 +286,191 @@ export function ChooseDelegates({
         <DelegateFilters
           options={options}
           value={filters}
-          onChange={(f) => {
-            setFilters(f);
-            setLimit(PAGE);
+          onChange={(next, isMoving) => {
+            setFilters(next, isMoving);
+            restart();
           }}
           loading={reputation.isLoading}
         />
         {/* the list goes two-up by its own width, beside the filters */}
         <div className="@container min-w-0">
-          <InputGroup size="lg">
-            <InputGroupAddon>
-              <Search aria-hidden />
-            </InputGroupAddon>
-            <InputGroupInput
-              id="onboarding-filter"
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setLimit(PAGE);
-              }}
-              aria-label="Search the list by name or address"
-              placeholder={`Search ${shown.length} people by name or address (0x…)`}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            {narrowed && (
-              <InputGroupAddon align="inline-end">
-                <InputGroupText
-                  role="status"
-                  aria-label="Matches"
-                  className="tabular-nums"
-                >
-                  {matching.length} of {shown.length}
-                </InputGroupText>
-              </InputGroupAddon>
-            )}
-          </InputGroup>
-          {askedSelf && (
-            <p role="alert" className="mt-5 text-sm text-danger">
-              That is your own wallet: your own vote is already yours.
-            </p>
+          {unread.length > 0 && shown.length > 0 && (
+            <Alert role="alert" variant="warning" className="mb-4">
+              <AlertDescription>
+                Who {unread.join(" and who ")} couldn’t be read. Refresh the
+                page to try again.
+              </AlertDescription>
+            </Alert>
           )}
-          {canAdd && askedAddress && (
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-line px-5 py-4 text-sm text-muted">
-              <span>
-                <span className="font-mono text-contrast">{askedAddress}</span>{" "}
-                is not on the list.
-              </span>
-              <Button
-                size="sm"
-                onClick={() => {
-                  onChange([...chosen, askedAddress]);
-                  setQuery("");
-                }}
-              >
-                Add as a delegate
-              </Button>
-            </div>
-          )}
-          {error ? (
-            <p role="alert" className="mt-6 text-sm text-danger">
-              The suggestions couldn’t be read:{" "}
+          {/* how many are left, for who doesn't see them go */}
+          <p aria-live="polite" className="sr-only">
+            {isNarrowed && !isReading && matches}
+          </p>
+          <View
+            noun="people"
+            isSection
+            bar={{
+              q,
+              placeholder: "Search by name or address…",
+              onSearch: (words) => {
+                search(words);
+                restart();
+              },
+              display: {
+                layout: viewChoice({
+                  label: "Layout",
+                  value: view.layout,
+                  options: LAYOUTS,
+                  onPick: (layout) => change({ layout }),
+                }),
+              },
+            }}
+            items={ranked.map((c) => ({ id: c.account }))}
+            groups={[
               {
-                (error instanceof Error ? error.message : String(error)).split(
-                  "\n",
-                )[0]
-              }
-              . Paste an address above to add an account.
-            </p>
-          ) : isLoading && shown.length === 0 ? (
-            <p className="mt-6 text-sm text-muted">
-              Reading Atlas, members and voters…
-            </p>
-          ) : matching.length === 0 ? (
-            !canAdd &&
-            !askedSelf && (
-              <div className="mt-6 rounded-lg border border-dashed border-edge px-5 py-6 text-sm text-muted">
-                <p>
-                  {asked
-                    ? `Nobody on the list matches “${query.trim()}”${filterCount(filters) > 0 ? " with these filters" : ""}.`
-                    : filterCount(filters) > 0
-                      ? "Nobody on the list passes these filters."
-                      : "Nobody is listed yet."}{" "}
-                  Search every Intuition account by name:
-                </p>
-                <div className="mt-3 max-w-md">
-                  <AccountPicker
-                    id="onboarding-search"
-                    value={typed}
-                    onChange={onPick}
-                    statusOf={(a) => (isMember(a) ? "member" : undefined)}
-                    membersFirst
-                    invalid={typedSelf}
+                id: "people",
+                label: "People",
+                icon: (
+                  <Users aria-hidden className="size-4 shrink-0 text-muted" />
+                ),
+                items: listedNow.map((c) => ({ ...c, id: c.account })),
+                all: matching.map((c) => c.account),
+                summary: isNarrowed && matches,
+              },
+            ]}
+            layout={view.layout}
+            isLoading={isReading}
+            empty={
+              askedSelf ? (
+                <ViewNote title="That is your own wallet">
+                  <p role="alert">Your own vote is already yours.</p>
+                </ViewNote>
+              ) : canAdd && askedAddress ? (
+                // while the list is read, nobody knows whether they are on it
+                <ViewNote
+                  title={isLoading ? "Someone by address" : "Not on the list"}
+                >
+                  <p className="font-mono wrap-anywhere">{askedAddress}</p>
+                  <Button
+                    className="mt-4"
+                    onClick={() => {
+                      onChange([...chosen, askedAddress]);
+                      search("");
+                    }}
+                  >
+                    Add as a delegate
+                  </Button>
+                </ViewNote>
+              ) : unread.length > 0 && shown.length === 0 ? (
+                <ViewNote isAlert title="The suggestions couldn’t be read">
+                  Paste an address in the search to add someone.
+                </ViewNote>
+              ) : (
+                <ViewNote
+                  title={isNarrowed ? "Nobody here matches" : "Nobody yet"}
+                >
+                  <p>Search every Intuition account by name.</p>
+                  <div className="mx-auto mt-3 max-w-md text-start">
+                    <AccountPicker
+                      id="onboarding-search"
+                      value={typed}
+                      onChange={onPick}
+                      statusOf={(a) => (isMember(a) ? "member" : undefined)}
+                      membersFirst
+                      invalid={typedSelf}
+                    />
+                    {typedSelf && (
+                      <p role="alert" className="mt-1.5 text-xs text-danger">
+                        That is your own wallet: your own vote is already yours.
+                      </p>
+                    )}
+                  </div>
+                  {isNarrowed && (
+                    <Button
+                      variant="outline"
+                      className="mt-4"
+                      onClick={handleClear}
+                    >
+                      Clear the filters
+                    </Button>
+                  )}
+                </ViewNote>
+              )
+            }
+            page={({ id }) => {
+              const listed = shown.find((c) => c.account === id);
+              return (
+                listed && { href: `/members/${id}`, title: nameOf(listed) }
+              );
+            }}
+            peek={({ id: account }) => {
+              return (
+                <div className="space-y-4">
+                  <LoadedNote
+                    carried={reputation.of(account).carried}
+                    memberCount={memberCount}
+                    isChoosing
                   />
+                  <PersonPage address={account} userAddress={wallet} />
                 </div>
-                {typedSelf && (
-                  <p role="alert" className="mt-1.5 text-xs text-danger">
-                    That is your own wallet: your own vote is already yours.
-                  </p>
-                )}
-              </div>
-            )
-          ) : (
-            <ul className="mt-4 grid items-start gap-3 @2xl:grid-cols-2">
-              {visible.map((c) => (
-                <DelegateCard
-                  key={c.account}
-                  account={c.account}
-                  name={nameOf(c)}
-                  member={c.member}
-                  quests={c.quests}
-                  reputation={reputation.of(c.account)}
-                  memberCount={memberCount}
-                  chosen={chosen.includes(c.account)}
-                  share={equalShareText(count)}
-                  onToggle={() => onChange(toggleDelegate(chosen, c.account))}
+              );
+            }}
+          >
+            {({ id }) => {
+              const candidate = shown.find((c) => c.account === id);
+              if (!candidate) return null;
+              const { account, member, quests } = candidate;
+              const name = nameOf(candidate);
+              const isAddressOnly = name === shortAddress(account);
+              const isPicked = chosen.includes(account);
+              const person = { quests, reputation: reputation.of(account) };
+              const content = {
+                item: {
+                  id: account,
+                  title: name,
+                  isTitleData: isAddressOnly,
+                  tag: member ? "Member" : undefined,
+                },
+                pick: {
+                  isPicked,
+                  onPick: () => onChange(toggleDelegate(chosen, account)),
+                },
+                media: (
+                  <AccountAvatar
+                    address={account}
+                    size={isCards ? "default" : "xs"}
+                    member={member}
+                  />
+                ),
+                children: (
+                  <CandidateProperties
+                    person={person}
+                    memberCount={memberCount}
+                    share={isPicked ? equalShareText(count) : undefined}
+                    isReading={isLoading || reputation.isLoading}
+                    isSummed={isCards}
+                  />
+                ),
+              };
+              return isCards ? (
+                <ItemCard
+                  {...content}
+                  subtitle={isAddressOnly ? undefined : shortAddress(account)}
+                  body={
+                    <PersonSummary
+                      reputation={person.reputation}
+                      isLoading={reputation.isLoading}
+                    />
+                  }
                 />
-              ))}
-            </ul>
+              ) : (
+                <ItemRow {...content} />
+              );
+            }}
+          </View>
+          {listedCount < matching.length && (
+            <div ref={end} aria-hidden className="h-24" />
           )}
-          {/* more cards are added as the end of the list comes into view */}
-          {more && <div ref={sentinel} aria-hidden className="h-24" />}
         </div>
       </div>
     </section>

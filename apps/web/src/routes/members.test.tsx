@@ -34,18 +34,16 @@ const claimOf = (account: Address, creator = M1) => ({
 });
 const claims = vi.fn<() => object>();
 vi.mock("@/members/members", () => ({ useMembershipClaims: () => claims() }));
-vi.mock("@/activity/activity-feed", () => ({
-  ActivityFeed: ({
-    title,
+vi.mock("@/activity/latest-activity", () => ({
+  LatestActivity: ({
     account,
     claimId,
   }: {
-    title: string;
     account: string;
     claimId?: string;
   }) => (
     <section>
-      <h2>{title}</h2>
+      <h2>Activity</h2>
       <p>What {account} did</p>
       <p>What was done on {claimId ?? "no claim"}</p>
     </section>
@@ -144,6 +142,21 @@ describe("Members, on the view", () => {
     expect(within(row).getByText("Voted on 4 quests")).toBeTruthy();
     expect(within(row).getByText("Governance")).toBeTruthy();
     expect(row.getAttribute("href")).toBe(`/members/${M1}`);
+  });
+
+  it("says more of them on a card, each thing once", async () => {
+    open("/members?layout=cards");
+    const card = await screen.findByRole("link", { name: /one\.box/ });
+    // their address, which tells them from another of the same name
+    expect(
+      within(card).getByText(`${M1.slice(0, 6)}…${M1.slice(-4)}`),
+    ).toBeTruthy();
+    expect(within(card).getAllByText(/^Trusted by 1/)).toHaveLength(1);
+    expect(within(card).getAllByText("Governance")).toHaveLength(1);
+    expect(within(card).getByText("Voted on 4 quests")).toBeTruthy();
+    // someone without a name is their address already
+    const nominee = screen.getByRole("link", { name: /0xC0c0/i });
+    expect(within(nominee).getAllByText(/0xC0c0/i)).toHaveLength(1);
   });
 
   it("offers to nominate someone in the composer, over this page", async () => {

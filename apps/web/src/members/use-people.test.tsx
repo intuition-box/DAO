@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { getAddress, type Address } from "viem";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePeople } from "./use-people";
 
@@ -8,6 +8,10 @@ const M = getAddress("0xa0a0000000000000000000000000000000000001");
 const V = getAddress("0xb0b0000000000000000000000000000000000002");
 const X = getAddress("0xc0c0000000000000000000000000000000000003");
 const read = vi.fn<(accounts: string[]) => void>();
+const votes = vi.hoisted(() => ({ isRead: true }));
+beforeEach(() => {
+  votes.isRead = true;
+});
 
 vi.mock("@/quests/standings", () => ({
   useQuestMembers: () => ({ members: [M], isLoading: false, error: null }),
@@ -25,8 +29,8 @@ vi.mock("@/delegation/use-delegate-candidates", () => ({
       },
     ],
     memberCount: 1,
+    hasVotes: votes.isRead,
     isLoading: false,
-    error: null,
   }),
 }));
 vi.mock("@/delegation/use-delegate-reputation", () => ({
@@ -74,5 +78,15 @@ describe("usePeople (ADR 0084)", () => {
       quests: 0,
       reputation: { names: { who: X } },
     });
+  });
+
+  it("counts no vote of anyone while the votes aren't read", () => {
+    votes.isRead = false;
+    const { result } = renderHook(() => usePeople([M, V, X]));
+    expect([M, V, X].map((a) => result.current.of(a).quests)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });

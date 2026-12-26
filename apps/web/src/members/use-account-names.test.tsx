@@ -55,4 +55,18 @@ describe("useAccountNames", () => {
     expect(other.current.hasName(BOB)).toBe(false);
     expect(other.current.nameOf(BOB)).toMatch(/^0x/);
   });
+
+  it("keeps the names it knows while someone new's is read", async () => {
+    const { result, rerender } = renderHook(({ who }) => useAccountNames(who), {
+      initialProps: { who: [ZET] },
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.nameOf(ZET)).toBe("zet.box"));
+    rerender({ who: [ZET, ANA] });
+    expect(result.current.nameOf(ZET)).toBe("zet.box");
+    expect(result.current.hasName(ANA)).toBe(false);
+    await waitFor(() => expect(result.current.nameOf(ANA)).toBe("ana.eth"));
+  });
 });

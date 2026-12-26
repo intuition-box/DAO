@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/misc";
 
 export interface UnreadDotProps {
-  /** Where it stands. */
+  /** Where it stands, and its size where there is little room. */
   className: string;
   /** What it means, for who can't see it, unless something else says it. */
   children?: ReactNode;

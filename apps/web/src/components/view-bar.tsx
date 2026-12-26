@@ -1,6 +1,5 @@
 import { useId } from "react";
 
-import type { Stage } from "@intuition-box/core/dao/stage";
 import { Button } from "@waveso/ui/button";
 import {
   InputGroup,
@@ -21,87 +20,82 @@ import {
   SelectValue,
 } from "@waveso/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@waveso/ui/toggle-group";
-import { Columns3, List, Search, SlidersHorizontal } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
+
+import { cn } from "@/lib/misc";
 
 import { VIEW_SEARCH } from "./use-view-keys";
-import { LIST_STAGES, type ViewItem, type ViewType } from "./view-items";
-import type { ViewState } from "./view-state";
+import type { ViewChoice, ViewOption } from "./view-choice";
 
-const LAYOUTS = [
-  { value: "list", label: "List", icon: List },
-  { value: "board", label: "Board", icon: Columns3 },
-] as const;
-
-/** The orders, as the menu lists them. */
-const ORDERS: ViewState["order"][] = ["next", "support", "members", "newest"];
-
-export interface ViewBarProps<T extends ViewItem> {
-  type: ViewType<T>;
-  view: ViewState;
-  onChange: (change: Partial<ViewState>) => void;
-  /** Whether anything can be the visitor's: a wallet is connected. */
-  hasWallet: boolean;
+export interface ViewBarProps {
+  /** What the view lists, in the plural, "quests". */
+  noun: string;
+  /** What it can be narrowed to first, one tab each: the stages, the types. */
+  tabs?: ViewChoice;
+  /** The words searched. */
+  q: string;
+  onSearch: (q: string) => void;
+  /** What one can type there, when it isn't only the words of what it lists. */
+  placeholder?: string;
+  /** What else it can be narrowed to, "Whose quests". */
+  filter?: ViewChoice;
+  /** What Display changes: how the view is laid out, grouped and ordered. */
+  display?: {
+    layout?: ViewChoice;
+    group?: ViewChoice;
+    order?: ViewChoice;
+  };
 }
 
-/** The controls above a view: its stage, its search, whose items, and how they are laid out. */
-export function ViewBar<T extends ViewItem>({
-  type,
-  view,
-  onChange,
-  hasWallet,
-}: ViewBarProps<T>) {
-  const orderId = useId();
-  const { noun } = type;
-  const stages: { value: Stage | "all"; label: string }[] = [
-    { value: "all", label: "All" },
-    ...LIST_STAGES.flatMap((value) => {
-      const named = type.stages[value];
-      return named ? [{ value, label: named.label }] : [];
-    }),
-  ];
-  // a content type with one stage leaves nothing to pick
-  const hasStages = stages.length > 2;
-  const mine: { value: ViewState["mine"]; label: string }[] = [
-    { value: null, label: "Everyone’s" },
-    { value: "proposed", label: type.mine.proposed },
-    { value: "backed", label: type.mine.backed },
-  ];
-  const orders = ORDERS.flatMap((value) => {
-    const label = type.orders[value];
-    return label ? [{ value, label }] : [];
-  });
+/** A button's own value, which can't be empty: the option for everything has none. */
+const valueOf = ({ value }: Pick<ViewOption, "value">) => value ?? "all";
+
+/** The option pressed. None when the current one is pressed again, which would leave nothing on. */
+const pick = (choice: ViewChoice, [pressed]: readonly string[]) => {
+  const option = choice.options.find((o) => valueOf(o) === pressed);
+  if (option) choice.onPick(option.value);
+};
+
+/** The controls above a view, the same for every one of them: its tabs, its search, its filter and its display. */
+export function ViewBar({
+  noun,
+  tabs,
+  q,
+  onSearch,
+  placeholder = `Search ${noun}…`,
+  filter,
+  display = {},
+}: ViewBarProps) {
+  const { layout, group, order } = display;
+  const rows = [group, order].filter((row) => row !== undefined);
   return (
     <div className="flex flex-col gap-3 @4xl:flex-row @4xl:items-center @4xl:justify-between">
-      {hasStages && (
-        // wider than a phone: the stages scroll sideways, out to the page's edges;
+      {tabs && (
+        // wider than a phone: the tabs scroll sideways, out to the page's edges;
         // the vertical padding leaves room for the focus ring
         <div className="-mx-4 -my-1 [scrollbar-width:none] overflow-x-auto px-4 py-1">
           <ToggleGroup
-            aria-label={`Stage of the ${noun}`}
+            aria-label={tabs.label}
             size="sm"
             spacing={1}
-            value={[view.stage ?? "all"]}
-            // pressing the current stage again would leave none: it stays on
-            onValueChange={([next]) => {
-              const stage = stages.find((s) => s.value === next)?.value;
-              if (stage) onChange({ stage: stage === "all" ? null : stage });
-            }}
+            value={[valueOf(tabs)]}
+            onValueChange={(pressed) => pick(tabs, pressed)}
           >
-            {stages.map((s) => (
-              <ToggleGroupItem key={s.value} value={s.value}>
-                {s.label}
+            {tabs.options.map((tab) => (
+              <ToggleGroupItem key={valueOf(tab)} value={valueOf(tab)}>
+                {tab.label}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
         </div>
       )}
 
-      {/* without the stages, the search starts the line and the rest ends it */}
+      {/* without the tabs, the search starts the line and the rest ends it */}
       <div
-        className={`flex flex-wrap items-center gap-2 ${hasStages ? "" : "@4xl:flex-1"}`}
+        className={`flex flex-wrap items-center gap-2 ${tabs ? "" : "@4xl:flex-1"}`}
       >
         <div
-          className={`min-w-32 flex-1 @4xl:w-52 @4xl:flex-none ${hasStages ? "" : "@4xl:mr-auto"}`}
+          className={`min-w-28 flex-1 @4xl:w-52 @4xl:flex-none ${tabs ? "" : "@4xl:mr-auto"}`}
         >
           <InputGroup size="sm">
             <InputGroupAddon>
@@ -110,83 +104,102 @@ export function ViewBar<T extends ViewItem>({
             <InputGroupInput
               {...VIEW_SEARCH}
               type="search"
-              placeholder={`Search ${noun}…`}
+              placeholder={placeholder}
               aria-label={`Search ${noun}`}
-              value={view.q}
-              onChange={(e) => onChange({ q: e.target.value })}
+              value={q}
+              onChange={(e) => onSearch(e.target.value)}
             />
           </InputGroup>
         </div>
 
-        {(hasWallet || view.mine) && (
-          <Select
-            items={mine}
-            value={view.mine}
-            onValueChange={(next) => onChange({ mine: next })}
-          >
-            <SelectTrigger size="sm" aria-label={`Whose ${noun}`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {mine.map((m) => (
-                <SelectItem key={m.label} value={m.value}>
-                  {m.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
+        {filter && <ChoiceSelect choice={filter} />}
 
-        <Popover>
-          <PopoverTrigger render={<Button variant="outline" size="sm" />}>
-            <SlidersHorizontal aria-hidden />
-            {/* on a phone the three controls share a line */}
-            <span className="sr-only @xl:not-sr-only">Display</span>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="flex w-64 flex-col gap-4">
-            <PopoverTitle className="sr-only">Display</PopoverTitle>
-            <ToggleGroup
-              aria-label="Layout"
-              variant="outline"
-              size="sm"
-              className="w-full"
-              value={[view.layout]}
-              onValueChange={([next]) => {
-                const layout = LAYOUTS.find((l) => l.value === next)?.value;
-                if (layout) onChange({ layout });
-              }}
-            >
-              {LAYOUTS.map(({ value, label, icon: Icon }) => (
-                <ToggleGroupItem key={value} value={value} className="flex-1">
-                  <Icon aria-hidden />
-                  {label}
-                </ToggleGroupItem>
+        {(layout || rows.length > 0) && (
+          <Popover>
+            <PopoverTrigger render={<Button variant="outline" size="sm" />}>
+              <SlidersHorizontal aria-hidden />
+              {/* on a phone the three controls share a line */}
+              <span className="sr-only @xl:not-sr-only">Display</span>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="flex w-72 flex-col gap-4">
+              <PopoverTitle className="sr-only">Display</PopoverTitle>
+              {layout && <LayoutToggle choice={layout} />}
+              {rows.map((row) => (
+                <DisplayRow key={row.label} choice={row} />
               ))}
-            </ToggleGroup>
-            <div className="flex items-center justify-between gap-3 text-sm text-muted">
-              <span id={orderId}>Order</span>
-              <Select
-                items={orders}
-                value={view.order}
-                onValueChange={(order) => {
-                  if (order) onChange({ order });
-                }}
-              >
-                <SelectTrigger size="sm" aria-labelledby={orderId}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {orders.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </PopoverContent>
-        </Popover>
+            </PopoverContent>
+          </Popover>
+        )}
       </div>
     </div>
+  );
+}
+
+function LayoutToggle({ choice }: { choice: ViewChoice }) {
+  return (
+    <ToggleGroup
+      aria-label={choice.label}
+      variant="outline"
+      size="sm"
+      className="w-full"
+      value={[valueOf(choice)]}
+      onValueChange={(pressed) => pick(choice, pressed)}
+    >
+      {choice.options.map(({ icon: Icon, ...option }) => (
+        <ToggleGroupItem
+          key={valueOf(option)}
+          value={valueOf(option)}
+          className="flex-1"
+        >
+          {Icon && <Icon aria-hidden />}
+          {option.label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** A line of Display, "Order", and what it is. */
+function DisplayRow({ choice }: { choice: ViewChoice }) {
+  const id = useId();
+  return (
+    <div className="flex items-center justify-between gap-3 text-sm text-muted">
+      <span id={id}>{choice.label}</span>
+      <ChoiceSelect choice={choice} labelledBy={id} />
+    </div>
+  );
+}
+
+function ChoiceSelect({
+  choice: { label, value, options, onPick },
+  labelledBy,
+}: {
+  choice: ViewChoice;
+  /** The words beside it that say what it picks, by their ID; its own label without them. */
+  labelledBy?: string;
+}) {
+  return (
+    <Select items={options} value={value} onValueChange={onPick}>
+      <SelectTrigger
+        size="sm"
+        aria-label={labelledBy ? undefined : label}
+        aria-labelledby={labelledBy}
+        // a filter shares its line with the search and Display, on a phone too:
+        // a longer name, a quest's, is cut there
+        className={cn(
+          "*:data-[slot=select-value]:block *:data-[slot=select-value]:truncate",
+          !labelledBy && "max-w-42 @xl:max-w-72",
+        )}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={valueOf(option)} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

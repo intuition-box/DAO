@@ -20,7 +20,7 @@ export default [
   route("propose", "routes/propose.tsx"), // moved into the composer: on to /?new=quest
   route("schedule", "routes/schedule-redirect.ts"), // done on the quest's page now: on to it, or to the proposals
   route("treasury", "routes/treasury.tsx"), // the DAO's two Safes on Ethereum
-  route("vote-list", "routes/vote-list.tsx"), // every claim, to vote on
+  route("vote-list", "routes/vote-list-redirect.ts"), // every claim to vote on, gone: on to the quests
 
   ...prefix("budget", [
     index("routes/budget.tsx"), // the monthly budget, and the lines members back

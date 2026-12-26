@@ -143,6 +143,13 @@ describe("The quests", () => {
     expect(screen.getByText("None right now.")).toBeTruthy();
   });
 
+  it("shows what each quest asks for on cards, under its stage", () => {
+    renderAt("?layout=cards");
+    // no empty stage, which a board keeps for its columns
+    expect(headings()).toEqual(["Live1", "Proposed2", "Ended1"]);
+    expect(titles()).toHaveLength(4);
+  });
+
   it("searches as one types, and offers to clear a search that finds nothing", () => {
     renderAt();
     const field = screen.getByRole("searchbox", { name: "Search quests" });
@@ -150,6 +157,12 @@ describe("The quests", () => {
     expect(headings()).toEqual(["Live1"]);
     fireEvent.change(field, { target: { value: "nothing like it" } });
     expect(screen.getByText("No quests match")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear the filters" }));
+    expect(headings()).toHaveLength(3);
+  });
+
+  it("clears the filter and the stage with the search", () => {
+    renderAt("?stage=ended&mine=backed&q=map", ME);
     fireEvent.click(screen.getByRole("button", { name: "Clear the filters" }));
     expect(headings()).toHaveLength(3);
   });

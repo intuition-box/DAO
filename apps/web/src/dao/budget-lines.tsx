@@ -43,6 +43,7 @@ export function BudgetLines({ userAddress }: BudgetLinesProps) {
       type={CLAIM_VIEW.budgetLine}
       items={items}
       isLoading={isLoading}
+      isSection
       me={userAddress}
       href={(line) => claimHref("budgetLine", line.id)}
       peek={(id) => <BudgetLinePage id={id} userAddress={userAddress} />}

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setSingleKeys } from "@/lib/single-keys";
 
 import { Composer } from "./composer";
+import { useComposerHref } from "./use-composer-href";
 
 // each has its own tests, and reaches the wallet and the graph
 vi.mock("@/quests/propose-quest-form", () => ({
@@ -23,10 +24,10 @@ const Address = () => {
   const { pathname, search } = useLocation();
   return <output>{pathname + search}</output>;
 };
-const open = (page = <p>Any page</p>) =>
+const open = (page = <p>Any page</p>, at = "/values?q=open") =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={["/values?q=open"]}>
+      <MemoryRouter initialEntries={[at]}>
         {page}
         <Address />
         <Composer />
@@ -67,5 +68,21 @@ describe("C", () => {
     open();
     expect(press("c")).toBe(false);
     expect(address()).toBe("/values?q=open");
+  });
+});
+
+describe("The composer over a page narrowed to a quest", () => {
+  const NewEntry = () => <a href={useComposerHref("entry", "0xq2")}>Enter</a>;
+
+  it("leaves it as it was, once closed", () => {
+    open(<NewEntry />, "/delegations?quest=0xq1&layout=cards");
+    // the quest an entry goes to is another matter
+    expect(screen.getByText("Enter").getAttribute("href")).toBe(
+      "/delegations?quest=0xq1&layout=cards&new=entry&to=0xq2",
+    );
+    press("c");
+    expect(address()).toBe("/delegations?quest=0xq1&layout=cards&new=quest");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(address()).toBe("/delegations?quest=0xq1&layout=cards");
   });
 });

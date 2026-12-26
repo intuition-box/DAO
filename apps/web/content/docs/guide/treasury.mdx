@@ -16,35 +16,41 @@ The signers and the number needed can change on-chain. The page reads them from 
 
 ## What the page shows
 
-| Part             | What it shows                                                                                                                            |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| "Read on"        | The day and minute, in UTC, the figures were put together.                                                                               |
-| Three figures    | "Total held", then what each Safe holds, in dollars.                                                                                     |
-| A card per Safe  | Its role, its address, a link "Open in the Safe app", its signers under a heading such as "2 of 4 signers", and its "Holdings".          |
-| Recent transfers | The 25 most recent transfers of both Safes, newest first. When there are more, a line under the table says how many the page leaves out. |
+| Part                | What it shows                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Read on"           | The day and minute, in UTC, the figures were put together.                                                                                                                            |
+| Three figures       | "Total held", then what each Safe holds, in dollars.                                                                                                                                  |
+| How the money flows | The path from the funder to the people paid every month. Each Safe has a card with its role, its address, how many signers a transfer needs, its holdings and a way to its transfers. |
+| Transfers           | Everything the two Safes received, paid and moved, by month.                                                                                                                          |
 
-Signers are shown as addresses, with no names. Every address links to its page on Etherscan, and every transfer to its transaction.
+Every address links to its page on Etherscan, and every transfer to its transaction.
 
 ### Holdings
 
-A table of each token the Safe holds, with its amount, its value in dollars and a total.
+Each token the Safe holds, with its amount, and its total in dollars at the top of the card.
 
 - Only ETH, USDC, USDT and DAI are counted.
 - A stablecoin counts for $1. ETH counts at its current price in dollars.
 - Any other token in a Safe is not shown and not counted.
 
-### Recent transfers
+### Transfers
 
-| Column       | Meaning                                                 |
-| ------------ | ------------------------------------------------------- |
-| Date (UTC)   | The day the transaction was executed.                   |
-| Safe         | Operations or Treasury.                                 |
-| Direction    | "In", "Out" or "Internal".                              |
-| Amount       | The amount and the token, with a plus or a minus sign.  |
-| Counterparty | The other address. The other Safe is shown by its name. |
-| Transaction  | A link to the transaction on Etherscan.                 |
+The list works as the [list of the quests](/docs/guide#find-a-quest) does, with the transfers under their month. The bar of a month says what entered the DAO that month and what left it.
 
-"Internal" is a transfer between the two Safes, such as a refill of Operations. It is shown once, on the sending Safe's row, and counts as neither money in nor money out.
+| Line              | What happened                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| Money in          | A Safe received money.                                                                                 |
+| Payment           | A Safe paid someone. The line starts with the note the signers wrote, when they wrote one.             |
+| Stream            | What a module of the Safe paid someone over the month, little by little. Press it to see each payment. |
+| Internal transfer | One Safe sent money to the other.                                                                      |
+| Swap              | A Safe gave one token for another. Both sides are on the one line.                                     |
+
+- An internal transfer and a swap are neither money in nor money out, so no total counts them.
+- **Received**, **Paid out** and **Moved** keep one side of it, and the menu beside the search keeps one Safe.
+- The search finds a transfer by its note, by the name or the address of the other side, or by its token.
+- While you search or filter, the bar of a month counts only the lines under it. Search for someone, and each month says what they were paid.
+- A total is in dollars, with ETH at today's price, in past months too. A month the page cannot read in full has none.
+- Press a line to open its transaction on Etherscan, and point at it for the exact time. The days and the months are in UTC.
 
 ## What the page leaves out
 
@@ -55,12 +61,12 @@ A table of each token the Safe holds, with its amount, its value in dollars and 
   history. A token counts by its contract address, never by the name it claims.
 </Callout>
 
-- **Older transfers.** Only each Safe's latest transfers are read. When that cuts the history short, the page says "Transfers before" a date "are not read here".
-- **Fresh figures.** The server keeps the balances, the signers and the ETH price for five minutes, and the transfers for 30 minutes. "Read on" gives the time.
+- **Older transfers.** When a Safe's history is too long to read whole, the page says "Transfers before" a date "are not read here".
+- **Fresh figures.** The server keeps the balances, the signers and the ETH price for five minutes, and the transfers for an hour. "Read on" gives the time.
 - **What could not be read.** When a balance, a signer list, the ETH price or a Safe's transfers cannot be read, a notice "Some of this page could not be read" says which. Without an ETH price, ETH is counted at $0.
 
 ## What members decide about it
 
 Nothing on this page. Transfers are signed by the Safes' signers. Members signal how the monthly funding should be split on the [Budget](/docs/guide/budget) page, and that signal moves no money.
 
-Sources: `spec/plan/dao-app.md` (D11), `apps/web/src/routes/treasury.tsx`, `apps/web/src/treasury/safe-card.tsx`, `apps/web/src/treasury/transfers-table.tsx`, `apps/web/src/treasury/treasury.server.ts`, `apps/web/src/treasury/format.ts`, `packages/core/src/treasury/safes.ts`, `packages/core/src/treasury/holdings.ts`, `packages/core/src/treasury/transfers.ts`.
+Sources: `spec/plan/dao-app.md` (D11), `apps/web/src/routes/treasury.tsx`, `apps/web/src/treasury/safe-card.tsx`, `apps/web/src/treasury/transfers.tsx`, `apps/web/src/treasury/transfer-row.tsx`, `apps/web/src/treasury/treasury.server.ts`, `apps/web/src/treasury/format.ts`, `packages/core/src/treasury/safes.ts`, `packages/core/src/treasury/holdings.ts`, `packages/core/src/treasury/transfers.ts`, `packages/core/src/treasury/transfer-lines.ts`, ADR 0180.

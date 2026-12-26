@@ -1,10 +1,11 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import type { Hex } from "viem";
 
-import { ActivityFeed } from "@/activity/activity-feed";
+import { HistoryTab } from "@/activity/history-tab";
 import { shortAddress } from "@/components/account";
+import { PageHeader } from "@/components/page-header";
 import { AccountSetup } from "@/delegation/account-setup";
 import { MyDelegates } from "@/delegation/my-delegates";
 import { useAccountSetup } from "@/delegation/use-account-setup";
@@ -18,6 +19,7 @@ import { useMyDelegations } from "@/delegation/use-my-delegations";
 import { VoicesICarry } from "@/delegation/voices-i-carry";
 import { useCurveId } from "@/intuition/multivault";
 import { pageMeta } from "@/lib/page-meta";
+import { useArrival } from "@/lib/use-arrival";
 import { useAuth } from "@/lib/use-auth";
 import { useAccountNames } from "@/members/use-account-names";
 import { ControlDashboard } from "@/profile/control-dashboard";
@@ -53,6 +55,9 @@ export default function Profile() {
   const { address, authenticated, ready, login } = useAuth();
   const [params, setParams] = useSearchParams();
   const { hash } = useLocation();
+  // the way to one account, from the top bar, opens on it
+  const content = useRef<HTMLDivElement>(null);
+  useArrival(content);
   const tab = profileTabOf(params.get("tab"));
   const selectTab = useCallback(
     (next: ProfileTab) =>
@@ -101,14 +106,11 @@ export default function Profile() {
 
   return (
     <div className="w-full py-6">
-      <h1 className="text-3xl font-semibold tracking-tight text-contrast">
-        Profile
-      </h1>
-      <p className="mt-2 max-w-prose text-base leading-relaxed text-muted">
+      <PageHeader title="Profile">
         Your accounts and who controls them, the people who vote for you when
         you don’t, the voices others gave you, and your history. Your own vote
         stays on each quest’s page.
-      </p>
+      </PageHeader>
 
       {/* a wallet known from the last visit is shown while it reconnects, not asked to connect again */}
       {!address || (ready && !authenticated) ? (
@@ -130,7 +132,7 @@ export default function Profile() {
           is not deployed here.
         </p>
       ) : (
-        <div className="mt-8">
+        <div ref={content} className="mt-8">
           <ProfileTabs active={tab} onSelect={selectTab}>
             <ProfilePanel tab="accounts">
               <div className="space-y-6">
@@ -216,7 +218,7 @@ export default function Profile() {
               </section>
             </ProfilePanel>
             <ProfilePanel tab="history">
-              <ActivityFeed title="History" account={address} />
+              <HistoryTab account={address} />
             </ProfilePanel>
           </ProfileTabs>
         </div>

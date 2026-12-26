@@ -12,25 +12,29 @@ import { useQuestMembers } from "@/quests/standings";
 
 import { useAccountNames } from "./use-account-names";
 
-/** What the onboarding's delegate card shows of a person (ADR 0084). */
+/** What the lists and the cards of people show of each. */
 export type Person = {
   account: Address;
   name: string;
   member: boolean;
-  /** Quests the account voted on. */
-  quests: number;
+  /** Quests the account voted on; undefined while the votes aren't read, or when they can't be. */
+  quests?: number;
   reputation: DelegateReputation;
 };
 
 /**
- * Everything a list of person cards needs, read once for the whole list
+ * Everything a list of people needs, read once for the whole list
  * (ADR 0084): the reads the onboarding's choice makes (candidates for the
  * votes and Atlas labels, the reputation for Atlas and the voices carried,
  * the Intuition names), shared through their query cache.
  */
 export function usePeople(accounts: readonly Address[]) {
   const { members } = useQuestMembers();
-  const { candidates, isLoading: loadingVotes } = useDelegateCandidates();
+  const {
+    candidates,
+    hasVotes,
+    isLoading: loadingVotes,
+  } = useDelegateCandidates();
   const memberKey = members.join(",");
   // stable while the member list is: the reputation's counts derive from it
   const isMember = useCallback(
@@ -53,7 +57,7 @@ export function usePeople(accounts: readonly Address[]) {
       account,
       name: accountName(candidate?.label) ?? names.nameOf(account),
       member: isMember(account),
-      quests: candidate?.quests ?? 0,
+      quests: hasVotes ? (candidate?.quests ?? 0) : undefined,
       reputation: reputation.of(account),
     };
   };

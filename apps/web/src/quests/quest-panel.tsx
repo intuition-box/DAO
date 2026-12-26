@@ -18,6 +18,7 @@ import { useNow } from "@/lib/use-now";
 import { useAccountNames } from "@/members/use-account-names";
 
 import { LaterDates } from "./later-dates";
+import { LeftStakes } from "./left-stakes";
 import { formatDays } from "./quest-dates";
 import { QuestPhaseNote } from "./quest-phase-note";
 import { formatReward, type QuestReward } from "./reward";
@@ -93,6 +94,9 @@ export function QuestPanel({
       )}
       {stage === "proposed" && (
         <Support questId={quest.term_id} userAddress={userAddress} />
+      )}
+      {userAddress && (
+        <LeftStakes quest={quest} stage={stage} userAddress={userAddress} />
       )}
       {(stage === "live" || stage === "ended") && (
         <ItemProperty label="Entries">

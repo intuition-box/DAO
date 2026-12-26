@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, type FormEvent, type ReactNode } from "react";
 
 import { Triple } from "@intuition-box/ui/triple";
 import { Button } from "@waveso/ui/button";
@@ -8,11 +8,14 @@ import { fmtTrust } from "@/components/amount";
 import { AmountInput } from "@/components/amount-input";
 import { Field } from "@/components/forms";
 
-import { RedeemStakeModal } from "./redeem-stake-modal";
+import type { HeldStake } from "./held-stake";
+import { RedeemStake } from "./redeem-stake";
 import { ClaimPosition, type ClaimSide, type VoteItem } from "./types";
 
 export interface OneClaimFormProps {
   item: VoteItem;
+  /** What the visitor holds on it. */
+  held: HeldStake | null;
   /** The side picked, or held; null until the visitor picks one. */
   side: ClaimSide | null;
   onSideChange: (side: ClaimSide) => void;
@@ -57,6 +60,7 @@ const SIDES = [
  */
 export function OneClaimForm({
   item,
+  held,
   side,
   onSideChange,
   amount,
@@ -72,9 +76,6 @@ export function OneClaimForm({
   onRedeemed,
 }: OneClaimFormProps) {
   const id = useId();
-  const [isRedeeming, setIsRedeeming] = useState(false);
-  const held = BigInt(item.userPosition ?? "0");
-  const isHeldFor = item.positionDirection === ClaimPosition.claimFor;
   const stakes = {
     for: { wei: item.tvlFor, accounts: item.numPositionsFor },
     against: { wei: item.tvlAgainst, accounts: item.numPositionsAgainst },
@@ -160,35 +161,24 @@ export function OneClaimForm({
       </form>
 
       {note && <p className="mt-3 text-sm text-warning">{note}</p>}
-      {held > 0n && (
-        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted">
+      {held && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted">
           <span>
             You hold{" "}
-            <span className="text-contrast tabular-nums">{fmtTrust(held)}</span>{" "}
-            {isHeldFor ? "FOR" : "AGAINST"}.
+            <span className="text-contrast tabular-nums">
+              {fmtTrust(held.wei)}
+            </span>{" "}
+            {held.side === ClaimPosition.claimFor ? "FOR" : "AGAINST"}.
           </span>
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={isSubmitting}
-            onClick={() => setIsRedeeming(true)}
-          >
-            Redeem now
-          </Button>
-        </p>
+          <RedeemStake
+            stake={held}
+            userAddress={userAddress}
+            isDisabled={isSubmitting}
+            onRedeemed={onRedeemed}
+          />
+        </div>
       )}
       <div className="mt-4 empty:hidden">{operations}</div>
-
-      <RedeemStakeModal
-        isOpen={isRedeeming}
-        onClose={() => setIsRedeeming(false)}
-        termId={isHeldFor ? item.id : item.counterTermId}
-        maxStakeWei={held}
-        userAddress={userAddress}
-        totalShares={item.userShares ?? "0"}
-        currency={item.currency}
-        onRedeemed={onRedeemed}
-      />
     </>
   );
 }

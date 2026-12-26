@@ -25,8 +25,6 @@ The app shows what people do to the things members decide, as it happens on chai
 | "Activity" on a person's page              | What they did in the DAO, and who nominated, approved and backed them |
 | "History" tab of your **Profile**          | What you did, and the votes cast for you or by you as a delegate      |
 
-The Activity page keeps the type in its address, so you can share it. `/activity?type=values` opens on the values.
-
 <Accordions>
 <Accordion title="The badge beside the title, how fresh the list is">
 
@@ -39,6 +37,18 @@ The Activity page keeps the type in its address, so you can share it. `/activity
 
 </Accordion>
 </Accordions>
+
+## Find a line
+
+The Activity page and your History work as the [list of the quests](/docs/guide#find-a-quest) does.
+
+- Press the bar of a day to fold it.
+- The search finds a person by name or address, and anything a line is about by its name.
+- **Display** puts the lines under the people who did them, in place of the days.
+- Press a line to open what it is about. A line about several things unfolds onto them.
+- Point at a line and press Space, or press the button at its end, to look at what it is about in a panel beside the list. `J` and `K` go from one line to the next.
+
+The page's address keeps all of it but the days you folded, so a link shares what you see. `/activity?type=values` opens on the values.
 
 ## What a line means
 
@@ -57,7 +67,7 @@ The Activity page keeps the type in its address, so you can share it. `/activity
 
 - On an item's own page the line doesn't repeat its name. It says "this value", or "them" on a person's page.
 - In your History, a line about you says "You".
-- A person's name opens their page, and a green ring around their face means they are a member. The time opens the transaction in the block explorer.
+- A person's name opens their page, and a green ring around their face means they are a member. The time opens the transaction in the block explorer. While you point at the line, an arrow stands in its place.
 - The amount is what the stake moved, or what was staked while proposing.
 - The end of a quest is the one line nobody did. Its winners are the [results at the close](/docs/guide/results), and its time leads to them. When the app can't read that vote, the line only says that the quest ended.
 
@@ -110,7 +120,7 @@ The line reads "_delegate_ cast 2 voices in _quest_ for _owner_ and _owner_". A 
 
 ## The role filters of your History
 
-Four filters sort the same list by the role your wallet played.
+Four filters above your History keep the lines by the role your wallet played.
 
 | Filter          | What it keeps                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------ |
@@ -123,9 +133,9 @@ Four filters sort the same list by the role your wallet played.
 - The other lists have no such filters, because they are about every account.
 
 <Callout type="info">
-  The filters work on the last 50 events of your History; they are not a search.
-  A line at the very end of the list can show fewer votes than its transaction
-  holds. Its time opens the whole transaction.
+  The filters and the search go through the last 50 events of your History, and
+  the last 100 on the Activity page. A line at the very end of the list can show
+  fewer votes than its transaction holds. Its time opens the whole transaction.
 </Callout>
 
 ## Activity charts on a quest
@@ -136,4 +146,4 @@ The page of a running or ended quest has a "Participation" section built from th
 - A chart of the activity over the session.
 - A chart of each entry's share of the members' vote over time.
 
-Sources: ADR 0020, ADR 0023, ADR 0024, ADR 0025, ADR 0096, ADR 0170, ADR 0172, `spec/plan/profile.md`, `packages/core/src/dao/activity.ts`, `packages/core/src/delegation/history-casts.ts`, `apps/web/src/activity/activity-feed.tsx`, `apps/web/src/activity/activity-row.tsx`, `apps/web/src/activity/activity-page.tsx`, `apps/web/src/activity/item-activity.tsx`, `apps/web/src/activity/use-activity-feed.ts`, `apps/web/src/quests/quest-participation.tsx`, `apps/web/src/routes/profile.tsx`.
+Sources: ADR 0020, ADR 0023, ADR 0024, ADR 0025, ADR 0096, ADR 0170, ADR 0172, ADR 0180, `spec/plan/profile.md`, `packages/core/src/dao/activity.ts`, `packages/core/src/delegation/history-casts.ts`, `apps/web/src/activity/activity-view.tsx`, `apps/web/src/activity/activity-line.ts`, `apps/web/src/activity/activity-row.tsx`, `apps/web/src/activity/activity-page.tsx`, `apps/web/src/activity/history-tab.tsx`, `apps/web/src/activity/latest-activity.tsx`, `apps/web/src/activity/use-activity-feed.ts`, `apps/web/src/quests/quest-participation.tsx`, `apps/web/src/routes/profile.tsx`.

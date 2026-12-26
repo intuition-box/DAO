@@ -17,7 +17,7 @@ export interface MemberItem extends ViewItem {
 /** The accounts with a name first, then by the quests they voted on, then by name. */
 const mostActive: Compare<MemberItem> = (a, b) =>
   Number(!!a.isTitleData) - Number(!!b.isTitleData) ||
-  b.person.quests - a.person.quests ||
+  (b.person.quests ?? 0) - (a.person.quests ?? 0) ||
   a.title.localeCompare(b.title);
 
 /**

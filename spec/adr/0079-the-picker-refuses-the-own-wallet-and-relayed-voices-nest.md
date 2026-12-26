@@ -1,6 +1,6 @@
 # 0079 — The picker refuses the own wallet, and relayed voices nest under their carrier
 
-**Status:** Accepted (user, 2026-12-08)
+**Status:** Accepted (user, 2026-12-08), amended by 0180 for how the relayed voices show
 **Date:** 2026-12-08
 **Details:** `apps/quest/app/components/profile/MyDelegates.tsx`,
 `apps/quest/app/components/profile/VoicesICarry.tsx`, `apps/quest/app/lib/delegation/voice-tree.ts`;

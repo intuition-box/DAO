@@ -9,7 +9,8 @@ import { VOTING_ACCOUNT_ID } from "@/profile/control-dashboard";
 /**
  * The header's low-balance badge (spec/plan/voting-account.md "Decided" 4):
  * shown while the voting account covers fewer than three casts at the total
- * per quest, linking to the voting account on the profile page.
+ * per quest, linking to the voting account on the profile page. A bar too
+ * narrow for it, a phone's, has a dot on the wallet button in its place.
  */
 export function LowBalanceBadge() {
   const budget = useDelegationBudget();
@@ -18,6 +19,7 @@ export function LowBalanceBadge() {
     // outlined, with the warning in its dot: the words keep full contrast in both themes
     <Badge
       variant="outline"
+      className="@max-xl:hidden"
       render={
         <Link
           to={`/profile#${VOTING_ACCOUNT_ID}`}

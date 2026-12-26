@@ -11,27 +11,31 @@ import { useRested } from "@/lib/use-rested";
 
 import { ButtonLink } from "./button-link";
 import { PeekContext } from "./peek-context";
-import { PEEK_PANEL, stepFrom } from "./use-view-keys";
+import { usePeekedPage } from "./peeked-page-context";
+import { PEEK_PAGE, PEEK_PANEL, stepFrom } from "./use-view-keys";
+import type { ViewEntry } from "./view-groups";
 
 /** How long J or K rest before the panel follows: held down, they don't read every item on the way. */
 const REST_MS = 150;
 
-export interface PeekedItem {
-  id: string;
+export interface PeekedItem<T extends ViewEntry> {
+  item: T;
   title: string;
   /** Its page. */
   href: string;
 }
 
-export interface PeekProps {
-  /** The item in it; none while it is closed. */
-  item?: PeekedItem;
-  /** The items of its view, by ID, in their order. */
+export interface PeekProps<T extends ViewEntry> {
+  /** What is in it; nothing while it is closed. */
+  peeked?: PeekedItem<T>;
+  /** The items its view shows, by ID, in their order: the arrows go through them. */
   order: readonly string[];
+  /** The same with the ones it doesn't show yet, to say where an item stands. */
+  all: readonly string[];
   onPeek: (id: string) => void;
   onClose: () => void;
-  /** What it shows of an item, by its ID: its page. */
-  children: (id: string) => ReactNode;
+  /** What it shows of an item: its page. */
+  children: (item: T) => ReactNode;
 }
 
 /**
@@ -40,34 +44,52 @@ export interface PeekProps {
  * the arrows scroll it and Tab enters it. J, K and the other keys are the
  * view's (use-view-keys.ts).
  */
-export function Peek({ item, order, onPeek, onClose, children }: PeekProps) {
+export function Peek<T extends ViewEntry>({
+  peeked,
+  order,
+  all,
+  onPeek,
+  onClose,
+  children,
+}: PeekProps<T>) {
   const isHydrated = useHydrated();
   const panel = useRef<HTMLElement>(null);
   // closed, it keeps what it had: it leaves with it, and an amount typed there waits
-  const [latest, setLatest] = useState(item);
-  if (item && item !== latest) setLatest(item);
-  const shown = useRested(latest?.id, REST_MS);
-  const id = item?.id;
+  const [latest, setLatest] = useState(peeked);
+  if (peeked && peeked !== latest) setLatest(peeked);
+  const shownId = useRested(latest?.item.id, REST_MS);
+  // under that ID: the one before, while a held key goes on
+  const [shown, setShown] = useState(latest);
+  if (latest && latest.item.id === shownId && latest !== shown)
+    setShown(latest);
+  const id = peeked?.item.id;
 
   useEffect(() => {
     if (!id || panel.current?.contains(document.activeElement)) return;
     panel.current?.focus({ preventScroll: true });
     // what had the focus may have left with the item before
-  }, [id, shown]);
+  }, [id, shownId]);
   useEffect(() => {
     if (panel.current) panel.current.scrollTop = 0;
-  }, [shown]);
+  }, [shownId]);
 
-  if (!isHydrated || !latest || !shown) return null;
-  const at = order.indexOf(latest.id);
-  const previous = stepFrom(order, latest.id, -1);
-  const next = stepFrom(order, latest.id, 1);
+  const tellPage = usePeekedPage();
+  const seen = id && shown ? shown.href : "";
+  useEffect(() => {
+    tellPage(seen);
+    return () => tellPage("");
+  }, [tellPage, seen]);
+
+  if (!isHydrated || !latest || !shownId || !shown) return null;
+  const at = all.indexOf(latest.item.id);
+  const previous = stepFrom(order, latest.item.id, -1);
+  const next = stepFrom(order, latest.item.id, 1);
   return createPortal(
     <aside
       {...PEEK_PANEL}
       ref={panel}
       tabIndex={-1}
-      hidden={!item}
+      hidden={!peeked}
       aria-label={latest.title}
       className="fixed inset-0 z-40 scrollbar-thin overflow-y-auto overscroll-contain bg-foundation transition-[opacity,translate,display] transition-discrete duration-(--duration-lg) ease-(--ease) focus-visible:outline-hidden sm:inset-y-2 sm:right-2 sm:left-auto sm:w-[clamp(22rem,45vw,32rem)] sm:rounded-lg sm:border sm:border-edge sm:shadow-lg starting:translate-x-(--offset-lg) starting:opacity-0 [&[hidden]]:translate-x-(--offset-lg) [&[hidden]]:opacity-0"
     >
@@ -94,10 +116,11 @@ export function Peek({ item, order, onPeek, onClose, children }: PeekProps) {
             className="ml-1 text-sm text-muted tabular-nums"
           >
             <span className="sr-only">{latest.title}, </span>
-            {at + 1} of {order.length}
+            {at + 1} of {all.length}
           </p>
         )}
         <ButtonLink
+          {...PEEK_PAGE}
           to={latest.href}
           variant="ghost"
           size="sm"
@@ -108,8 +131,8 @@ export function Peek({ item, order, onPeek, onClose, children }: PeekProps) {
         <PeekButton label="Close" shortcut="Esc" icon={X} onClick={onClose} />
       </div>
       {/* what is inside lays out by the panel's width, as on a page of its own */}
-      <div key={shown} className="@container p-5">
-        <PeekContext value>{children(shown)}</PeekContext>
+      <div key={shownId} className="@container p-5">
+        <PeekContext value>{children(shown.item)}</PeekContext>
       </div>
     </aside>,
     document.body,

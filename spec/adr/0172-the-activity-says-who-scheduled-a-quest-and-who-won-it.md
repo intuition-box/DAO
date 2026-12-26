@@ -5,7 +5,7 @@
 **Extends:** 0170 (the activity is the DAO's, one line per action)
 **Details:** `packages/core/src/dao/activity.ts` (`datesOf`, `questActivity`),
 `apps/web/src/activity/use-activity-feed.ts`, `apps/web/src/activity/activity-row.tsx`,
-`apps/web/src/activity/activity-feed.tsx`, `useQuestAtClose` in `apps/web/src/quests/use-quest-outcome.ts`,
+`apps/web/src/activity/activity-line.ts`, `useQuestAtClose` in `apps/web/src/quests/use-quest-outcome.ts`,
 `useEndedQuests` in `apps/web/src/quests/use-quests.ts`
 
 ## Context

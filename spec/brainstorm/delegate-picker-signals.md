@@ -107,7 +107,8 @@ follows it, interacted with it and collaborates with it, then every skill and to
 have, each with who endorses and who opposes it. A skill or tool only the delegate holds is shown as
 its own claim. Governance stays first among the skills. Lists show the first 12 names. The picker's
 compact line adds followers and the number of skills. Since 2026-12-23 the names are in the one
-detailed view of a person, opened with "See who" (ADR 0143). Predicates read: `trusts`, `follows`,
+detailed view of a person (ADR 0143), opened with "See who" in "My delegates", and since 2026-12-26 by a
+peek beside the people one picks (ADR 0180). Predicates read: `trusts`, `follows`,
 `interacted with`, `collaborates with`, `is skilled in`, `uses` (ids in `atlas-signals.ts`).
 
 Decided (user, 2026-12-08): Atlas's attestations are read on **both** Intuition networks and

@@ -6,6 +6,7 @@ import { formatEther } from "viem";
 import { LOCALE } from "@/lib/locale";
 
 import { fmtTrust } from "./amount";
+import { PartBar } from "./part-bar";
 
 export interface SupportBarProps {
   /** Undefined while the stakes are read, null when they can't be. */
@@ -62,16 +63,7 @@ export function SupportBar({ support }: SupportBarProps) {
 function Stakes({ support }: { support: Support }) {
   return (
     <>
-      <span
-        aria-hidden
-        className="flex h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-warning @2xl:w-12"
-      >
-        <span
-          className="bg-primary"
-          // computed at runtime from the stakes, so an inline style (CLAUDE.md)
-          style={{ width: `${forPercent(support)}%` }}
-        />
-      </span>
+      <PartBar percent={forPercent(support)} rest="against" />
       {/* where both sides don't fit, as in an item's panel, the second goes under the first */}
       <span
         className="whitespace-normal tabular-nums"

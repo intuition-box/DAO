@@ -3,13 +3,12 @@ import { data, isRouteErrorResponse, useRouteError } from "react-router";
 import { getAddress, isAddress } from "viem";
 
 import { shortAddress } from "@/components/account";
-import { ButtonLink } from "@/components/button-link";
 import { ErrorPage } from "@/components/error-page";
 import { PageTitle } from "@/components/page-title";
-import { ViewNote } from "@/components/view";
 import { getUser } from "@/lib/auth.server";
 import { itemMeta } from "@/lib/page-meta";
 import { skipQueryChanges } from "@/lib/skip-query-changes";
+import { NoOneHere } from "@/members/no-one-here";
 import { PersonPage } from "@/members/person-page";
 
 import type { Route } from "./+types/member";
@@ -52,12 +51,7 @@ export function ErrorBoundary() {
     <div className="w-full py-6">
       <PageTitle name="Members" />
       <h1 className="sr-only">Members</h1>
-      <ViewNote title="No one at this address">
-        <p>A wallet address is 0x followed by 40 characters.</p>
-        <ButtonLink to="/members" variant="outline" className="mt-4">
-          See the members
-        </ButtonLink>
-      </ViewNote>
+      <NoOneHere />
     </div>
   );
 }

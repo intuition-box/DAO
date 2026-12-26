@@ -16,6 +16,8 @@ export const handleSliderChange = (
   sliderValues: { [key: string]: number },
   setSliderValues: Dispatch<SetStateAction<{ [key: string]: number }>>,
 ) => {
+  // a commit of the share already set moves nothing: any notice stays
+  if (value === sliderValues[id]) return;
   // the absolute values of the other sliders
   const otherValuesSum = Object.entries(sliderValues)
     .filter(

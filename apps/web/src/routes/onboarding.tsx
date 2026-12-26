@@ -1,5 +1,6 @@
 import { useNavigate, useSearchParams } from "react-router";
 
+import { PageHeader } from "@/components/page-header";
 import { pageMeta } from "@/lib/page-meta";
 import { useAuth } from "@/lib/use-auth";
 import { ChooseDelegates } from "@/onboarding/choose-delegates";
@@ -41,9 +42,7 @@ export default function Onboarding() {
 
   return (
     <div className="w-full py-6">
-      <h1 className="text-3xl font-semibold tracking-tight text-contrast">
-        Get started
-      </h1>
+      <PageHeader title="Get started" />
       <ol
         className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-2 text-sm"
         aria-label="Steps"

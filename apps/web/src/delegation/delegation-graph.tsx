@@ -2,16 +2,15 @@ import { useMemo, useState } from "react";
 
 import {
   buildDelegationGraph,
+  shareOf,
   type GraphEdge,
   type GraphLink,
   type GraphNode,
 } from "@intuition-box/core/delegation/delegation-graph";
 import { INTUITION } from "@intuition-box/core/intuition/network";
-import { NoValue } from "@intuition-box/ui/no-value";
 import { formatEther } from "viem";
 
-import { accountName, shortAddress } from "@/components/account";
-import { LOCALE } from "@/lib/locale";
+import { endDayOf, sharePercent } from "./delegation-view";
 
 /**
  * The delegation graph, drawn like the explainer's liquid voting scene:
@@ -49,32 +48,29 @@ function along(x1: number, y1: number, x2: number, y2: number, t: number) {
 
 const clip = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n - 1)}…` : s;
-const day = (d: string | Date) =>
-  new Date(d).toLocaleDateString(LOCALE, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-/** A share from 0 to 1 as a percentage, at most one decimal. */
-const pct = (share: number) => `${Math.round(share * 1000) / 10} %`;
 
-export function DelegationGraph({
-  links,
-  members,
-  names,
-  domainLabels,
-  collectionId,
-}: {
+export interface DelegationGraphProps {
   links: readonly GraphLink[];
+  /** The ones a search found, by ID, which stand out; all of them without one. */
+  found?: ReadonlySet<string>;
   members: readonly string[];
-  /** lower-case address → display name */
-  names: ReadonlyMap<string, string>;
+  /** Someone's name, or their short address. */
+  nameOf: (address: string) => string;
   /** lower-case domain atom id → its label */
   domainLabels: Record<string, string>;
   /** lower-case id of the domain "every quest" */
   collectionId: string;
-}) {
+}
+
+export function DelegationGraph({
+  links,
+  found,
+  members,
+  nameOf,
+  domainLabels,
+  collectionId,
+}: DelegationGraphProps) {
   const graph = useMemo(
     () => buildDelegationGraph(links, members),
     [links, members],
@@ -87,8 +83,6 @@ export function DelegationGraph({
     () => new Map(graph.nodes.map((n) => [n.id, n])),
     [graph],
   );
-  const nameOf = (a: string) =>
-    accountName(names.get(a.toLowerCase())) ?? shortAddress(a);
   const domainOf = (l: GraphLink) =>
     !l.domainId
       ? "Unknown domain"
@@ -96,43 +90,36 @@ export function DelegationGraph({
         ? "Every quest"
         : domainLabels[l.domainId.toLowerCase()] || "One quest";
   // the cap is unknown when the delegation's terms couldn't be read
-  const capOf = (l: GraphLink) =>
-    l.capPerQuest === null ? (
-      <NoValue label="Unknown" />
-    ) : (
-      `${formatEther(l.capPerQuest)} ${INTUITION.currencySymbol}`
-    );
   const capPhraseOf = (l: GraphLink) =>
     l.capPerQuest === null
       ? "cap unknown"
       : `up to ${formatEther(l.capPerQuest)} ${INTUITION.currencySymbol} per quest`;
-  const expiryOf = (l: GraphLink) =>
-    l.expiresAt === null
-      ? "No expiry"
-      : day(new Date(Number(l.expiresAt) * 1000));
-
-  // one link's part of what its wallet delegates of its own voice, among the links shown
-  const shareOf = (l: GraphLink) => {
-    const total = links.reduce(
-      (sum, o) =>
-        o.kind === "delegation" && same(o.from, l.from)
-          ? sum + (o.capPerQuest ?? 0n)
-          : sum,
-      0n,
-    );
-    return l.capPerQuest !== null && total > 0n
-      ? Number((l.capPerQuest * 10_000n) / total) / 10_000
-      : null;
+  const partOf = (l: GraphLink) => {
+    const share = shareOf(l, links);
+    return share !== null && `${sharePercent(share)} of what it delegates · `;
   };
+  const expiryOf = (l: GraphLink) =>
+    l.expiresAt === null ? "No expiry" : endDayOf(l.expiresAt);
+
   const touches = (e: GraphEdge) =>
     active !== null && (e.from === active || e.to === active);
+  // what stands out: the links of the wallet in focus, or the ones a search found
+  const isLit = (e: GraphEdge) =>
+    active === null
+      ? !found || e.links.some((l) => found.has(l.id))
+      : touches(e);
   const near = useMemo(() => {
-    if (active === null) return null;
-    const set = new Set([active]);
+    if (active === null && !found) return null;
+    const set = new Set(active === null ? [] : [active]);
     for (const e of graph.edges)
-      if (e.from === active || e.to === active) set.add(e.from).add(e.to);
+      if (
+        active === null
+          ? e.links.some((l) => found?.has(l.id))
+          : e.from === active || e.to === active
+      )
+        set.add(e.from).add(e.to);
     return set;
-  }, [active, graph]);
+  }, [active, found, graph]);
   const dim = (id: string) => near !== null && !near.has(id);
 
   const memberCount = graph.nodes.filter((n) => n.member).length;
@@ -174,7 +161,7 @@ export function DelegationGraph({
         @keyframes dg-flow { to { stroke-dashoffset: -17; } }
         @media (prefers-reduced-motion: reduce) { .dg-flow { display: none; } }
         .dg-node { cursor: pointer; outline: none; }
-        .dg-node:focus-visible .dg-ring { stroke: #fff; stroke-opacity: 1; stroke-dasharray: none; }
+        .dg-node:focus-visible .dg-ring { stroke: var(--contrast); stroke-opacity: 1; stroke-dasharray: none; }
         .dg-fade { transition: opacity 0.2s ease; }
       `}</style>
 
@@ -235,7 +222,7 @@ export function DelegationGraph({
               y1="4"
               x2="28"
               y2="4"
-              stroke="#fff"
+              stroke="var(--contrast)"
               strokeOpacity="0.3"
             />
           </svg>
@@ -247,7 +234,7 @@ export function DelegationGraph({
         </li>
         <li className="flex items-center gap-2">
           <span
-            className="h-3 w-3 rounded-full border border-dashed border-line"
+            className="size-3 rounded-full border border-dashed border-contrast/70"
             aria-hidden
           />{" "}
           Not a member
@@ -259,7 +246,7 @@ export function DelegationGraph({
           viewBox={`0 0 ${graph.width} ${graph.height}`}
           className="block w-full min-w-160"
           role="group"
-          aria-label="Delegation graph. Each wallet is a button: focus one to read its links. The same links are in the table after the graph."
+          aria-label="Delegation graph. Each wallet is a button: focus one to read its links. The list has the same links."
         >
           <g aria-hidden>
             {graph.columns.map((c) => (
@@ -286,7 +273,7 @@ export function DelegationGraph({
                   y1={n.y}
                   x2={graph.ballot.x}
                   y2={graph.ballot.y}
-                  stroke="#fff"
+                  stroke="var(--contrast)"
                   className="dg-fade"
                   strokeOpacity={
                     active === null ? 0.1 : n.id === active ? 0.45 : 0.04
@@ -300,7 +287,7 @@ export function DelegationGraph({
               const a = nodeOf.get(e.from);
               const b = nodeOf.get(e.to);
               if (!a || !b) return null;
-              const on = active === null || touches(e);
+              const on = isLit(e);
               // a delegation is as wide as its share of what the wallet delegates: a 72 % link reads heavier than a 4 % one
               const weight = e.share === null ? 2 : 1.25 + 6.75 * e.share;
               const width = touches(e) ? 3 : 2;
@@ -334,7 +321,6 @@ export function DelegationGraph({
                   {on && (
                     <path
                       d={e.delegation ? own : relayed}
-                      stroke="#fff"
                       strokeWidth={
                         e.delegation
                           ? Math.min(Math.max(weight - 1, 1.5), 3)
@@ -342,7 +328,7 @@ export function DelegationGraph({
                       }
                       strokeLinecap="round"
                       strokeOpacity={0.9}
-                      className="dg-flow"
+                      className="dg-flow stroke-white"
                     />
                   )}
                 </g>
@@ -358,7 +344,7 @@ export function DelegationGraph({
               if (!a || !b || !touches(e) || e.share === null || e.share >= 1)
                 return null;
               const at = along(a.x, a.y, b.x, b.y, 0.7);
-              const label = pct(e.share);
+              const label = sharePercent(e.share);
               const w = label.length * 6.6 + 12;
               return (
                 <g
@@ -378,8 +364,7 @@ export function DelegationGraph({
                   <text
                     dy="0.35em"
                     textAnchor="middle"
-                    fill="#fff"
-                    className="font-mono text-xs tabular-nums"
+                    className="fill-contrast font-mono text-xs tabular-nums"
                   >
                     {label}
                   </text>
@@ -468,7 +453,7 @@ export function DelegationGraph({
               height="68"
               rx="8"
               fill={SURFACE}
-              stroke="#fff"
+              stroke="var(--contrast)"
               strokeOpacity="0.8"
               strokeWidth="2"
             />
@@ -535,9 +520,7 @@ export function DelegationGraph({
                           </span>
                         )}
                         <span className="block text-xs text-muted">
-                          {l.kind === "delegation" &&
-                            shareOf(l) !== null &&
-                            `${pct(shareOf(l)!)} of what it delegates · `}
+                          {partOf(l)}
                           {domainOf(l)} · {capPhraseOf(l)} · {expiryOf(l)}
                         </span>
                       </li>
@@ -575,60 +558,6 @@ export function DelegationGraph({
             </div>
           </>
         )}
-      </div>
-
-      <h2 className={`mt-8 ${eyebrow}`}>Every link ({links.length})</h2>
-      <div className="mt-2 overflow-x-auto rounded-lg border border-edge">
-        <table className="w-full min-w-180 text-left text-sm">
-          <thead className="text-xs text-subtle">
-            <tr className="border-b border-edge">
-              {[
-                "From",
-                "To",
-                "Kind",
-                "Voice of",
-                "Domain",
-                "Cap per quest",
-                "Expires",
-                "Published",
-              ].map((h) => (
-                <th key={h} scope="col" className="px-3 py-2 font-medium">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {links.map((l, i) => (
-              <tr
-                key={i}
-                className="border-b border-edge text-contrast last:border-0"
-              >
-                <td className="px-3 py-2 text-contrast">{nameOf(l.from)}</td>
-                <td className="px-3 py-2 text-contrast">{nameOf(l.to)}</td>
-                <td className="px-3 py-2">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{
-                        background: l.kind === "relay" ? RELAY : DELEGATION,
-                      }}
-                      aria-hidden
-                    />
-                    {l.kind === "relay" ? "Relay" : "Delegation"}
-                  </span>
-                </td>
-                <td className="px-3 py-2">
-                  {l.owner ? nameOf(l.owner) : <NoValue label="Unknown" />}
-                </td>
-                <td className="px-3 py-2">{domainOf(l)}</td>
-                <td className="px-3 py-2 font-mono tabular-nums">{capOf(l)}</td>
-                <td className="px-3 py-2">{expiryOf(l)}</td>
-                <td className="px-3 py-2 text-muted">{day(l.publishedAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
     </div>
   );

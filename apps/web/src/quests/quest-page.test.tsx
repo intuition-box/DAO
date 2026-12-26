@@ -5,7 +5,7 @@ import type { Standing } from "@intuition-box/core/quests/score-standings";
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ActivityFeedProps } from "@/activity/activity-feed";
+import type { LatestActivityProps } from "@/activity/latest-activity";
 import { PeekContext } from "@/components/peek-context";
 import { daoClaim } from "@/test/dao-claims";
 
@@ -51,10 +51,10 @@ vi.mock("@/members/use-account-names", () => ({
 vi.mock("./quest-participation", () => ({
   QuestParticipation: () => <p>the charts</p>,
 }));
-vi.mock("@/activity/activity-feed", () => ({
-  ActivityFeed: ({ title, ended = [] }: ActivityFeedProps) => (
+vi.mock("@/activity/latest-activity", () => ({
+  LatestActivity: ({ ended = [] }: LatestActivityProps) => (
     <>
-      <h2>{title}</h2>
+      <h2>Activity</h2>
       {ended.map((quest) => (
         <p key={quest.id}>the end of {quest.title}</p>
       ))}
@@ -62,6 +62,9 @@ vi.mock("@/activity/activity-feed", () => ({
   ),
 }));
 vi.mock("@/delegation/carried-voices", () => ({ CarriedVoices: () => null }));
+vi.mock("@/voting/redeem-stake-modal", () => ({
+  RedeemStakeModal: () => null,
+}));
 vi.mock("@/voting/stake-distribution", () => ({
   StakeDistribution: ({
     triplesData,
@@ -274,6 +277,31 @@ describe("A quest's page", () => {
     expect(schedule()).toBeNull();
   });
 
+  it("shows a visitor what they staked on it as a proposal, whatever its stage", () => {
+    entries.mockImplementation((id) =>
+      id === "0xlist"
+        ? [
+            daoClaim({
+              id: ID,
+              name: atom.label,
+              held: { side: "for", wei: 1n },
+            }),
+          ]
+        : [],
+    );
+    for (const stage of ["upcoming", "live", "ended"] as const) {
+      schedule.mockReturnValue(SCHEDULE[stage]);
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[`/quests/${ID}`]}>
+          <QuestPage id={ID} userAddress={PROPOSER} />
+        </MemoryRouter>,
+      );
+      expect(panel().getByText("Your stake"), stage).toBeTruthy();
+      expect(panel().getByRole("button", { name: /^Redeem now/ })).toBeTruthy();
+      unmount();
+    }
+  });
+
   it("counts down to an upcoming quest", () => {
     open("upcoming");
     expect(headings()).toEqual(["Entries open in", "Activity"]);
@@ -294,7 +322,7 @@ describe("A quest's page", () => {
       screen
         .getByRole("link", { name: "Submit an entry" })
         .getAttribute("href"),
-    ).toBe(`/quests/${ID}?new=entry&quest=${ID}`);
+    ).toBe(`/quests/${ID}?new=entry&to=${ID}`);
     expect(panel().getByText(/4 days left/)).toBeTruthy();
     expect(panel().getByRole("progressbar")).toBeTruthy();
   });
