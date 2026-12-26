@@ -58,6 +58,27 @@ vi.mock("@intuition-box/core/delegation/manager-key-store", async (actual) =>
   (await import("@/test/delegation-harness")).keyStoreMock(actual),
 );
 
+/** Whether delegation is deployed on the network, which mainnet doesn't have yet. */
+let isDeployed = true;
+vi.mock(
+  "@intuition-box/core/delegation/deployments",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@intuition-box/core/delegation/deployments")
+      >();
+    return {
+      ...actual,
+      loadQuestVoteEnforcer: (
+        ...args: Parameters<typeof actual.loadQuestVoteEnforcer>
+      ) =>
+        isDeployed
+          ? actual.loadQuestVoteEnforcer(...args)
+          : { kind: "not-deployed", chainId: CHAIN },
+    };
+  },
+);
+
 const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
 if (deployment.kind !== "deployed")
   throw new Error("the testnet manifest ships with the app");
@@ -119,6 +140,7 @@ const hook = () =>
 const ONE = [{ termId: FOR, side: "for" as const, amount: parseEther("1") }];
 
 beforeEach(async () => {
+  isDeployed = true;
   resetNet(OWNER.address);
   vault();
   await setUp();
@@ -166,6 +188,11 @@ describe("useOwnVote: the own vote through the browser key (ADRs 0033, 0070, 007
       kind: "wallet",
       reason: "Your account is not set up: your wallet signs this vote",
     });
+  });
+
+  it("hands it to the wallet where delegation isn’t deployed, as on mainnet", async () => {
+    isDeployed = false;
+    expect(await hook().prepare(ONE)).toEqual({ kind: "wallet", reason: "" });
   });
 
   it("blocks a vote whose line the vault would refuse, sending nothing (ADR 0052)", async () => {
