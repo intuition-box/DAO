@@ -34,6 +34,7 @@ import { QUEST_SCOPE } from "@/quests/scope";
 interface Account {
   id: string;
   label: string | null;
+  image: string | null;
 }
 
 /** The options under one heading: suggestions are "Active in quests", search results have none. */
@@ -49,17 +50,20 @@ const ACTIVE = /* GraphQL */ `
       creator {
         id
         label
+        image
       }
       positions(limit: 50) {
         account {
           id
           label
+          image
         }
       }
       counter_positions(limit: 50) {
         account {
           id
           label
+          image
         }
       }
     }
@@ -85,6 +89,7 @@ const SEARCH = /* GraphQL */ `
     ) {
       id
       label
+      image
     }
   }
 `;
@@ -188,7 +193,7 @@ export function AccountPicker({
       .map((a) => ({ ...a, id: getAddress(a.id) }));
     // a pasted address that the indexer doesn't know is still valid
     if (isAddress(query) && !found.some((a) => a.id === getAddress(query))) {
-      found.unshift({ id: getAddress(query), label: null });
+      found.unshift({ id: getAddress(query), label: null, image: null });
     }
     return found;
   }, [searching, suggestions, search.data, query]);
@@ -217,7 +222,7 @@ export function AccountPicker({
   }, [shownKey]);
 
   const pick = (address: string) => {
-    setPicked(byId.get(address) ?? { id: address, label: null });
+    setPicked(byId.get(address) ?? { id: address, label: null, image: null });
     onChange(address);
   };
 
@@ -259,7 +264,11 @@ export function AccountPicker({
       >
         <InputGroupAddon align="inline-start">
           {isAddress(value) ? (
-            <AccountAvatar address={value} size="xs" />
+            <AccountAvatar
+              address={value}
+              image={isPicked ? picked.image : byId.get(value)?.image}
+              size="xs"
+            />
           ) : (
             <Search aria-hidden />
           )}
@@ -291,7 +300,13 @@ export function AccountPicker({
                 {(address: string) => (
                   <AccountOption
                     key={address}
-                    account={byId.get(address) ?? { id: address, label: null }}
+                    account={
+                      byId.get(address) ?? {
+                        id: address,
+                        label: null,
+                        image: null,
+                      }
+                    }
                     status={statusOf(address)}
                     meta={metaOf?.(address)}
                   />
@@ -318,7 +333,7 @@ function AccountOption({
   const name = accountName(account.label);
   return (
     <ComboboxItem value={account.id}>
-      <AccountAvatar address={account.id} />
+      <AccountAvatar address={account.id} image={account.image} />
       <span className="min-w-0 flex-1">
         {name ? (
           <>

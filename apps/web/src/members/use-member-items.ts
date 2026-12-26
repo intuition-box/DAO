@@ -66,6 +66,7 @@ export function useMemberItems(userAddress?: string) {
   return {
     items,
     claims: claims.data,
+    imageOf: people.imageOf,
     isLoading: isLoading || claims.isLoading,
     error: error ?? claims.error,
   };

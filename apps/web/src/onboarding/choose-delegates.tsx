@@ -32,6 +32,8 @@ import { isFoundIn } from "@/components/view-groups";
 import { isSame } from "@/components/view-items";
 import { viewAddress } from "@/components/view-state";
 import { LoadedNote } from "@/delegation/loaded-note";
+import { RELATION_ORDER } from "@/delegation/relations";
+import { shownFaces } from "@/delegation/shown-faces";
 import {
   useDelegateCandidates,
   type DelegateCandidate,
@@ -209,6 +211,19 @@ export function ChooseDelegates({
   const listedNow = matching.filter(
     (c, i) => i < listedCount || (!isNarrowed && chosen.includes(c.account)),
   );
+  // only the faces shown on the cards are read: the first relation's first few
+  const faceAccounts = isCards
+    ? listedNow.flatMap((c) => {
+        const atlas = atlasOf(c.account);
+        const first = atlas
+          ? RELATION_ORDER.find((r) => atlas[r].accounts.length > 0)
+          : undefined;
+        return first && atlas ? shownFaces(atlas[first]) : [];
+      })
+    : [];
+  const faces = useAccountNames(faceAccounts);
+  const imageOf = (address: string) =>
+    names.imageOf(address) ?? faces.imageOf(address);
 
   const count = chosen.length;
   const advice = choiceAdvice(count);
@@ -438,6 +453,7 @@ export function ChooseDelegates({
                 media: (
                   <AccountAvatar
                     address={account}
+                    image={names.imageOf(account)}
                     size={isCards ? "default" : "xs"}
                     member={member}
                   />
@@ -460,6 +476,7 @@ export function ChooseDelegates({
                     <PersonSummary
                       reputation={person.reputation}
                       isLoading={reputation.isLoading}
+                      imageOf={imageOf}
                     />
                   }
                 />

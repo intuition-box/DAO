@@ -35,7 +35,10 @@ vi.mock("./use-is-admin", () => ({
   useIsAdmin: () => ({ isAdmin: isAdmin() }),
 }));
 vi.mock("./use-member-names", () => ({
-  useMemberNames: () => (a: string) => a,
+  useMemberNames: () => ({
+    nameOf: (a: string) => a,
+    imageOf: (): string | null => null,
+  }),
 }));
 vi.mock("./ontology", async (original) => ({
   ...(await original<object>()),
@@ -45,7 +48,10 @@ vi.mock("@/lib/use-auth", () => ({
   useAuth: () => ({ authenticated: false }),
 }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: () => "zet.box" }),
+  useAccountNames: () => ({
+    nameOf: () => "zet.box",
+    imageOf: () => null,
+  }),
 }));
 // each is tested where it lives
 vi.mock("./quest-participation", () => ({

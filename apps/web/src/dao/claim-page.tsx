@@ -44,7 +44,7 @@ export function ClaimPage({
   userAddress,
 }: ClaimPageProps) {
   const words = CLAIM_WORDS[kind];
-  const { nameOf } = useAccountNames([item?.proposer]);
+  const { nameOf, imageOf } = useAccountNames([item?.proposer]);
 
   if (isLoading) return <ItemPageSkeleton kind={words.page.label} />;
   if (!item)
@@ -70,6 +70,7 @@ export function ClaimPage({
           <ProposedProperties
             by={item.proposer}
             name={nameOf(item.proposer)}
+            image={imageOf(item.proposer)}
             at={item.createdAt}
           />
         </>

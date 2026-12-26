@@ -56,7 +56,11 @@ vi.mock("@/delegation/use-delegate-reputation", () => ({
   }),
 }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: (a: string) => a, hasName: () => false }),
+  useAccountNames: () => ({
+    nameOf: (a: string) => a,
+    imageOf: (): string | null => null,
+    hasName: () => false,
+  }),
 }));
 // it is tested where it lives
 vi.mock("@/members/person-page", () => ({

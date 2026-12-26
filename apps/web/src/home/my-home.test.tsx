@@ -41,7 +41,10 @@ vi.mock("@/inbox/inbox-context", () => ({
   useInbox: () => ({ unread: unread() }),
 }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: () => "saulo.trust" }),
+  useAccountNames: () => ({
+    nameOf: () => "saulo.trust",
+    imageOf: () => null,
+  }),
 }));
 vi.mock("@/onboarding/onboarding-banner", () => ({
   OnboardingBanner: () => null,

@@ -58,7 +58,7 @@ export function QuestPanel({
   );
   const proposer = proposal?.creator_id ?? quest.creator_id;
   const proposedAt = proposal?.created_at ?? quest.created_at;
-  const { nameOf } = useAccountNames([proposer]);
+  const { nameOf, imageOf } = useAccountNames([proposer]);
   const isScheduled = stage !== "proposed" && !!start && !!end;
   return (
     <>
@@ -110,6 +110,7 @@ export function QuestPanel({
       <ProposedProperties
         by={proposer}
         name={nameOf(proposer)}
+        image={imageOf(proposer)}
         at={proposedAt}
       />
       <ItemProperty label="Quest ID">

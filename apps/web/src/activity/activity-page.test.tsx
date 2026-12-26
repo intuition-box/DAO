@@ -32,6 +32,7 @@ vi.mock("./use-activity-lines", () => ({
       status: "live",
       isOffline: false,
       nameOf: (address) => address,
+      imageOf: () => null,
       isMember: () => false,
       isFresh: () => false,
     };

@@ -290,6 +290,18 @@ export function countAtlasSignals(
   );
 }
 
+/** Every account behind an account's attestations, once each. */
+export function atlasAccounts(atlas: AtlasSignals): Address[] {
+  const all = new Set<Address>();
+  for (const relation of RELATIONS)
+    for (const account of atlas[relation].accounts) all.add(account);
+  for (const attribute of [...atlas.skills, ...atlas.tools]) {
+    for (const account of attribute.for.accounts) all.add(account);
+    for (const account of attribute.against.accounts) all.add(account);
+  }
+  return [...all].sort();
+}
+
 /**
  * The label the indexer gives each account holding one of these attestations
  * (checksummed address): its name on the network they were read from. The

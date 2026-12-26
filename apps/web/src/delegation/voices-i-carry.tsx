@@ -183,6 +183,7 @@ export function VoicesICarry({
         icon: (
           <AccountAvatar
             address={giver}
+            image={people.of(giver).image}
             size="inline"
             member={people.of(giver).member}
           />
@@ -225,6 +226,7 @@ export function VoicesICarry({
             media={
               <AccountAvatar
                 address={owner}
+                image={people.of(owner).image}
                 size="xs"
                 member={people.of(owner).member}
               />

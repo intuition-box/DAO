@@ -23,7 +23,10 @@ vi.mock("@/delegation/use-delegate-reputation", () => ({
   }),
 }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: (a: string) => `name of ${a.slice(-2)}` }),
+  useAccountNames: () => ({
+    nameOf: (a: string) => `name of ${a.slice(-2)}`,
+    imageOf: (): string | null => null,
+  }),
 }));
 vi.mock("@/quests/use-quests", () => ({
   useDatedQuests: () => ({

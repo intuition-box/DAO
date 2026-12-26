@@ -30,8 +30,10 @@ vi.mock("@/quests/standings", () => ({
 vi.mock("./use-people", () => ({
   usePeople: () => ({
     named: (a: Address) => a === M,
+    imageOf: (): string | null => null,
     of: (account: Address) => ({
       account,
+      image: null,
       name: account === M ? "m.box" : `${account.slice(0, 6)}…`,
       member: account !== N,
       quests: account === ACTIVE ? 3 : 0,

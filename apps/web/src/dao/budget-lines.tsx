@@ -29,7 +29,9 @@ export interface BudgetLinesProps {
 /** The lines anyone proposes the budget pays for, each with the part of it their support asks for. */
 export function BudgetLines({ userAddress }: BudgetLinesProps) {
   const { items, claims, isLoading, error } = useBudgetLines(userAddress);
-  const { nameOf } = useAccountNames(items.map((line) => line.proposer));
+  const { nameOf, imageOf } = useAccountNames(
+    items.map((line) => line.proposer),
+  );
   const proposeHref = useComposerHref("budget");
 
   if (error)
@@ -51,7 +53,11 @@ export function BudgetLines({ userAddress }: BudgetLinesProps) {
         <>
           <SignalAmount signal={line.signal} />
           <SupportBar support={line.support} />
-          <ProposedBy item={line} name={nameOf(line.proposer)} />
+          <ProposedBy
+            item={line}
+            name={nameOf(line.proposer)}
+            image={imageOf(line.proposer)}
+          />
         </>
       )}
       empty={() => (

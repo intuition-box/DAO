@@ -41,7 +41,8 @@ export interface MembersPageProps {
 
 /** The members, and the people nominated to join them, by stage. */
 export function MembersPage({ userAddress }: MembersPageProps) {
-  const { items, claims, isLoading, error } = useMemberItems(userAddress);
+  const { items, claims, imageOf, isLoading, error } =
+    useMemberItems(userAddress);
   const nominateHref = useComposerHref("member");
 
   return (
@@ -73,6 +74,7 @@ export function MembersPage({ userAddress }: MembersPageProps) {
             media={(item, layout) => (
               <AccountAvatar
                 address={item.id}
+                image={item.person.image}
                 size={layout === "cards" ? "default" : "xs"}
                 member={item.stage === "live"}
               />
@@ -88,6 +90,7 @@ export function MembersPage({ userAddress }: MembersPageProps) {
                       <PersonSummary
                         reputation={item.person.reputation}
                         isLoading={item.isReading}
+                        imageOf={imageOf}
                       />
                     ),
                   }

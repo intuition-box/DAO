@@ -60,6 +60,7 @@ function useNames(links: readonly DelegationLink[]) {
       : labels.get(getAddress(address));
   return {
     nameOf: (address: string) => named(address) ?? shortAddress(address),
+    imageOf: accounts.imageOf,
     hasName: (address: string) => !!named(address),
     isNaming: accounts.isLoading,
   };
@@ -81,7 +82,7 @@ export function DelegationsPage() {
   const all = published?.links ?? NONE;
   const collectionId = published?.collectionId ?? "";
   const domainLabels = published?.domainLabels ?? {};
-  const { nameOf, hasName, isNaming } = useNames(all);
+  const { nameOf, imageOf, hasName, isNaming } = useNames(all);
   const isMember = (address: string) => members.some((m) => m === address);
 
   const options = questOptions({
@@ -163,6 +164,7 @@ export function DelegationsPage() {
               icon: (
                 <AccountAvatar
                   address={person}
+                  image={imageOf(person)}
                   size="inline"
                   member={isMember(person)}
                 />
@@ -237,6 +239,7 @@ export function DelegationsPage() {
                 media: (
                   <AccountAvatar
                     address={link.to}
+                    image={imageOf(link.to)}
                     size={isCards ? "default" : "xs"}
                     member={isMember(link.to)}
                   />

@@ -7,7 +7,10 @@ import { describe, expect, it, vi } from "vitest";
 import { LaterDates } from "./later-dates";
 
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: () => "zet.box" }),
+  useAccountNames: () => ({
+    nameOf: () => "zet.box",
+    imageOf: () => null,
+  }),
 }));
 
 const ADMIN = "0x868fE5943fc9F1f515b72601951eFA20B693Daf0";

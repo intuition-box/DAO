@@ -109,7 +109,12 @@ export function PersonPage({ address, userAddress }: PersonPageProps) {
       page={{ href: "/members", label: "Members" }}
       title={person.name}
       avatar={
-        <AccountAvatar address={address} size="lg" member={person.member} />
+        <AccountAvatar
+          address={address}
+          image={person.image}
+          size="lg"
+          member={person.member}
+        />
       }
       description={
         isUnknown ? "No one has nominated them as a member yet." : undefined
@@ -164,7 +169,7 @@ function PersonProperties({
   isUnknown,
   isLoading,
 }: PersonPropertiesProps) {
-  const { nameOf } = useAccountNames([claim?.creator_id]);
+  const { nameOf, imageOf } = useAccountNames([claim?.creator_id]);
   const { quests, reputation } = person;
   const { carried } = reputation;
   return (
@@ -187,6 +192,11 @@ function PersonProperties({
               claim.creator_id === person.account
                 ? "Themselves"
                 : nameOf(claim.creator_id)
+            }
+            image={
+              claim.creator_id === person.account
+                ? person.image
+                : imageOf(claim.creator_id)
             }
             at={claim.created_at}
           />

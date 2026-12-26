@@ -143,7 +143,7 @@ describe("what people staked on", () => {
     id: "1",
     created_at: "2026-12-26T10:00:00Z",
     delta: "1000",
-    account: { id: "0xA", label: "zet.trust" },
+    account: { id: "0xA", label: "zet.trust", image: null },
     term: { type: "Atom", atom: { label: "Built on Intuition" }, triple: null },
     ...over,
   });
@@ -158,15 +158,19 @@ describe("what people staked on", () => {
   });
 
   it("reads an atom, a claim and a stake against one", async () => {
+    const image = "https://cdn.example/zet.png";
     const { gql, asked } = indexer({
       signals: [
-        signal(),
+        signal({
+          account: { id: "0xA", label: "zet.trust", image },
+        }),
         signal({ id: "2", term: claim("Triple"), delta: "-5" }),
         signal({ id: "3", term: claim("CounterTriple") }),
         signal({ id: "4", account: null }),
       ],
     });
     const stakes = await readStakesOf(gql, ["0xA"], 10);
+    expect(stakes[0].image).toBe(image);
     expect(
       stakes.map(({ what, isAgainst, amount }) => [what, isAgainst, amount]),
     ).toEqual([

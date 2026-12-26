@@ -15,10 +15,12 @@ const percent = (share: number) => {
 export function MemberBreakdown({
   votes,
   nameOf,
+  imageOf,
 }: {
   /** member address → signed share of its vote on this entry */
   votes: ReadonlyMap<string, number> | undefined;
   nameOf: (address: string) => string;
+  imageOf?: (address: string) => string | null;
 }) {
   const rows = [...(votes ?? [])]
     .filter(([, share]) => share !== 0)
@@ -44,7 +46,11 @@ export function MemberBreakdown({
                   : "border-warning/30 bg-warning/10"
               }`}
             >
-              <AccountAvatar address={account} size="xs" />
+              <AccountAvatar
+                address={account}
+                image={imageOf?.(account)}
+                size="xs"
+              />
               <span className="max-w-36 truncate text-contrast">
                 {nameOf(account)}
               </span>

@@ -286,6 +286,7 @@ function Face({ look, isMiddle = false, isSmall = false }: FaceProps) {
       return (
         <AccountAvatar
           address={look.address}
+          image={look.image}
           size={isMiddle ? "xl" : isSmall ? "default" : "lg"}
           member={look.isMember}
         />

@@ -265,6 +265,7 @@ export function PeopleTile({ me }: MineProps) {
               <Link to={`/members/${stake.account}`} className={ROW_LINK}>
                 <AccountAvatar
                   address={stake.account}
+                  image={stake.image}
                   size="xs"
                   member={members.some((m) => m === stake.account)}
                 />

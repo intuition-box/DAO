@@ -20,6 +20,14 @@ vi.mock("@/lib/use-auth", () => ({
 vi.mock("@/components/account", () => ({
   shortAddress: (a: string) => a,
 }));
+vi.mock("@/members/use-account-names", () => ({
+  useAccountNames: () => ({
+    nameOf: (a: string) => a,
+    imageOf: (): string | null => null,
+    hasName: () => false,
+    isLoading: false,
+  }),
+}));
 
 const WALLET: Address = "0x00000000000000000000000000000000000000e0";
 const VA: Address = "0x00000000000000000000000000000000000000a1";

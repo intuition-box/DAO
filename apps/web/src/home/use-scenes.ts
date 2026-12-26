@@ -96,7 +96,7 @@ export function useScenes(me: Address, height: Height): Scene[] {
   const apps = useBuiltApps(APPS);
   // only who goes that high needs the stars
   const active = useActiveAccounts(height === "intuition");
-  const { nameOf } = useAccountNames([
+  const { nameOf, imageOf } = useAccountNames([
     me,
     ...members,
     ...people.slice(0, NEAR + FAR).map(({ address }) => address),
@@ -110,6 +110,7 @@ export function useScenes(me: Address, height: Height): Scene[] {
       kind: "person" as const,
       address,
       isMember: isMember(address),
+      image: imageOf(address),
     },
     to: `/members/${address}`,
   });
@@ -134,7 +135,12 @@ export function useScenes(me: Address, height: Height): Scene[] {
       height: "you",
       middle: {
         name: myName,
-        look: { kind: "person", address: me, isMember: isMember(me) },
+        look: {
+          kind: "person",
+          address: me,
+          isMember: isMember(me),
+          image: imageOf(me),
+        },
       },
       bodies: people.slice(0, NEAR + FAR).map(({ address, predicate }, i) => ({
         ...person(address),

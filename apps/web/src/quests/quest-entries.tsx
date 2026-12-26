@@ -74,7 +74,7 @@ export function QuestEntries({
   userAddress,
 }: QuestEntriesProps) {
   const members = useQuestOutcome({ questId, end });
-  const nameOf = useMemberNames();
+  const { nameOf, imageOf } = useMemberNames();
   const { authenticated } = useAuth();
   const submitHref = useComposerHref("entry", questId);
   const hasVoted = entries.triples.some(
@@ -178,6 +178,7 @@ export function QuestEntries({
                 <MemberBreakdown
                   votes={members.votes.byEntry.get(tripleId)}
                   nameOf={nameOf}
+                  imageOf={imageOf}
                 />
               )
             : undefined

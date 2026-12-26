@@ -67,6 +67,8 @@ export interface AccountCardProps {
   id?: string;
   title: string;
   account?: Address;
+  /** The profile image configured for the account's name, when it has one. */
+  image?: string | null;
   /** The line under the title when it is not the account's address. */
   subtitle?: ReactNode;
   /** The subtitle's element id, for a control it describes. */
@@ -110,6 +112,7 @@ export function AccountCard({
   id,
   title,
   account,
+  image,
   subtitle,
   subtitleId,
   state,
@@ -142,7 +145,7 @@ export function AccountCard({
         {loading ? (
           <Skeleton aria-hidden className="size-10 shrink-0 rounded-full" />
         ) : account ? (
-          <AccountAvatar address={account} size="lg" />
+          <AccountAvatar address={account} image={image} size="lg" />
         ) : (
           <span
             aria-hidden

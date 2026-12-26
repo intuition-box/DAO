@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 
 import {
   ATLAS,
+  atlasAccounts,
   atlasLabels,
   countAtlasSignals,
   readAtlasAccounts,
@@ -286,6 +287,26 @@ describe("readAtlasRows", () => {
     await expect(
       readAtlasRows(async () => ({ relations: [{}] }), [SAULO]),
     ).rejects.toThrow(ZodError);
+  });
+});
+
+describe("atlasAccounts", () => {
+  it("lists every attester once, relations and attributes together, sorted", () => {
+    const atlas = countAtlasSignals(
+      {
+        relations: [
+          relation(ATLAS.trusts, { type: "Account", data: MAX }, SAULO, ZET),
+          relation(ATLAS.follows, { type: "Account", data: MAX }, SAULO, MAX),
+        ],
+        attributes: [
+          attribute(ATLAS.skilledIn, SAULO, "governance", [EVE], [ZET]),
+          attribute(ATLAS.uses, SAULO, "Foundry", [EVE]),
+        ],
+      },
+      [SAULO],
+      isMember,
+    )[SAULO];
+    expect(atlasAccounts(atlas)).toEqual([MAX, ZET, EVE].sort());
   });
 });
 

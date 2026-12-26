@@ -24,6 +24,9 @@ export function useAttesterNames(
       ]
     : [];
   const local = useAccountNames(everyone);
-  return (a: string) =>
-    local.hasName(a) ? local.nameOf(a) : (names[a] ?? local.nameOf(a));
+  return {
+    nameOf: (a: string) =>
+      local.hasName(a) ? local.nameOf(a) : (names[a] ?? local.nameOf(a)),
+    imageOf: local.imageOf,
+  };
 }

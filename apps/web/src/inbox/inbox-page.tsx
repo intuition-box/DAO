@@ -112,7 +112,7 @@ function InboxView({
 }: InboxViewProps) {
   const { lines: all, quests, isUnread } = useInbox();
   const items = all ?? [];
-  const { nameOf, hasName } = useAccountNames(items.flatMap(peopleIn));
+  const { nameOf, hasName, imageOf } = useAccountNames(items.flatMap(peopleIn));
   const { members } = useQuestMembers();
   const now = useNow(60_000);
   const words: InboxWords = {
@@ -190,6 +190,7 @@ function InboxView({
           words={words}
           isUnread={isUnread(line)}
           hasName={hasName}
+          imageOf={imageOf}
           isMember={(address) => members.some((m) => m === address)}
           now={now}
         />

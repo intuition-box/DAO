@@ -23,7 +23,10 @@ vi.mock("@/treasury/treasury.server", () => ({
 }));
 vi.mock("@/dao/dao-claims", () => ({ useDaoClaims: () => claims() }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: () => "zet.box" }),
+  useAccountNames: () => ({
+    nameOf: () => "zet.box",
+    imageOf: () => null,
+  }),
 }));
 // what it is asked for: the activity reads the indexer, and is tested where it lives
 vi.mock("@/activity/latest-activity", () => ({

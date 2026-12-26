@@ -45,7 +45,10 @@ export function useActivityLines({
     limit,
   });
   const castBy = useRedeemers(delegatedTxHashes(events));
-  const { nameOf } = useAccountNames(Object.values(castBy));
+  const { nameOf, imageOf } = useAccountNames([
+    ...Object.values(castBy),
+    ...events.map((event) => event.account.id),
+  ]);
   const { members } = useQuestMembers();
   // the redeemed transactions are a wallet's (ADR 0024)
   const items = useMemo(
@@ -69,6 +72,7 @@ export function useActivityLines({
     status,
     isOffline,
     nameOf,
+    imageOf,
     isMember: (address: string) => members.some((m) => m === address),
     /** Whether a line just came in. */
     isFresh: (line: ActivityLine) =>

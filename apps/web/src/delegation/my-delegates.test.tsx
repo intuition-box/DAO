@@ -41,7 +41,11 @@ vi.mock("@/intuition/multivault", async (importOriginal) => ({
   useProtocolConfig: () => ({ data: undefined }),
 }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: (a: string) => a, hasName: () => false }),
+  useAccountNames: () => ({
+    nameOf: (a: string) => a,
+    imageOf: (): string | null => null,
+    hasName: () => false,
+  }),
 }));
 vi.mock("./use-delegate-reputation", () => ({
   useDelegateReputation: () => ({

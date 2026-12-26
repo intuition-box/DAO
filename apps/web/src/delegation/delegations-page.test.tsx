@@ -34,6 +34,7 @@ const names = vi.hoisted(() => ({ isLoading: false }));
 vi.mock("@/members/use-account-names", () => ({
   useAccountNames: () => ({
     nameOf: () => "zet.box",
+    imageOf: (): string | null => null,
     hasName: (a: string) => !names.isLoading && a === ZET,
     isLoading: names.isLoading,
   }),

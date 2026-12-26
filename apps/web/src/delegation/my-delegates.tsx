@@ -10,6 +10,7 @@ import {
 import { Link } from "react-router";
 
 import type { Stage } from "@intuition-box/core/dao/stage";
+import { atlasAccounts } from "@intuition-box/core/delegation/atlas-signals";
 import {
   capOf,
   diluteShares,
@@ -553,16 +554,18 @@ function failStep(step: OpStep, message: string): OpStep {
 function Person({
   address,
   name,
+  image,
   member,
 }: {
   address: Address;
   name: string;
+  image?: string | null;
   member: boolean;
 }) {
   const named = name !== shortAddress(address);
   return (
     <span className="flex min-w-0 items-center gap-3">
-      <AccountAvatar address={address} />
+      <AccountAvatar address={address} image={image} />
       <span
         className={`truncate text-sm text-contrast ${named ? "font-medium" : "font-mono"}`}
         title={address}
@@ -692,13 +695,18 @@ export function MyDelegates({
   });
   // names instead of addresses, everywhere: the delegates, their relays, the owners of carried voices
   const found = data?.kind === "found" ? data : null;
-  const { nameOf } = useAccountNames([
+  const attesters = reputationOf.flatMap((address) => {
+    const { atlas } = reputation.of(address);
+    return atlas ? atlasAccounts(atlas) : [];
+  });
+  const { nameOf, imageOf } = useAccountNames([
     ...rows.map((r) => r.delegate),
     ...(live ?? []).flatMap((d) =>
       d.relays.flatMap((r) => [r.carrier, r.delegate]),
     ),
     ...(found?.voices ?? []).map((v) => v.owner),
     ...(found?.relays ?? []).map((r) => r.delegate),
+    ...attesters,
   ]);
   const protocol = useProtocolConfig();
   const costs = protocol.data
@@ -1069,6 +1077,7 @@ export function MyDelegates({
                   <Person
                     address={r.delegate}
                     name={nameOf(r.delegate)}
+                    image={imageOf(r.delegate)}
                     member={isMember(r.delegate)}
                   />
                   <div className="flex items-center gap-2">
@@ -1171,6 +1180,7 @@ export function MyDelegates({
                     isMember={isMember(r.delegate)}
                     reputation={reputation.of(r.delegate)}
                     memberCount={memberCount}
+                    imageOf={imageOf}
                   />
                   <DelegateSignal view={signalView(r.delegate)} />
                 </div>

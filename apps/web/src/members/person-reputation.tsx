@@ -79,7 +79,7 @@ function Said({
   atlas: AtlasSignals;
   names: DelegateReputation["names"];
 }) {
-  const nameOf = useAttesterNames(atlas, names);
+  const { nameOf, imageOf } = useAttesterNames(atlas, names);
   const isInDialog = useContext(InDialog);
   const relations = RELATION_ORDER.filter((r) => atlas[r].accounts.length > 0);
   return (
@@ -96,6 +96,7 @@ function Said({
               label={RELATION_LABEL[relation]}
               who={atlas[relation]}
               nameOf={nameOf}
+              imageOf={imageOf}
               isOpen={isInDialog && i === 0}
             >
               <Count who={atlas[relation]} />
@@ -104,8 +105,18 @@ function Said({
         </ul>
       )}
       <div className="grid gap-6 empty:hidden @2xl:grid-cols-2">
-        <Attributes title="Skills" list={atlas.skills} nameOf={nameOf} />
-        <Attributes title="Tools" list={atlas.tools} nameOf={nameOf} />
+        <Attributes
+          title="Skills"
+          list={atlas.skills}
+          nameOf={nameOf}
+          imageOf={imageOf}
+        />
+        <Attributes
+          title="Tools"
+          list={atlas.tools}
+          nameOf={nameOf}
+          imageOf={imageOf}
+        />
       </div>
     </div>
   );
@@ -133,10 +144,12 @@ function Attributes({
   title,
   list,
   nameOf,
+  imageOf,
 }: {
   title: string;
   list: Attribute[];
   nameOf: (address: string) => string;
+  imageOf: (address: string) => string | null;
 }) {
   const [isWhole, setIsWhole] = useState(false);
   if (list.length === 0) return null;
@@ -154,6 +167,7 @@ function Attributes({
             who={attribute.for}
             against={attribute.against}
             nameOf={nameOf}
+            imageOf={imageOf}
           >
             <Tally attribute={attribute} />
           </Line>
@@ -208,6 +222,7 @@ function Line({
   who,
   against,
   nameOf,
+  imageOf,
   isOpen = false,
   children,
 }: {
@@ -215,6 +230,7 @@ function Line({
   who: Who;
   against?: Who;
   nameOf: (address: string) => string;
+  imageOf: (address: string) => string | null;
   /** Open to start with. */
   isOpen?: boolean;
   /** The number, at the end of the line. */
@@ -223,7 +239,7 @@ function Line({
   const line = (
     <>
       <span className="min-w-0 flex-1 truncate text-contrast">{label}</span>
-      <Faces who={who} />
+      <Faces who={who} imageOf={imageOf} />
       <span className="flex items-center gap-3 tabular-nums">{children}</span>
     </>
   );
@@ -244,11 +260,11 @@ function Line({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="space-y-3 px-3 pt-1 pb-4">
-            <People who={who} nameOf={nameOf} />
+            <People who={who} nameOf={nameOf} imageOf={imageOf} />
             {!!against?.accounts.length && (
               <div className="space-y-2">
                 <p className="text-warning">Against</p>
-                <People who={against} nameOf={nameOf} />
+                <People who={against} nameOf={nameOf} imageOf={imageOf} />
               </div>
             )}
           </div>
@@ -262,9 +278,11 @@ function Line({
 function People({
   who,
   nameOf,
+  imageOf,
 }: {
   who: Who;
   nameOf: (address: string) => string;
+  imageOf: (address: string) => string | null;
 }) {
   const isInDialog = useContext(InDialog);
   if (who.accounts.length === 0) return null;
@@ -276,6 +294,7 @@ function People({
           <PersonLink
             address={account}
             name={nameOf(account)}
+            image={imageOf(account)}
             isMember={members.has(account)}
             isNewTab={isInDialog}
           />

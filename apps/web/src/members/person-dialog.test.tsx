@@ -11,7 +11,11 @@ const readNames = vi.fn<(accounts: readonly string[]) => void>();
 vi.mock("@/members/use-account-names", () => ({
   useAccountNames: (accounts: readonly string[]) => {
     readNames(accounts);
-    return { nameOf: (a: string) => a, hasName: () => false };
+    return {
+      nameOf: (a: string) => a,
+      imageOf: (): string | null => null,
+      hasName: () => false,
+    };
   },
 }));
 

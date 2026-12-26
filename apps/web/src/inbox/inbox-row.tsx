@@ -50,6 +50,8 @@ export interface InboxRowProps {
   isUnread: boolean;
   /** Whether someone is known by a name, and not by their address alone. */
   hasName: (address: string) => boolean;
+  /** The profile image configured for an account's name, when it has one. */
+  imageOf: (address: string) => string | null;
   isMember: (address: string) => boolean;
   /** The time, in ms, for how long ago it was. */
   now: number;
@@ -64,6 +66,7 @@ export function InboxRow({
   words,
   isUnread,
   hasName,
+  imageOf,
   isMember,
   now,
 }: InboxRowProps) {
@@ -79,7 +82,12 @@ export function InboxRow({
       )}
       <ItemMedia className="size-5">
         {face ? (
-          <AccountAvatar address={face} size="xs" member={isMember(face)} />
+          <AccountAvatar
+            address={face}
+            image={imageOf(face)}
+            size="xs"
+            member={isMember(face)}
+          />
         ) : (
           <StageIcon stage={stageOf(line)} />
         )}

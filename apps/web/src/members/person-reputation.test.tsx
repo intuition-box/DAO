@@ -15,6 +15,7 @@ const NAMES: Record<string, string> = { [B]: "two.box", [C]: "three.box" };
 vi.mock("@/members/use-account-names", () => ({
   useAccountNames: () => ({
     nameOf: (a: string) => NAMES[a] ?? `${a.slice(0, 6)}…${a.slice(-4)}`,
+    imageOf: (): string | null => null,
     hasName: (a: string) => a in NAMES,
   }),
 }));

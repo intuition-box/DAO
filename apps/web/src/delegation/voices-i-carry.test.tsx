@@ -27,7 +27,11 @@ vi.mock("@/lib/use-auth", () => ({
   useAuth: () => ({ ...auth, login, user: null }),
 }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: (a: string) => a, hasName: () => false }),
+  useAccountNames: () => ({
+    nameOf: (a: string) => a,
+    imageOf: (): string | null => null,
+    hasName: () => false,
+  }),
 }));
 
 const ME: Address = "0x0000000000000000000000000000000000000e0e";
@@ -45,9 +49,11 @@ vi.mock("@/members/use-people", () => ({
     memberCount: 3,
     isNaming: names.isNaming,
     named: (account: Address) => account in NAMES,
+    imageOf: (): string | null => null,
     of: (account: Address) => ({
       account,
       name: NAMES[account] ?? account,
+      image: null,
       member: account === A7,
       quests: 2,
       reputation: {

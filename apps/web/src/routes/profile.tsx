@@ -81,7 +81,7 @@ export default function Profile() {
   const security = useManagerSecurity();
   const agent = useAgentAccount();
   const handoff = useAgentHandoff(agent, address);
-  const { nameOf } = useAccountNames([address]);
+  const { nameOf, imageOf } = useAccountNames([address]);
   const { quests } = useQuests();
   const { members } = useQuestMembers();
   const curveId = useCurveId();
@@ -140,6 +140,7 @@ export default function Profile() {
                 <ControlDashboard
                   wallet={address}
                   walletName={nameOf(address)}
+                  walletImage={imageOf(address)}
                   setup={setup}
                   budget={budget}
                   security={security}

@@ -25,6 +25,7 @@ vi.mock("@/members/use-account-names", () => ({
     };
     return {
       nameOf: (a: string) => names[a] ?? "0xdddd…dddd",
+      imageOf: (): string | null => null,
       hasName: (a: string) => a in names,
     };
   },
