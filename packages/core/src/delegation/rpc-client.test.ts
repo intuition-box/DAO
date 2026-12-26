@@ -7,10 +7,14 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { intuitionTestnet } from "../intuition/network";
-import { createDelegationClient, MULTICALL3 } from "./rpc-client";
+import {
+  createDelegationClient,
+  managerKeySubmitter,
+  MULTICALL3,
+} from "./rpc-client";
 
 const disabledAbi = parseAbi([
   "function disabledDelegations(bytes32 hash) view returns (bool)",
@@ -131,4 +135,166 @@ describe("createDelegationClient: one batched client for every delegation read (
       calls: ["eth_getCode", "eth_getCode", "eth_getCode", "eth_call"],
     });
   });
+});
+
+/** An RPC that refuses every request with a 429, as the Intuition RPC does past its limit. */
+function limitedEndpoint(retryAfter?: string) {
+  return vi.fn<typeof fetch>(
+    async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -31002, message: "Bandwidth limit exceeded" },
+        }),
+        {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            ...(retryAfter ? { "retry-after": retryAfter } : {}),
+          },
+        },
+      ),
+  );
+}
+
+describe("a 429 from the RPC", () => {
+  const busy = { shortMessage: "The network is busy. Please try again later." };
+  const client = (fetchFn: typeof fetch) =>
+    createDelegationClient(intuitionTestnet, {
+      url: "http://rpc.test",
+      fetchFn,
+    });
+  /** The rejection of `promise`, after `ms` of fake time; fails if it is still pending then. */
+  async function rejectionWithin(ms: number, promise: Promise<unknown>) {
+    let outcome: unknown = "still pending";
+    void promise.then(
+      () => (outcome = "resolved"),
+      (error: unknown) => (outcome = error),
+    );
+    await vi.advanceTimersByTimeAsync(ms);
+    return outcome;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["in seconds", "900"],
+    ["as an HTTP date", new Date(Date.now() + 900_000).toUTCString()],
+  ])(
+    "fails at once, with one request, when Retry-After is long %s",
+    async (_form, retryAfter) => {
+      vi.useFakeTimers();
+      const fetchFn = limitedEndpoint(retryAfter);
+      const error = await rejectionWithin(
+        1_000,
+        client(fetchFn).getBlockNumber(),
+      );
+      expect(error).toMatchObject(busy);
+      // pages show `message`, not only `shortMessage`
+      expect((error as Error).message).toMatch(/^The network is busy\./);
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("says the network is busy on a contract read folded into Multicall3", async () => {
+    vi.useFakeTimers();
+    const fetchFn = limitedEndpoint("900");
+    const error = await rejectionWithin(
+      1_000,
+      client(fetchFn).readContract({
+        address: MANAGER,
+        abi: disabledAbi,
+        functionName: "disabledDelegations",
+        args: [`0x${"1".padStart(64, "0")}`],
+      }),
+    );
+    expect(error).toMatchObject(busy);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits out a short Retry-After and retries twice", async () => {
+    vi.useFakeTimers();
+    const fetchFn = limitedEndpoint("2");
+    const error = await rejectionWithin(
+      5_000,
+      client(fetchFn).getBlockNumber(),
+    );
+    expect(error).toMatchObject(busy);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the quick retries when there is no Retry-After", async () => {
+    vi.useFakeTimers();
+    const fetchFn = limitedEndpoint();
+    const error = await rejectionWithin(
+      1_000,
+      client(fetchFn).getBlockNumber(),
+    );
+    expect(error).toMatchObject(busy);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
+  it("fails at once for the browser key's submitter too", async () => {
+    vi.useFakeTimers();
+    const fetchFn = limitedEndpoint("900");
+    vi.stubGlobal("fetch", fetchFn);
+    const submitter = managerKeySubmitter({
+      privateKey: `0x${"1".padStart(64, "0")}`,
+    });
+    const error = await rejectionWithin(
+      1_000,
+      submitter.send({ to: MANAGER, data: "0x", value: 0n, gas: 100_000n }),
+    );
+    expect(error).toMatchObject(busy);
+    // preparing a transaction asks several things at once: each is asked once
+    const asked = fetchFn.mock.calls.map(
+      ([, init]) => JSON.parse(init?.body as string).method, // the transport's JSON-RPC body
+    );
+    expect(new Set(asked).size).toBe(asked.length);
+  });
+
+  it.each([
+    ["with a long Retry-After", "900"],
+    ["with no Retry-After", undefined],
+  ])(
+    "names a sent transaction when the limit hits %s before its receipt",
+    async (_form, retryAfter) => {
+      vi.useFakeTimers();
+      const hash = `0x${"ab".repeat(32)}`;
+      const limited = limitedEndpoint(retryAfter);
+      const block = { number: "0x10", baseFeePerGas: "0x1", transactions: [] };
+      // what preparing, sending and waiting for a transaction ask
+      const results: Record<string, unknown> = {
+        eth_chainId: "0x350b",
+        eth_getTransactionCount: "0x1",
+        eth_maxPriorityFeePerGas: "0x1",
+        eth_getBlockByNumber: block,
+        eth_sendRawTransaction: hash,
+        eth_getTransactionReceipt: null,
+        eth_blockNumber: "0x10",
+      };
+      let sent = false;
+      let after = 0;
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        // the wait's first receipt and block number still answer, then the limit starts
+        if (sent && ++after > 2) return limited(url, init);
+        const { id, method } = JSON.parse(init.body as string); // the transport's JSON-RPC body
+        sent ||= method === "eth_sendRawTransaction";
+        return Response.json({ jsonrpc: "2.0", id, result: results[method] });
+      });
+      const submitter = managerKeySubmitter({
+        privateKey: `0x${"1".padStart(64, "0")}`,
+      });
+      const error = await rejectionWithin(
+        60_000,
+        submitter.send({ to: MANAGER, data: "0x", value: 0n, gas: 100_000n }),
+      );
+      expect((error as Error).message).toContain(`Sent as ${hash}`);
+      expect((error as Error).cause).toMatchObject(busy);
+    },
+  );
 });
