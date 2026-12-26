@@ -52,6 +52,18 @@ describe("the explanation, while it plays", () => {
     expect(title()).toBe("The third way: liquid voting");
   });
 
+  it("holds no text screen for more than 45 seconds", () => {
+    open();
+    const last = "The last word is yours, within limits you set";
+    while (title() !== last) {
+      const now = title();
+      // the scene goes by its steps
+      if (now === "The third way: liquid voting") next();
+      for (let s = 0; s < 45 && title() === now; s++) wait(1);
+      expect(title()).not.toBe(now);
+    }
+  });
+
   it("stays where it is once paused", () => {
     open();
     const first = title();
