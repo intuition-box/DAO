@@ -1,5 +1,7 @@
 import { META } from "@intuition-box/core/quests/constants";
 
+import { LOCALE } from "@/lib/locale";
+
 import { adminMetaValue } from "./ontology";
 
 /** "4000 USDC" → { amount: 4000, unit: "USDC" } */
@@ -25,7 +27,7 @@ export type QuestReward = NonNullable<ReturnType<typeof parseAmount>>;
 
 /** A reward as one reads it, "1,500 USDC". */
 export const formatReward = ({ amount, unit }: QuestReward): string =>
-  `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${unit}`;
+  `${amount.toLocaleString(LOCALE, { maximumFractionDigits: 2 })} ${unit}`;
 
 /** The quest's total reward, from the admin's `total cash prize` claim; null when none is set. */
 export const questReward = (

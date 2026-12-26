@@ -10,6 +10,7 @@ import {
 
 import { StageIcon } from "@/components/stage-icon";
 import { ViewLink } from "@/components/view-link";
+import { LOCALE } from "@/lib/locale";
 import { cn } from "@/lib/misc";
 import { timeAgo } from "@/lib/relative-time";
 
@@ -95,7 +96,7 @@ export function InboxRow({
           {/* gives its place to the button that peeks */}
           <time
             dateTime={at.toISOString()}
-            title={at.toLocaleString()}
+            title={at.toLocaleString(LOCALE)}
             className="shrink-0 text-xs text-muted group-hover/view-item:opacity-0 group-has-[button:focus-visible]/view-item:opacity-0"
           >
             {timeAgo(at, now)}

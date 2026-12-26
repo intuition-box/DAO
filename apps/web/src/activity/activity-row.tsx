@@ -23,6 +23,7 @@ import {
   type ViewLineProps,
 } from "@/components/view-line";
 import { pageHref } from "@/dao/page-ref";
+import { LOCALE } from "@/lib/locale";
 import { timeAgo } from "@/lib/relative-time";
 import { isAdmin } from "@/quests/admins";
 import { daysInWords } from "@/quests/quest-dates";
@@ -228,7 +229,7 @@ function EndRow({
       end={
         <Link
           to={`/quests/${id}#results`}
-          title={`${end.toLocaleString()}. See the results`}
+          title={`${end.toLocaleString(LOCALE)}. See the results`}
           className={WHEN}
         >
           <LineTime at={end.toISOString()} arrow={ArrowRight}>
@@ -561,7 +562,7 @@ function Amount({ of }: { of: bigint }) {
   );
 }
 
-const CLOCK = new Intl.DateTimeFormat(undefined, {
+const CLOCK = new Intl.DateTimeFormat(LOCALE, {
   hour: "numeric",
   minute: "2-digit",
 });
@@ -587,7 +588,7 @@ function When({
       href={`${INTUITION.explorerUrl}/tx/${txHash}`}
       target="_blank"
       rel="noreferrer"
-      title={`${at.toLocaleString()}. See the transaction`}
+      title={`${at.toLocaleString(LOCALE)}. See the transaction`}
       className={WHEN}
     >
       <LineTime at={at.toISOString()} arrow={ArrowUpRight}>

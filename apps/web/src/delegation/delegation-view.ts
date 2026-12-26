@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ViewOption } from "@/components/view-choice";
 import { groupBy } from "@/components/view-groups";
 import { viewAddress } from "@/components/view-state";
+import { LOCALE } from "@/lib/locale";
 
 export const DELEGATION_VIEW = viewAddress(
   null,
@@ -20,7 +21,7 @@ export const sharePercent = (share: number) =>
 
 /** The day a delegation ends, "Dec 30, 2027", from its time in seconds. It may be years away. */
 export const endDayOf = (expiresAt: bigint): string =>
-  new Date(Number(expiresAt) * 1000).toLocaleDateString(undefined, {
+  new Date(Number(expiresAt) * 1000).toLocaleDateString(LOCALE, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -29,7 +30,7 @@ export const endDayOf = (expiresAt: bigint): string =>
 /** The day a delegation was published, "Dec 11", with its year once that has passed. */
 export const sinceDayOf = (publishedAt: string, now = new Date()): string => {
   const day = new Date(publishedAt);
-  return day.toLocaleDateString(undefined, {
+  return day.toLocaleDateString(LOCALE, {
     day: "numeric",
     month: "short",
     year: day.getFullYear() === now.getFullYear() ? undefined : "numeric",

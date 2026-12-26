@@ -1,19 +1,21 @@
 import type { TokenSymbol } from "@intuition-box/core/treasury/safes";
 
+import { LOCALE } from "@/lib/locale";
+
 /**
  * How the Treasury page writes money and dates. The locale and the time zone
  * are fixed, so the server and every browser write the same text and the
  * page hydrates without a mismatch.
  */
 
-const usd = new Intl.NumberFormat("en-US", {
+const usd = new Intl.NumberFormat(LOCALE, {
   style: "currency",
   currency: "USD",
 });
 
 export const formatUsd = (value: number) => usd.format(value);
 
-const wholeUsd = new Intl.NumberFormat("en-US", {
+const wholeUsd = new Intl.NumberFormat(LOCALE, {
   style: "currency",
   currency: "USD",
   maximumFractionDigits: 0,
@@ -46,7 +48,7 @@ export function formatTokenAmount(amount: string, token: TokenSymbol): string {
     token === "ETH"
       ? fraction.slice(0, decimals).replace(/0+$/, "")
       : fraction.slice(0, decimals).padEnd(decimals, "0");
-  const grouped = BigInt(whole).toLocaleString("en-US");
+  const grouped = BigInt(whole).toLocaleString(LOCALE);
   return shown ? `${grouped}.${shown}` : grouped;
 }
 
@@ -56,7 +58,7 @@ export const formatUtcDay = (iso: string) =>
 
 /** The UTC day of an ISO date in a list, as "Nov 3". */
 export const formatUtcShortDay = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-US", {
+  new Date(iso).toLocaleDateString(LOCALE, {
     day: "numeric",
     month: "short",
     timeZone: "UTC",
@@ -64,7 +66,7 @@ export const formatUtcShortDay = (iso: string) =>
 
 /** A month, "2026-11", as "November 2026", or "Nov 2026". */
 export const formatMonth = (month: string, name: "long" | "short" = "long") =>
-  new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", {
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString(LOCALE, {
     month: name,
     year: "numeric",
     timeZone: "UTC",

@@ -20,6 +20,7 @@ import { PageHeader } from "@/components/page-header";
 import { useComposerHref } from "@/components/use-composer-href";
 import { BudgetLines } from "@/dao/budget-lines";
 import { getUser } from "@/lib/auth.server";
+import { LOCALE } from "@/lib/locale";
 import { pageMeta } from "@/lib/page-meta";
 import { skipQueryChanges } from "@/lib/skip-query-changes";
 import { formatMonth } from "@/treasury/format";
@@ -60,7 +61,7 @@ export const meta: Route.MetaFunction = ({ matches }) =>
   );
 
 const usd = (amount: number) =>
-  `$${amount.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  `$${amount.toLocaleString(LOCALE, { maximumFractionDigits: 0 })}`;
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 /** How many months of flows the page lists. */

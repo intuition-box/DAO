@@ -1,6 +1,7 @@
 import { ProposedBy } from "@/components/proposed-by";
 import { ROW_DATE } from "@/components/row-date";
 import { SupportBar } from "@/components/support-bar";
+import { LOCALE } from "@/lib/locale";
 import { relativeTime } from "@/lib/relative-time";
 import { useNow } from "@/lib/use-now";
 
@@ -14,7 +15,7 @@ export interface QuestPropertiesProps {
 
 /** A day as the quest's calendar has it: its UTC days, or the visitor's for the first ones (ADR 0010). */
 const dayOf = (iso: string, timeZone: QuestItem["timeZone"]) =>
-  new Date(iso).toLocaleDateString(undefined, {
+  new Date(iso).toLocaleDateString(LOCALE, {
     day: "numeric",
     month: "short",
     timeZone,

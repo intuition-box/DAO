@@ -3,6 +3,8 @@ import { NoValue } from "@intuition-box/ui/no-value";
 import { Skeleton } from "@waveso/ui/skeleton";
 import { formatEther } from "viem";
 
+import { LOCALE } from "@/lib/locale";
+
 import { fmtTrust } from "./amount";
 import { PartBar } from "./part-bar";
 
@@ -13,7 +15,7 @@ export interface SupportBarProps {
 
 /** Three figures are enough to compare a list, and the unit is the same all down it. */
 const short = (wei: bigint) =>
-  Number(formatEther(wei)).toLocaleString(undefined, {
+  Number(formatEther(wei)).toLocaleString(LOCALE, {
     notation: "compact",
     maximumSignificantDigits: 3,
   });

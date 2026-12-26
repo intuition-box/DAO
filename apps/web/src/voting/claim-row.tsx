@@ -8,6 +8,7 @@ import {
 import { Separator } from "@waveso/ui/separator";
 import { ArrowDown, ArrowUp } from "lucide-react";
 
+import { LOCALE } from "@/lib/locale";
 import { cn } from "@/lib/misc";
 
 import { ClaimPosition, type ClaimSide } from "./types";
@@ -133,7 +134,7 @@ function PositionCount({
   const Arrow = isFor ? ArrowUp : ArrowDown;
   return (
     <span
-      aria-label={`${count.toLocaleString("en-US")} ${count === 1 ? "position" : "positions"} ${isFor ? "FOR" : "AGAINST"}`}
+      aria-label={`${count.toLocaleString(LOCALE)} ${count === 1 ? "position" : "positions"} ${isFor ? "FOR" : "AGAINST"}`}
       className={cn(
         "inline-flex h-9 w-16 items-center justify-center gap-1.5 rounded-lg border text-sm max-sm:flex-1",
         held
@@ -144,7 +145,7 @@ function PositionCount({
       )}
     >
       <Arrow aria-hidden className="size-4" />
-      {count.toLocaleString("en-US")}
+      {count.toLocaleString(LOCALE)}
     </span>
   );
 }
@@ -218,12 +219,12 @@ function StakeSplit({
           <Figure
             side="for"
             label="Depositors"
-            value={numPositionsFor.toLocaleString("en-US")}
+            value={numPositionsFor.toLocaleString(LOCALE)}
           />
           <Figure
             side="against"
             label="Depositors"
-            value={numPositionsAgainst.toLocaleString("en-US")}
+            value={numPositionsAgainst.toLocaleString(LOCALE)}
             align="end"
           />
         </dl>

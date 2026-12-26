@@ -7,6 +7,8 @@ import {
 } from "@intuition-box/core/quests/session-axis";
 import type { ShareTimeline } from "@intuition-box/core/quests/share-timeline";
 
+import { LOCALE } from "@/lib/locale";
+
 import { hourOnNarrow, PLOT_SIDES, useTimeBrush } from "./use-time-brush";
 
 /**
@@ -32,7 +34,7 @@ const HEIGHT = 260;
 const M = { top: 22, bottom: 26, ...PLOT_SIDES };
 
 const pct = (share: number) =>
-  `${(Math.round(share * 1000) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+  `${(Math.round(share * 1000) / 10).toLocaleString(LOCALE, { maximumFractionDigits: 1 })}%`;
 
 /** The next round percentage above `n` (a share, 0 to 1), as a share. */
 const niceTop = (n: number) =>
@@ -137,7 +139,7 @@ export function ShareTimelineChart({
   const days: Date[] = [];
   for (let t = axis.origin; t < end.getTime(); t += DAY) days.push(new Date(t));
   const dayLabel = (d: Date) =>
-    d.toLocaleDateString(undefined, {
+    d.toLocaleDateString(LOCALE, {
       weekday: "short",
       day: "numeric",
       timeZone,
@@ -155,7 +157,7 @@ export function ShareTimelineChart({
   // the days to come, on the squeezed part
   const ahead = axis.ahead.map((t) => new Date(t));
   const hourLabel = (d: Date) =>
-    d.toLocaleTimeString(undefined, {
+    d.toLocaleTimeString(LOCALE, {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
@@ -163,7 +165,7 @@ export function ShareTimelineChart({
     });
   const startsDay = (d: Date) => (d.getTime() - axis.origin) % DAY === 0;
   const moment = (d: Date) =>
-    d.toLocaleString(undefined, {
+    d.toLocaleString(LOCALE, {
       weekday: "short",
       month: "short",
       day: "numeric",
@@ -434,7 +436,7 @@ export function ShareTimelineChart({
                         textAnchor="middle"
                         className="fill-subtle text-xs tabular-nums"
                       >
-                        {d.toLocaleDateString(undefined, {
+                        {d.toLocaleDateString(LOCALE, {
                           day: "numeric",
                           timeZone,
                         })}

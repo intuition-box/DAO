@@ -4,10 +4,11 @@ import {
   DELEGATE_OPENS,
 } from "@intuition-box/core/delegation/quest-vote-enforcer";
 
+import { LOCALE } from "@/lib/locale";
 import { useNow } from "@/lib/use-now";
 
 const utcDate = (seconds: bigint) =>
-  new Date(Number(seconds) * 1000).toLocaleString(undefined, {
+  new Date(Number(seconds) * 1000).toLocaleString(LOCALE, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
