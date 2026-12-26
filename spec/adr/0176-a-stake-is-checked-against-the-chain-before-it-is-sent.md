@@ -25,6 +25,9 @@ misses. A transaction nobody could say had landed was forgotten, and could be se
 wallet, or sent from another account, left the form waiting for a holding that never changed. And a vote the check
 had stopped came back with a withdrawal of the stake made in the other tab, on a claim nobody had touched.
 
+The second one told accounts apart by how a page writes them. A route has the address in lower case and a panel beside a
+list as the wallet gives it, so a claim closed on one was open on the other.
+
 ## Decision
 
 - **Nothing is sent from an old holding.** Before the wallet or the browser key is asked, the app reads from the
@@ -33,8 +36,8 @@ had stopped came back with a withdrawal of the stake made in the other tab, on a
   the same way.
 - **A claim is closed from the moment something is sent on it until the page shows it.** The app follows the
   transaction itself: what became of it, then the indexer having it, then the page reading it again. This goes for a
-  vote and for "Redeem now", on every page that shows the claim, and for the wallet that sent it alone. After 10
-  seconds the form says why it waits.
+  vote and for "Redeem now", on every page that shows the claim, and for the wallet that signed it alone, however a
+  page writes its address. After 10 seconds the form says why it waits.
 - **A transaction nobody can say has landed keeps its claims closed**, since it still may. The app looks for it every
   15 seconds. One the chain refused, or that was cancelled in the wallet, opens them again.
 - **A vote being set, or not all of it sent, moves onto what is held now**, in any perspective. A claim nobody touched

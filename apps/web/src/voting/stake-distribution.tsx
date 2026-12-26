@@ -380,7 +380,7 @@ export const StakeDistribution = ({
   const closeRun = useCallback(() => setRun(null), []);
   const running = run?.status === "running";
   // Until the page shows what was sent, the plan would offer it once more.
-  const { behind, follow } = useCatchUp(userAddress);
+  const { behind, follow } = useCatchUp();
   const isBehind = data.some(
     ({ id, counterTermId }) => behind.has(id) || behind.has(counterTermId),
   );
@@ -472,7 +472,6 @@ export const StakeDistribution = ({
     const followOn = (hash: Hex, lines: ReadonlyArray<{ termId: Hex }>) =>
       follow({
         hash,
-        by: userAddress,
         termIds: lines.map(({ termId }) => termId),
       });
 

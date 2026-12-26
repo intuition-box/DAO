@@ -637,6 +637,8 @@ export function useMultivault() {
   );
 
   return {
+    /** The connected wallet, which signs what is sent. */
+    address,
     isPending,
     // re-authorizes and switches the wallet to the Intuition chain (scheduling, lib/quest/ontology.ts)
     requireAccount,

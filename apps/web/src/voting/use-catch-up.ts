@@ -11,13 +11,19 @@ import { useMultivault } from "@/intuition/multivault";
 /** A transaction that changes what a wallet holds. */
 export interface SentStake {
   hash: Hex;
-  /** The wallet that sent it: another account has nothing to wait for. */
-  by: string;
   /** The terms it stakes on, or redeems from. */
   termIds: Hex[];
 }
 
+/** With the wallet that sent it: another account has nothing to wait for. */
+interface FollowedStake extends SentStake {
+  by: Hex | undefined;
+}
+
 const SENT_STAKE = ["sent-stake"];
+// only `follow` has this key
+const followed = ({ state }: { state: { variables?: unknown } }) =>
+  state.variables as FollowedStake;
 
 /**
  * What a wallet has sent and the page doesn't show yet. The page shows what the
@@ -26,14 +32,16 @@ const SENT_STAKE = ["sent-stake"];
  * same stake would be offered again. The query client keeps it, so it holds on
  * every page that shows the claim, and after leaving the one it was sent from.
  */
-export function useCatchUp(account: string | undefined) {
+export function useCatchUp() {
   const queryClient = useQueryClient();
-  const { settle } = useMultivault();
+  // the account is the one that signs, not the page's: two pages can write it in
+  // two ways, and a page can be behind the wallet
+  const { address, settle } = useMultivault();
 
-  const { mutate: follow } = useMutation({
+  const { mutate } = useMutation({
     mutationKey: SENT_STAKE,
     // pending until the page has read what it changed, or it can't land any more
-    mutationFn: async ({ hash }: SentStake) => {
+    mutationFn: async ({ hash }: FollowedStake) => {
       const outcome = await settle(hash);
       if (outcome.kind === "landed")
         await refreshAfterTx(queryClient, [outcome.hash], Infinity);
@@ -42,17 +50,16 @@ export function useCatchUp(account: string | undefined) {
 
   const sent = useMutationState({
     filters: { mutationKey: SENT_STAKE, status: "pending" },
-    // only `follow` has this key
-    select: ({ state }) => state.variables as SentStake,
+    select: followed,
   });
   const behind: ReadonlySet<string> = new Set(
-    sent.flatMap(({ by, termIds }) => (by === account ? termIds : [])),
+    sent.flatMap(({ by, termIds }) => (by === address ? termIds : [])),
   );
 
   return {
     /** The terms it changes the stake on, which the page still shows as it was. */
     behind,
     /** Call it as soon as something is sent. */
-    follow,
+    follow: (stake: SentStake) => mutate({ ...stake, by: address }),
   };
 }

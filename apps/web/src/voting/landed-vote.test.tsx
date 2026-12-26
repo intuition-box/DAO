@@ -244,6 +244,8 @@ const connect = async (account: string | undefined) => {
 };
 
 interface ValuesProps {
+  /** How the page writes the visitor's account, when it isn't as the wallet does. */
+  as?: string;
   /** The value A alone, on its own page. */
   isAlone?: boolean;
   /** Starts from everyone's stakes, or from one's own once there are some, as the pages do. */
@@ -253,8 +255,9 @@ interface ValuesProps {
 }
 
 /** The values, to split a stake between. */
-function Values({ isAlone, hasPerspectives, questId }: ValuesProps) {
-  const [me, setMe] = useState(wallet.account);
+function Values({ as, isAlone, hasPerspectives, questId }: ValuesProps) {
+  const [account, setMe] = useState(wallet.account);
+  const me = as ?? account;
   useEffect(() => {
     switchTo = setMe;
   }, []);
@@ -971,6 +974,24 @@ describe("A quest’s vote through the browser key", () => {
   });
 });
 
+describe("An account two pages write in two ways", () => {
+  it("has its claims closed on both, so one stake isn’t made twice", async () => {
+    node.room = 0;
+    // a route takes it from a cookie, a panel from the wallet
+    const leave = await open(<Values as={ME.toLowerCase()} />);
+    vote("5", 100, 0);
+    fireEvent.click(button("Submit vote (1 vote)"));
+    await pass(1);
+    leave();
+    await open(<Values as={ME} />);
+    vote("5", 100, 0);
+    fireEvent.click(submit());
+    await pass(1);
+    expect(sent).toHaveLength(1);
+    expect(isClosed()).toBe(true);
+  });
+});
+
 describe("The visitor’s other account", () => {
   it("isn’t held back by what the first one sent, and starts from its own vote", async () => {
     wallet.account = ALT;
@@ -997,6 +1018,23 @@ describe("The visitor’s other account", () => {
     await pass(30);
     expect(shown()).toEqual(["5", "100", "0"]);
     expect(button("No changes to submit").disabled).toBe(true);
+  });
+
+  it("is the one held back when it sent the vote, before the page knew of it", async () => {
+    await open();
+    vote("5", 100, 0);
+    // the wallet moves first, and the page's address comes from its loader
+    wallet.account = ALT;
+    fireEvent.change(total(), { target: { value: "6" } });
+    node.room = 0;
+    fireEvent.click(button("Submit vote (1 vote)"));
+    await pass(190);
+    await close();
+    expect(sent).toEqual([{ by: ALT, stake: { [A]: 6n * ETHER } }]);
+    await connect(ALT);
+    expect(isClosed()).toBe(true);
+    await connect(ME);
+    expect(isClosed()).toBe(false);
   });
 
   it("isn’t given a vote the first one couldn’t send, nor the other way round", async () => {
