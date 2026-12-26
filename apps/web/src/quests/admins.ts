@@ -1,5 +1,5 @@
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 
-/** Whether an address is a quest admin's (glossary, Admin). */
+/** Whether an address is a quest admin's on the network in use (glossary, Admin). */
 export const isAdmin = (address: string): boolean =>
-  QUEST_ADMINS.includes(address.toLowerCase());
+  questAdmins().includes(address.toLowerCase());

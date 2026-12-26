@@ -15,7 +15,7 @@ import { readMembershipClaims } from "@intuition-box/core/quests/resolution-read
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getAddress, isAddress, type Address } from "viem";
 
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 
 import { indexerRequest, useDelegationEnv } from "./use-delegation-env";
 
@@ -39,7 +39,7 @@ export function useDelegateSignals({
   quests,
   delegates,
   curveId,
-  admins = QUEST_ADMINS,
+  admins = questAdmins(),
 }: {
   quests: ReadonlyArray<{
     id: string;

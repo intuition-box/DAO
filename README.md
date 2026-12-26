@@ -36,7 +36,8 @@ Everything is a claim on [Intuition](https://intuition.systems), with one predic
   figures and pre-fills the sliders with that perspective's votes: a starting point the
   visitor adjusts and submits as their own vote.
   Code: `apps/web/src/quests/standings.ts`.
-- Schedule and reward claims count only when a wallet in `VITE_QUEST_ADMINS` made them.
+- Schedule and reward claims count only when an admin of the network in use made them
+  (`VITE_QUEST_ADMINS_TESTNET`, `VITE_QUEST_ADMINS_MAINNET`).
   A quest without one is a proposal.
 - Pages: the composer (`?new=quest` on any page, anyone), `/quests` (every quest by stage, the
   proposals to support among them),
@@ -92,8 +93,8 @@ bun dev                           # http://localhost:8080
 - Environment variables: see [`.env.example`](./.env.example).
   - `VITE_*` are read at build time: mark them as **Build Variable**. They end up in the
     browser bundle, so never put a secret in them.
-  - `VITE_QUEST_ADMINS` lists the wallets that schedule quests. Without it, every quest
-    stays a proposal.
+  - `VITE_QUEST_ADMINS_TESTNET` and `VITE_QUEST_ADMINS_MAINNET` list the wallets that schedule
+    quests, one list per network. Without its list, every quest of a network stays a proposal.
   - `INTUITION_PIN_API_KEY` is a runtime variable; without it, nothing can be published
     (proposals, entries, schedules all pin their atoms first).
   - `QUEST_PUBLISHER_WALLET`, `QUEST_PUBLISHER_OWS_TOKEN` and `OWS_VAULT_PATH` run the Quest

@@ -20,7 +20,7 @@ import { usePublicClient } from "wagmi";
 
 import { hashDataToIPFS, type PinnableThing } from "@/intuition/ipfs-utils";
 import { useMultivault } from "@/intuition/multivault";
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 
 import { isAdmin } from "./admins";
 
@@ -39,9 +39,10 @@ import { isAdmin } from "./admins";
 
 // ------------------------------------------------------------------ reads
 
-if (QUEST_ADMINS.length === 0 && typeof window !== "undefined") {
+// in the browser only, where the network is the page's until it reloads
+if (typeof window !== "undefined" && questAdmins().length === 0) {
   console.warn(
-    "[quest] VITE_QUEST_ADMINS is empty: no quest can be scheduled, every quest shows as a proposal",
+    `[quest] VITE_QUEST_ADMINS_${INTUITION.key.toUpperCase()} is empty: no quest can be scheduled, every quest shows as a proposal`,
   );
 }
 

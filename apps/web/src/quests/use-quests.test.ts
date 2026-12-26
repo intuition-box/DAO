@@ -15,8 +15,8 @@ let questSchedule: typeof import("./use-quests").questSchedule;
 let questLaterDates: typeof import("./use-quests").questLaterDates;
 
 beforeAll(async () => {
-  // QUEST_ADMINS is read from the build env when its module loads
-  vi.stubEnv("VITE_QUEST_ADMINS", `${ADMIN},${OTHER_ADMIN}`);
+  // the lists are read from the build env when their module loads; the tests run on testnet
+  vi.stubEnv("VITE_QUEST_ADMINS_TESTNET", `${ADMIN},${OTHER_ADMIN}`);
   vi.resetModules();
   ({ questSchedule, questLaterDates } = await import("./use-quests"));
 });

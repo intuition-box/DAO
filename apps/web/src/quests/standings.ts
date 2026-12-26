@@ -7,7 +7,7 @@ import { getAddress, isAddress } from "viem";
 
 import { useCurveId } from "@/intuition/multivault";
 import { useIntuitionQuery } from "@/intuition/use-intuition-query";
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 import { MEMBERSHIP_WHERE } from "@/members/members";
 
 export type { Standing } from "@intuition-box/core/quests/score-standings";
@@ -83,9 +83,9 @@ const STANDINGS = /* GraphQL */ `
 type StandingsData = { triples: StandingsTriple[] };
 
 export function useQuestMembers() {
-  const admins = QUEST_ADMINS.filter((a) => isAddress(a)).map((a) =>
-    getAddress(a),
-  );
+  const admins = questAdmins()
+    .filter((a) => isAddress(a))
+    .map((a) => getAddress(a));
   const q = useIntuitionQuery<
     MembersData,
     { where: unknown; admins: string[] }

@@ -36,7 +36,7 @@ import {
   type TxProgress,
 } from "@/delegation/use-delegation-env";
 import { DEFAULT_SLIPPAGE_BPS } from "@/intuition/multivault";
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 
 /**
  * The owner's vote through its delegation account (spec/plan/delegation-account.md
@@ -226,7 +226,7 @@ export function useOwnVote({
         );
         if (carried.length === 0) return null;
         const candidates = scheduleWitnessCandidates(meta, {
-          admins: QUEST_ADMINS,
+          admins: questAdmins(),
           startsOn: META.startsOn,
           endsOn: META.endsOn,
         });

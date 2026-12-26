@@ -13,12 +13,12 @@ This page is for the people who run the quests. How a week looks to participants
 
 ## Who is an admin
 
-An admin is a wallet listed in `VITE_QUEST_ADMINS`, a comma-separated list of addresses compiled into the app at build time. Admins schedule quests, set rewards and approve members.
+An admin is a wallet listed in `VITE_QUEST_ADMINS_TESTNET` or `VITE_QUEST_ADMINS_MAINNET`, comma-separated lists of addresses compiled into the app at build time. Admins schedule quests, set rewards and approve members, on the network of their list only: an admin on testnet is no admin on mainnet.
 
-Two lists must agree.
+On each network, two lists must agree.
 
 <Compare>
-<Side title="VITE_QUEST_ADMINS" tone="plain">
+<Side title="The app’s list, in the variable" tone="plain">
 
 - What the **app** reads.
 - Changing it needs a new build.
@@ -256,7 +256,7 @@ written    <path>
 | `--rpc <url>`    | Another RPC, for example an archive node.                                                                               |
 | `--snapshot-now` | Read the latest block of a quest that has not ended, and mark the file provisional. It has no effect on an ended quest. |
 
-The script takes the admins from `VITE_QUEST_ADMINS`, and from the manifest's `admins` when the variable is unset.
+The script takes the admins from the variable of its chain, `VITE_QUEST_ADMINS_TESTNET` for 13579 and `VITE_QUEST_ADMINS_MAINNET` for 1155, and from the manifest's `admins` when that variable is unset.
 
 <Accordions>
 <Accordion title="The snapshot block">
@@ -282,12 +282,12 @@ Amounts in wei and block numbers are decimal strings.
 </Accordion>
 <Accordion title="When the script refuses">
 
-| Message                                          | What to do                                                                      |
-| ------------------------------------------------ | ------------------------------------------------------------------------------- |
-| "the quest ends ... after the latest block"      | The quest has not ended. Wait, or pass `--snapshot-now` for a provisional file. |
-| "the quest has no admin-held timestamp schedule" | No admin in the list holds the quest's schedule. Check `VITE_QUEST_ADMINS`.     |
-| "no deployment manifest for chain ..."           | The enforcer is not deployed on that chain.                                     |
-| "no quest admin: set VITE_QUEST_ADMINS"          | Neither the variable nor the manifest names an admin.                           |
+| Message                                          | What to do                                                                        |
+| ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| "the quest ends ... after the latest block"      | The quest has not ended. Wait, or pass `--snapshot-now` for a provisional file.   |
+| "the quest has no admin-held timestamp schedule" | No admin in the list holds the quest's schedule. Check the variable of the chain. |
+| "no deployment manifest for chain ..."           | The enforcer is not deployed on that chain.                                       |
+| "no quest admin: set ..."                        | Neither the chain's variable nor the manifest names an admin.                     |
 
 </Accordion>
 </Accordions>

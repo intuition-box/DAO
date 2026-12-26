@@ -29,7 +29,7 @@ vi.mock(
 const ADMIN = vi.hoisted(() => "0x868fE5943fc9F1f515b72601951eFA20B693Daf0");
 vi.mock("@/lib/constants", async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  QUEST_ADMINS: [ADMIN.toLowerCase()],
+  questAdmins: () => [ADMIN.toLowerCase()],
 }));
 
 type Variables = { where: Record<string, unknown>; limit: number };

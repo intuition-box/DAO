@@ -17,7 +17,7 @@ import {
   useDelegationEnv,
 } from "@/delegation/use-delegation-env";
 import { useCurveId } from "@/intuition/multivault";
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 import { useAuth } from "@/lib/use-auth";
 import { useNow } from "@/lib/use-now";
 import { useSpareTime } from "@/lib/use-spare-time";
@@ -45,9 +45,9 @@ function useInboxReads(wallet: Address | undefined, enabled: boolean) {
         gql: indexerRequest,
         chain: canDelegate ? { id: DELEGATION_CHAIN_ID, client } : null,
         curveId,
-        admins: QUEST_ADMINS.filter((a) => isAddress(a)).map((a) =>
-          getAddress(a),
-        ),
+        admins: questAdmins()
+          .filter((a) => isAddress(a))
+          .map((a) => getAddress(a)),
         claims,
         now: new Date(),
       });

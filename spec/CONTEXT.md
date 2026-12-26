@@ -66,8 +66,9 @@ _Avoid_: draft, candidate quest.
 shares on; its dates open and close its session.
 _Avoid_: active quest, live quest.
 
-**Admin**: a wallet in `VITE_QUEST_ADMINS`, also listed in `QuestVoteEnforcer`; it schedules
-quests, sets rewards and approves members.
+**Admin**: a wallet in the app's list for one network (`VITE_QUEST_ADMINS_TESTNET` or
+`VITE_QUEST_ADMINS_MAINNET`), also listed in that network's `QuestVoteEnforcer`; it schedules
+quests, sets rewards and approves members there.
 _Avoid_: verifier, moderator.
 
 **Session**: the period between a scheduled quest's start and end, during which votes on it

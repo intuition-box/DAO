@@ -92,7 +92,8 @@ This is the part that goes wrong most often.
 <Side title="Build time: the VITE_ ones" tone="warn">
 
 - `VITE_IPFS_GATEWAY`
-- `VITE_QUEST_ADMINS`
+- `VITE_QUEST_ADMINS_TESTNET`
+- `VITE_QUEST_ADMINS_MAINNET`
 
 The Dockerfile declares them as build arguments and Vite compiles them into the browser bundle. Changing one needs a new build, not a restart. They are public: never pass a secret this way.
 
@@ -127,12 +128,13 @@ The build stage also sets `NODE_ENV=production`. The full list is in [Environmen
 | Port                | 8080                        |
 | Domain              | `https://dao.intuition.box` |
 
-| Variable                  | What to do                       | Why                                                                                                                    |
-| ------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Every `VITE_` variable    | Mark it as a **Build Variable**. | So Coolify passes it to the build.                                                                                     |
-| `VITE_QUEST_ADMINS`       | Set it.                          | Without it, every quest stays a proposal.                                                                              |
-| `INTUITION_PIN_API_KEY`   | Set it as a run-time variable.   | Without it nothing can be published: proposals, entries, schedules, values and budget lines all pin their atoms first. |
-| `ALCHEMY_MAINNET_RPC_URL` | Set it as a run-time variable.   | The home, budget and treasury pages read Ethereum mainnet. See below.                                                  |
+| Variable                    | What to do                       | Why                                                                                                                    |
+| --------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Every `VITE_` variable      | Mark it as a **Build Variable**. | So Coolify passes it to the build.                                                                                     |
+| `VITE_QUEST_ADMINS_TESTNET` | Set it.                          | Without it, every quest on testnet stays a proposal and no member is approved there.                                   |
+| `VITE_QUEST_ADMINS_MAINNET` | Set it.                          | The same on mainnet. Neither list stands in for the other.                                                             |
+| `INTUITION_PIN_API_KEY`     | Set it as a run-time variable.   | Without it nothing can be published: proposals, entries, schedules, values and budget lines all pin their atoms first. |
+| `ALCHEMY_MAINNET_RPC_URL`   | Set it as a run-time variable.   | The home, budget and treasury pages read Ethereum mainnet. See below.                                                  |
 
 ## Reading Ethereum for the treasury
 

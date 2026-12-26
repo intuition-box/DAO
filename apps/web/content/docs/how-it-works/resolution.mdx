@@ -88,7 +88,7 @@ The result counts members and nobody else.
 2. For each claim it reads, on chain and at the snapshot block, whether an admin holds shares on it. This is not taken from the indexer's current state, which would drift if an admin backed or unbacked a member later.
 3. The accounts whose claim an admin backed at that block are the members.
 
-The admins are those of `VITE_QUEST_ADMINS`, or the deployment manifest's when that setting is absent.
+The admins are the app's for the quest's network, in `VITE_QUEST_ADMINS_TESTNET` or `VITE_QUEST_ADMINS_MAINNET`, or the deployment manifest's when that setting is absent.
 
 ## Positions and standings
 

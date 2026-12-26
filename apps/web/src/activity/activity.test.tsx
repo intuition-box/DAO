@@ -47,11 +47,11 @@ vi.mock("@/dao/page-of", () => ({
   ),
 }));
 
-/** An approver of members, among `VITE_QUEST_ADMINS`. */
+/** An approver of members, among the quest admins. */
 const ADMIN = vi.hoisted(() => "0x868fE5943fc9F1f515b72601951eFA20B693Daf0");
 vi.mock("@/lib/constants", async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  QUEST_ADMINS: [ADMIN.toLowerCase()],
+  questAdmins: () => [ADMIN.toLowerCase()],
 }));
 
 /** What is known of a quest's vote at its close. */

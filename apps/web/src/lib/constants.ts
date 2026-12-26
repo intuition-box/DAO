@@ -1,3 +1,8 @@
+import {
+  activeNetworkKey,
+  type NetworkKey,
+} from "@intuition-box/core/intuition/network";
+
 export const DEFAULT_VERIFIER = function (): void {
   throw new Error("verify function must be implemented");
 };
@@ -10,16 +15,30 @@ export const DEFAULT_VERIFIER = function (): void {
 export const IPFS_GATEWAY_URL = "https://ipfs.io/ipfs";
 export const GET_VAULT_DETAILS_RESOURCE_ROUTE = "/resources/get-vault-details";
 
+/** The addresses of a comma-separated list, lowercased. */
+const addressList = (list: string | undefined): string[] =>
+  (list ?? "")
+    .split(",")
+    .map((a) => a.trim().toLowerCase())
+    .filter((a) => /^0x[0-9a-f]{40}$/.test(a));
+
+// Vite replaces each name where it is written, so neither can be computed
+const QUEST_ADMINS: Record<NetworkKey, string[]> = {
+  testnet: addressList(
+    import.meta.env?.VITE_QUEST_ADMINS_TESTNET as string | undefined,
+  ),
+  mainnet: addressList(
+    import.meta.env?.VITE_QUEST_ADMINS_MAINNET as string | undefined,
+  ),
+};
+
 /**
- * Wallets allowed to schedule quests and set rewards (comma-separated
- * addresses in VITE_QUEST_ADMINS, read at build time).
+ * The wallets that schedule quests, set rewards and approve members on the
+ * network in use, lowercased. The lists are read at build time, one per
+ * network, and the visitor chooses the network: call it where the list is
+ * used, never when a module loads (ADR 0178).
  */
-export const QUEST_ADMINS: string[] = (
-  (import.meta.env?.VITE_QUEST_ADMINS as string | undefined) ?? ""
-)
-  .split(",")
-  .map((a) => a.trim().toLowerCase())
-  .filter((a) => /^0x[0-9a-f]{40}$/.test(a));
+export const questAdmins = (): string[] => QUEST_ADMINS[activeNetworkKey()];
 
 /** Community links (same as intuition.box/src/lib/shared.ts). */
 export const DISCORD_URL = "https://discord.gg/0xintuition";

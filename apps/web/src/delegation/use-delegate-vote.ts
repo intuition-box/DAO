@@ -39,7 +39,7 @@ import { formatEther, isAddressEqual, type Address, type Hex } from "viem";
 
 import { refreshAfterTx } from "@/intuition/indexer";
 import { DEFAULT_SLIPPAGE_BPS } from "@/intuition/multivault";
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 
 import {
   DELEGATION_CHAIN_ID,
@@ -165,7 +165,7 @@ export function useDelegateVote({
       if (carried.length === 0) return { kind: "none" };
 
       const candidates = scheduleWitnessCandidates(meta, {
-        admins: QUEST_ADMINS,
+        admins: questAdmins(),
         startsOn: META.startsOn,
         endsOn: META.endsOn,
       });

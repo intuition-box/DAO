@@ -55,10 +55,10 @@ vi.mock(
   "@/intuition/indexer",
   async () => (await import("@/test/delegation-harness")).indexerMock,
 );
-// QUEST_ADMINS is read from the build env: the listed admin of these tests
+// the quest admins are read from the build env: the listed admin of these tests
 vi.mock("@/lib/constants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/constants")>()),
-  QUEST_ADMINS: ["0x9999999999999999999999999999999999999999"],
+  questAdmins: () => ["0x9999999999999999999999999999999999999999"],
 }));
 
 const ADMIN: Address = "0x9999999999999999999999999999999999999999";

@@ -40,9 +40,11 @@ COPY apps/web apps/web
 # In Coolify, set them as environment variables with "Build Variable" on.
 # Anything here is public: never pass a secret as a VITE_ variable.
 ARG VITE_IPFS_GATEWAY
-ARG VITE_QUEST_ADMINS
+ARG VITE_QUEST_ADMINS_TESTNET
+ARG VITE_QUEST_ADMINS_MAINNET
 ENV VITE_IPFS_GATEWAY=${VITE_IPFS_GATEWAY} \
-    VITE_QUEST_ADMINS=${VITE_QUEST_ADMINS} \
+    VITE_QUEST_ADMINS_TESTNET=${VITE_QUEST_ADMINS_TESTNET} \
+    VITE_QUEST_ADMINS_MAINNET=${VITE_QUEST_ADMINS_MAINNET} \
     NODE_ENV=production
 
 WORKDIR /app/apps/web
