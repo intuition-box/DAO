@@ -559,9 +559,10 @@ type Beat = { screen: number; step: number; label: string };
 const BEATS: readonly Beat[] = SCREENS.flatMap((x, screen) =>
   (x.steps ?? [x.title]).map((label, step) => ({ screen, step, label })),
 );
-/** How long a beat stays while playing: a text screen is read, a step of the scene is watched. */
-const READ_MS = 11_000;
+/** How long a beat stays while playing: a step of the scene is watched, a text screen is read. */
 const WATCH_MS = 5_200;
+/** At about 230 words a minute, and never too short to notice that the screen changed. */
+const readMs = (text: string) => Math.max(11_000, text.length * 50);
 
 const iconCls = "h-4 w-4";
 
@@ -580,7 +581,7 @@ function Timeline({
   from,
   seek,
   playing,
-  duration,
+  lasts,
   onToggle,
   onSeek,
   onEnd,
@@ -591,8 +592,8 @@ function Timeline({
   /** Changes at each seek, even to the same place. */
   seek: number;
   playing: boolean;
-  /** How long the current beat lasts, in ms. */
-  duration: number;
+  /** How long the current beat lasts, in ms, asked once it is on the page. */
+  lasts: () => number;
   onToggle: () => void;
   onSeek: (to: Position) => void;
   /** The current beat was played to its end. */
@@ -610,10 +611,12 @@ function Timeline({
     setInto(from);
   }
   const startsFrom = useEffectEvent(() => into);
+  const lastsNow = useEffectEvent(lasts);
 
   // the cursor advances with time, frame by frame; a drag holds it
   useEffect(() => {
     if (!playing || dragging) return;
+    const duration = lastsNow();
     const started = performance.now() - startsFrom() * duration;
     let frame = 0;
     const tick = (now: number) => {
@@ -624,7 +627,7 @@ function Timeline({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, dragging, duration, at, seek]);
+  }, [playing, dragging, at, seek]);
 
   const chapters = CHAPTERS.map((chapter) => {
     const beats = BEATS.map((b, i) => ({ ...b, i })).filter(
@@ -789,6 +792,8 @@ export function HowItWorks({ onDone }: { onDone: () => void }) {
   const playing = played ?? (hydrated && !reduced);
   const beat = BEATS[at];
   const screen = SCREENS[beat.screen];
+  /** What the current screen says, its visual included. */
+  const text = useRef<HTMLDivElement>(null);
   const last = at === BEATS.length - 1;
 
   /** The first beat of the screen before or after this one. */
@@ -817,7 +822,9 @@ export function HowItWorks({ onDone }: { onDone: () => void }) {
           from={into}
           seek={seek}
           playing={playing}
-          duration={screen.steps ? WATCH_MS : READ_MS}
+          lasts={() =>
+            screen.steps ? WATCH_MS : readMs(text.current?.textContent ?? "")
+          }
           onToggle={onToggle}
           onSeek={(to) => go(to.beat, to.into)}
           onEnd={onEnd}
@@ -825,6 +832,7 @@ export function HowItWorks({ onDone }: { onDone: () => void }) {
       </div>
 
       <div
+        ref={text}
         // one height for every screen, the tallest visual's (the DAO's areas),
         // so the card does not jump from one screen to the next
         className={`grid items-center gap-8 @4xl:min-h-120 ${
