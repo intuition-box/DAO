@@ -5,7 +5,7 @@
 **Extends:** 0175 (a vote is sent as it is shown, or not at all)
 **Details:** `apps/web/src/voting/use-held-check.ts`, `apps/web/src/voting/use-catch-up.ts`,
 `apps/web/src/voting/still-syncing.tsx`, `carryOver` in `apps/web/src/voting/plan-vote.ts`,
-`settle` in `apps/web/src/intuition/multivault.ts`, `keySubmitter` in
+`settle` in `apps/web/src/intuition/multivault.ts`, `apps/web/src/voting/until-shown.ts`, `keySubmitter` in
 `packages/core/src/delegation/user-operation.ts`, `apps/web/src/intuition/use-intuition-query.ts`
 
 ## Context
@@ -41,6 +41,9 @@ lower case and a panel beside a list as the wallet gives it, so a claim closed o
   transaction itself: what became of it, then the indexer having it, then the page reading it again. This goes for a
   vote, by the wallet or by the browser key, and for "Redeem now", on every page that shows the claim, and for the
   wallet that signed it alone, however a page writes its address. After 10 seconds the form says why it waits.
+- **The page shows it once its lists of the claim say something else than when it was sent, or were read again since.**
+  A read that fails is tried every 15 seconds, and a live update can bring the stake before it. A list without the
+  claim holds nothing back. A page one left is read anew by whoever comes back to it.
 - **A transaction nobody can say has landed keeps its claims closed**, since it still may. The app looks for it every
   15 seconds. One the chain refused, or that was cancelled in the wallet, opens them again.
 - **A transaction with no event of the vaults changed nothing**, and opens them again too. An account can refuse a
@@ -75,6 +78,9 @@ The indexer and the chain gave the same shares for 2,420 holdings on testnet and
 - **Reading every holding from the chain.** A list has up to 250 claims, and the RPC limits requests.
 - **A condition in each view**, as the report proposed. It keeps the sliders. On the lists, where the error
   happened to take the form away, it would also have offered again the vote that landed.
+- **Looking for the transaction that took the place of one sent.** The wallet gives a hash and not its nonce, and
+  the node says nothing of a transaction before it is in a block. Counting the wallet's transactions can't tell one
+  that was replaced from one that waits behind another.
 
 ## Consequences
 
@@ -83,8 +89,9 @@ The indexer and the chain gave the same shares for 2,420 holdings on testnet and
 - A vote a delegate casts for someone changes what they hold. A vote being set on a page that doesn't show it yet
   is stopped too, which is right.
 - Intuition's nodes know a transaction once it is in a block, usually within a second. One the wallet dropped, or
-  cancelled before that, can't be told from one still to come. Its claims stay closed until the page is reloaded, and
-  the form says so.
+  cancelled or sent again at a higher fee before that, can't be told from one still to come. Its claims stay closed
+  until the page is reloaded, and the form says so. It should be rare: both networks run Arbitrum Nitro, which keeps no
+  transactions waiting for a wallet to replace.
 - When a node takes a vote by key and its answer is lost on the way, the app can't tell that it was sent, and says it
   stopped. The check against the chain stops a second one.
 - A reload forgets what was sent, and another tab never knew. Until it is in a block the check can't see it either,

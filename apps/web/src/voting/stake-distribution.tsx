@@ -472,17 +472,21 @@ export const StakeDistribution = ({
           },
       );
 
+    // what the vote was planned from
+    const before = heldShares(data);
     /** Closes the claims a part of the vote is on until the page shows it. */
     const followOn = (hash: Hex, lines: ReadonlyArray<{ termId: Hex }>) =>
       follow({
         hash,
-        termIds: lines.map(({ termId }) => termId),
+        before: before.filter((held) =>
+          lines.some(({ termId }) => termId === held.termId),
+        ),
       });
 
     let current: OpStep["key"] = steps[0].key;
     try {
       patch(current, { status: "signing", detail: "Checking what you hold…" });
-      await checkHeld(heldShares(data));
+      await checkHeld(before);
       // 1) withdrawals first: frees funds and clears the old side of a flip
       if (snapshot.redeems.length > 0) {
         patch("withdraw", { status: "signing", detail: undefined });

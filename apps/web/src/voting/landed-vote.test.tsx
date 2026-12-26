@@ -80,7 +80,13 @@ let wallet: {
   refuses?: "depositBatch" | "redeemBatch" | "redeem";
 };
 /** What the indexer has of the chain. */
-let indexer: { holds: Ledger; hashes: string[]; isDown: boolean };
+let indexer: {
+  holds: Ledger;
+  hashes: string[];
+  isDown: boolean;
+  /** It says which transactions it has, and not what is held. */
+  isListDown: boolean;
+};
 
 const holding = (account = ME) =>
   Object.fromEntries(
@@ -207,6 +213,7 @@ vi.mock("@intuition-box/core/intuition/graphql", () => ({
     if (indexer.isDown) throw new Error("Intuition GraphQL HTTP 503");
     if (hash)
       return { events: indexer.hashes.includes(hash) ? [{ id: "1" }] : [] };
+    if (indexer.isListDown) throw new Error("Intuition GraphQL HTTP 503");
     const holds = heldBy(indexer.holds, address);
     const held = (pro: string, con: string) =>
       holds[con]
@@ -368,7 +375,7 @@ beforeEach(() => {
   fates = new Map();
   node = { isDown: false, isFailing: false, room: Infinity };
   wallet = { account: ME };
-  indexer = { holds: {}, hashes: [], isDown: false };
+  indexer = { holds: {}, hashes: [], isDown: false, isListDown: false };
   queries = new QueryClient();
   requests.mockReset();
   toastError.mockReset();
@@ -435,6 +442,26 @@ describe("A vote that landed", () => {
     void queries.invalidateQueries();
     await pass(1);
     await close();
+    expect(button("No changes to submit").disabled).toBe(true);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("stays closed until the page could read it", async () => {
+    await open();
+    vote("5", 100, 0);
+    await send("Submit vote (1 vote)");
+    catchUp();
+    indexer.isListDown = true;
+    await pass(60);
+    expect(isClosed()).toBe(true);
+    // it asks little meanwhile
+    requests.mockClear();
+    await pass(300);
+    expect(isClosed()).toBe(true);
+    expect(requests.mock.calls.length).toBeLessThanOrEqual(5 * 4 * 4);
+
+    indexer.isListDown = false;
+    await pass(30);
     expect(button("No changes to submit").disabled).toBe(true);
     expect(sent).toHaveLength(1);
   });
@@ -1416,6 +1443,27 @@ describe("Someone who connects a wallet", () => {
     expect(screen.queryByRole("spinbutton")).toBeNull();
     await pass(1);
     expect(shown()).toEqual(["0.01", "0", "0"]);
+  });
+});
+
+describe("A page one left and comes back to", () => {
+  it("never offers what was sent again, though it can’t be read", async () => {
+    const leave = await open();
+    vote("5", 100, 0);
+    await send("Submit vote (1 vote)");
+    leave();
+    catchUp();
+    await pass(20);
+    indexer.isListDown = true;
+    await open();
+    await pass(10);
+    // what it knew was from before, and nothing is better than that
+    expect(screen.queryByLabelText(/Your total stake/)).toBeNull();
+    indexer.isListDown = false;
+    void queries.invalidateQueries();
+    await pass(1);
+    expect(shown()).toEqual(["5", "100", "0"]);
+    expect(button("No changes to submit").disabled).toBe(true);
   });
 });
 

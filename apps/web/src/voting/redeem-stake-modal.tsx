@@ -99,7 +99,7 @@ export function RedeemStakeModal({
       await redeem(termId, sharesToRedeem, undefined, {
         onSubmitted: (hash) => {
           isOver = true;
-          follow({ hash, termIds: [termId] });
+          follow({ hash, before: [{ termId, shares }] });
         },
       });
       toast.success("Stake redeemed");

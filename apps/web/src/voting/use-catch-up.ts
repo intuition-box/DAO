@@ -5,14 +5,17 @@ import {
 } from "@tanstack/react-query";
 import type { Hex } from "viem";
 
-import { refreshAfterTx } from "@/intuition/indexer";
+import { waitForIndexer } from "@/intuition/indexer";
 import { useMultivault } from "@/intuition/multivault";
+
+import type { HeldShares } from "./plan-vote";
+import { untilShown } from "./until-shown";
 
 /** A transaction that changes what a wallet holds. */
 export interface SentStake {
   hash: Hex;
-  /** The terms it stakes on, or redeems from. */
-  termIds: Hex[];
+  /** The terms it stakes on, or redeems from, and what the page said was held on each. */
+  before: readonly HeldShares[];
 }
 
 /** With the wallet that sent it: another account has nothing to wait for. */
@@ -41,10 +44,11 @@ export function useCatchUp() {
   const { mutate } = useMutation({
     mutationKey: SENT_STAKE,
     // pending until the page has read what it changed, or it can't land any more
-    mutationFn: async ({ hash }: FollowedStake) => {
+    mutationFn: async ({ hash, before }: FollowedStake) => {
       const outcome = await settle(hash);
-      if (outcome.kind === "landed")
-        await refreshAfterTx(queryClient, [outcome.hash], Infinity);
+      if (outcome.kind !== "landed") return;
+      await waitForIndexer(outcome.hash, Infinity);
+      await untilShown(queryClient, before);
     },
   });
 
@@ -53,7 +57,9 @@ export function useCatchUp() {
     select: followed,
   });
   const behind: ReadonlySet<string> = new Set(
-    sent.flatMap(({ by, termIds }) => (by === address ? termIds : [])),
+    sent.flatMap(({ by, before }) =>
+      by === address ? before.map(({ termId }) => termId) : [],
+    ),
   );
 
   return {
