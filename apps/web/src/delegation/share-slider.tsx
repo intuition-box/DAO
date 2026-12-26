@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import {
   SHARE_MARKS,
   snapShare,
@@ -5,6 +7,8 @@ import {
 
 /** The thumb's width in px: the marks are placed where its centre travels. */
 const THUMB = 16;
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * One delegate's share of the total per quest, from 0 to 100 %: a number
@@ -27,7 +31,13 @@ export function ShareSlider({
   /** A lone delegate holds the whole total: nothing to move. */
   disabled?: boolean;
 }) {
-  const shown = Math.round(value * 100) / 100;
+  const shown = round2(value);
+  // the field's text while it is edited: a browser reads a number that isn't
+  // finished ("12.", where decimals take a comma) as "", which has to stay for
+  // the digits after it. A share limited meanwhile shows instead of the text
+  const [typed, setTyped] = useState<string | null>(null);
+  const text =
+    typed !== null && round2(Number(typed)) === shown ? typed : shown;
   return (
     <div className="flex items-start gap-4">
       <div
@@ -38,9 +48,13 @@ export function ShareSlider({
           min="0"
           max="100"
           step="0.01"
-          value={shown}
+          value={text}
           disabled={disabled}
-          onChange={(e) => onChange(Number(e.target.value))}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            onChange(Number(e.target.value));
+          }}
+          onBlur={() => setTyped(null)}
           aria-label={`${label} (%)`}
           className="w-13 [appearance:textfield] bg-transparent text-right text-sm font-semibold text-inherit tabular-nums focus:outline-hidden [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
