@@ -5,7 +5,7 @@ members are, where its budget goes, with its treasury in view. Quests are its fi
 initiative: one quest every week, $250 for three winners, picked by the members' votes.
 Every decision is a claim on the Intuition graph, backed with a stake.
 
-Live: https://dao.intuition.box (until the move: https://quest.dao.intuition.box) · Explainer: https://explainer.dao.intuition.box
+Live: https://dao.intuition.box · Explainer: https://explainer.dao.intuition.box
 
 Forked from [BuildProof](https://github.com/intuition-box/BuildProof) (hackathon
 voting on Intuition) and reworked for intuition.box, first as "Intuition.box Quest".
@@ -88,7 +88,7 @@ bun dev                           # http://localhost:8080
 - Build pack: **Dockerfile**, base directory `/`, Dockerfile location `/Dockerfile`. The image
   installs with bun and serves the app with Node 26.
 - Port: **8080**.
-- Domain: `https://quest.dao.intuition.box`.
+- Domain: `https://dao.intuition.box`.
 - Environment variables: see [`.env.example`](./.env.example).
   - `VITE_*` are read at build time: mark them as **Build Variable**. They end up in the
     browser bundle, so never put a secret in them.

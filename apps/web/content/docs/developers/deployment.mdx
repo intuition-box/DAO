@@ -5,12 +5,6 @@ description: How the DAO's app is built into a Docker image and deployed, which 
 
 The DAO's app is deployed as one Docker container, built from the `Dockerfile` at the repository root, with Coolify. Its address is `https://dao.intuition.box`.
 
-<Callout type="warn">
-  The move to `https://dao.intuition.box` is not done yet: today the app still
-  answers at `https://quest.dao.intuition.box`. Once DNS has moved, the old
-  address redirects to the new one.
-</Callout>
-
 <Facts>
   <Fact value="8080" label="port the container listens on" />
   <Fact value="26.7.0" label="Node, which builds and serves the app" />
