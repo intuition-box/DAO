@@ -5,7 +5,8 @@
 **Extends:** 0175 (a vote is sent as it is shown, or not at all)
 **Details:** `apps/web/src/voting/use-held-check.ts`, `apps/web/src/voting/use-catch-up.ts`,
 `apps/web/src/voting/still-syncing.tsx`, `carryOver` in `apps/web/src/voting/plan-vote.ts`,
-`settle` in `apps/web/src/intuition/multivault.ts`, `apps/web/src/intuition/use-intuition-query.ts`
+`settle` in `apps/web/src/intuition/multivault.ts`, `keySubmitter` in
+`packages/core/src/delegation/user-operation.ts`, `apps/web/src/intuition/use-intuition-query.ts`
 
 ## Context
 
@@ -25,8 +26,10 @@ misses. A transaction nobody could say had landed was forgotten, and could be se
 wallet, or sent from another account, left the form waiting for a holding that never changed. And a vote the check
 had stopped came back with a withdrawal of the stake made in the other tab, on a claim nobody had touched.
 
-The second one told accounts apart by how a page writes them. A route has the address in lower case and a panel beside a
-list as the wallet gives it, so a claim closed on one was open on the other.
+The second one followed a vote the browser key sends only once its receipt was read. One request the node refused was
+enough to lose it, and the form offered it again, by the wallet too when the voting account held less than the new
+total (the same reviewer, on PR 116). It also told accounts apart by how a page writes them. A route has the address in
+lower case and a panel beside a list as the wallet gives it, so a claim closed on one was open on the other.
 
 ## Decision
 
@@ -36,10 +39,15 @@ list as the wallet gives it, so a claim closed on one was open on the other.
   the same way.
 - **A claim is closed from the moment something is sent on it until the page shows it.** The app follows the
   transaction itself: what became of it, then the indexer having it, then the page reading it again. This goes for a
-  vote and for "Redeem now", on every page that shows the claim, and for the wallet that signed it alone, however a
-  page writes its address. After 10 seconds the form says why it waits.
+  vote, by the wallet or by the browser key, and for "Redeem now", on every page that shows the claim, and for the
+  wallet that signed it alone, however a page writes its address. After 10 seconds the form says why it waits.
 - **A transaction nobody can say has landed keeps its claims closed**, since it still may. The app looks for it every
   15 seconds. One the chain refused, or that was cancelled in the wallet, opens them again.
+- **A transaction with no event of the vaults changed nothing**, and opens them again too. An account can refuse a
+  vote the browser key sent, its budget spent meanwhile for instance, and the transaction it came in goes through all
+  the same. The indexer never has that one, so waiting for it would close the claims for good.
+- **The form says which part was sent.** The browser key can cast the voices one carries while the wallet stakes one's
+  own part next. When nobody can say the first has landed, one's own stake wasn't sent, and the form says so.
 - **A vote being set, or not all of it sent, moves onto what is held now**, in any perspective. A claim nobody touched
   follows its holding, any other keeps the stake set on it, and the total grows only when they no longer fit in it. The
   form shows all there will be on the list, as ADR 0175 has it, and a claim nobody touched is never redeemed nor staked
@@ -77,6 +85,8 @@ The indexer and the chain gave the same shares for 2,420 holdings on testnet and
 - Intuition's nodes know a transaction once it is in a block, usually within a second. One the wallet dropped, or
   cancelled before that, can't be told from one still to come. Its claims stay closed until the page is reloaded, and
   the form says so.
+- When a node takes a vote by key and its answer is lost on the way, the app can't tell that it was sent, and says it
+  stopped. The check against the chain stops a second one.
 - A reload forgets what was sent, and another tab never knew. Until it is in a block the check can't see it either,
   so there it could still be sent twice.
 - A second try through the browser key takes the same nonce as one that hasn't landed, so only one of them can.

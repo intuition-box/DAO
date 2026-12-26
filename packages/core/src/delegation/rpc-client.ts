@@ -3,6 +3,7 @@ import {
   http,
   type Address,
   type Chain,
+  type Hex,
   type PublicClient,
 } from "viem";
 
@@ -64,10 +65,12 @@ export function delegationClient(): PublicClient {
  */
 export function managerKeySubmitter(
   key: Pick<ManagerKey, "privateKey">,
+  onSubmitted?: (hash: Hex) => void,
 ): Submitter {
   return keySubmitter(
     keyAccount(key),
     INTUITION.chain,
     http(INTUITION.chain.rpcUrls.default.http[0], { retryCount: RETRIES }),
+    onSubmitted,
   );
 }

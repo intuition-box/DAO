@@ -61,5 +61,14 @@ export function useCatchUp() {
     behind,
     /** Call it as soon as something is sent. */
     follow: (stake: SentStake) => mutate({ ...stake, by: address }),
+    /** Call it when whoever sent it has read that it changed nothing. */
+    unfollow: (hash: Hex) => {
+      const all = queryClient.getMutationCache();
+      const stake = all.find({
+        mutationKey: SENT_STAKE,
+        predicate: (one) => followed(one).hash === hash,
+      });
+      if (stake) all.remove(stake);
+    },
   };
 }

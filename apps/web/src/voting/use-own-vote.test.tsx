@@ -9,11 +9,14 @@ import {
 import { keepManagerLink } from "@intuition-box/core/delegation/manager-link-store";
 import { deriveVotingAccount } from "@intuition-box/core/delegation/voting-account";
 import { INTUITION } from "@intuition-box/core/intuition/network";
+import type { ScheduleTriple } from "@intuition-box/core/quests/schedule";
 import {
   CHAIN,
   memoryKeyStorage,
   net,
+  OTHER,
   OWNER,
+  publishDelegation,
   resetNet,
   tripleOf,
   walletClientFor,
@@ -57,6 +60,12 @@ vi.mock(
 vi.mock("@intuition-box/core/delegation/manager-key-store", async (actual) =>
   (await import("@/test/delegation-harness")).keyStoreMock(actual),
 );
+vi.mock("@/lib/constants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/constants")>()),
+  QUEST_ADMINS: ["0x9999999999999999999999999999999999999999"],
+}));
+
+const ADMIN: Address = "0x9999999999999999999999999999999999999999";
 
 const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
 if (deployment.kind !== "deployed")
@@ -112,8 +121,38 @@ function vault(against = 0n) {
   net.reads.previewDeposit = ({ args }) => [args?.[2], 0n]; // shares = assets
 }
 
-const hook = () =>
-  renderHook(() => useOwnVote({ questId: QUEST, meta: [] }), {
+const DAY = 86_400n;
+
+/** The wallet carries OTHER's voice, on a quest whose delegation window is open. Returns its schedule. */
+async function carry(): Promise<ScheduleTriple[]> {
+  resetNet(OWNER.address);
+  vault();
+  Object.assign(net.reads, {
+    isAdmin: ({ args }: { args?: readonly unknown[] }) => args?.[0] === ADMIN,
+    getShares: ({ args }: { args?: readonly unknown[] }) =>
+      args?.[0] === ADMIN ? 1n : 0n,
+    isUsed: () => false,
+    getVaultFees: () => ({ entryFee: 0n, exitFee: 0n, protocolFee: 0n }),
+    getGeneralConfig: () => ({ feeDenominator: 10_000n, minDeposit: MIN }),
+  });
+  await publishDelegation(config, OTHER, OWNER.address);
+  net.balances[net.members[OWNER.address].key.address] = parseEther("1");
+  for (const { votingAccount } of Object.values(net.members))
+    net.balances[votingAccount] = parseEther("5");
+  const at = (label: string, time: bigint): ScheduleTriple => ({
+    creator_id: ADMIN,
+    predicate: { label },
+    object: { label: String(time), data: String(time) },
+    positions: [{ account_id: ADMIN, shares: "1" }],
+  });
+  return [
+    at("starts_on", net.block - 4n * DAY),
+    at("ends_on", net.block + 3n * DAY),
+  ];
+}
+
+const hook = (meta: ScheduleTriple[] = []) =>
+  renderHook(() => useOwnVote({ questId: QUEST, meta }), {
     wrapper: wrapper(),
   }).result.current;
 const ONE = [{ termId: FOR, side: "for" as const, amount: parseEther("1") }];
@@ -130,10 +169,25 @@ describe("useOwnVote: the own vote through the browser key (ADRs 0033, 0070, 007
     if (prep.kind !== "key")
       throw new Error(`not by the key: ${JSON.stringify(prep)}`);
     expect(prep.walletReason).toBeNull();
-    const result = await prep.cast();
+    const submitted = vi.fn<(hash: Hex) => void>();
+    const result = await prep.cast({ submitted });
     expect(result.ok).toBe(true);
     expect(net.senders).toEqual(["key"]);
     expect(isAddressEqual(net.sent[0].to, FRAMEWORK.entryPoint)).toBe(true);
+    // a wait that fails must not lose it (ADR 0176)
+    expect(submitted.mock.calls).toEqual([[result.hash]]);
+  });
+
+  it("casts the voices it carries with it, and says what it sent too", async () => {
+    const prep = await hook(await carry()).prepare(ONE);
+    if (prep.kind !== "key")
+      throw new Error(`not by the key: ${JSON.stringify(prep)}`);
+    expect(prep.carried).toBe(1);
+    const submitted = vi.fn<(hash: Hex) => void>();
+    const result = await prep.cast({ submitted });
+    expect(result.ok).toBe(true);
+    expect(net.senders).toEqual(["key"]);
+    expect(submitted.mock.calls).toEqual([[result.hash]]);
   });
 
   it("asks for a top-up when the key is low on gas, then goes through the key", async () => {

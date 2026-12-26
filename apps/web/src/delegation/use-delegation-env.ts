@@ -236,8 +236,8 @@ export function useDelegationEnv() {
 
   /** This browser's key as `handleOps` sender: no popup, its float pays the gas. */
   const keySubmitter = useCallback(
-    (key: Pick<ManagerKey, "privateKey">): Submitter =>
-      managerKeySubmitter(key),
+    (key: Pick<ManagerKey, "privateKey">, on?: TxProgress): Submitter =>
+      managerKeySubmitter(key, on?.submitted),
     [],
   );
 
