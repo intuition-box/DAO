@@ -1,5 +1,13 @@
 import type { ItemKind } from "@intuition-box/core/dao/activity";
-import { net, resetNet } from "@intuition-box/core/test/fake-network";
+import { deriveDelegationAccount } from "@intuition-box/core/delegation/delegation-account";
+import { deriveManagers } from "@intuition-box/core/delegation/manager-attribution";
+import {
+  CHAIN,
+  DELEGATE,
+  net,
+  redeemedDelegationLog,
+  resetNet,
+} from "@intuition-box/core/test/fake-network";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Hex } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -167,8 +175,11 @@ describe("useActivityFeed: a delegate’s History lists the votes it cast for ot
     // the History's "Cast for others" chip reads them too (ADR 0024)
     expect(result.current.redeemedTxs).toEqual([REDEEMED]);
     expect(net.logQueries).toHaveLength(1);
+    const expectedManagers = (await deriveManagers(CHAIN, [CHECKSUMMED])).map(
+      (m) => m.manager,
+    );
     expect(net.logQueries[0]).toMatchObject({
-      args: { redeemer: CHECKSUMMED },
+      args: { redeemer: expectedManagers },
       fromBlock: DEPLOY_BLOCK,
     });
     expect(signalSubs()).toHaveLength(2);
@@ -528,5 +539,37 @@ describe("useActivityFeed: who scheduled a quest (ADR 0172)", () => {
     );
     await waitFor(() => expect(opened).toHaveLength(2));
     expect(JSON.stringify(signalSubs())).toContain("starts_on");
+  });
+
+  it("treats a voting-account deposit redeemed by the owner’s own DA as an own vote, and credits a delegate’s DA to its wallet (ADR 0047)", async () => {
+    const ownerDa = (await deriveDelegationAccount(CHAIN, OWNER, 1)).address;
+    const delegateDa = (
+      await deriveDelegationAccount(CHAIN, DELEGATE.address, 2)
+    ).address;
+    const ownDaTx: Hex = `0x${"22".repeat(32)}`;
+    net.txLogs[ownDaTx] = [redeemedDelegationLog(VOTING_ACCOUNT, ownerDa)];
+    net.txLogs[TX] = [redeemedDelegationLog(VOTING_ACCOUNT, delegateDa)];
+    indexer.signals = [
+      signal("own-da", { transaction_hash: ownDaTx }),
+      signal("del-da", { transaction_hash: TX }),
+    ];
+    const { result } = renderHook(
+      () => useActivityFeed({ candidates: [DELEGATE.address] }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() =>
+      expect(result.current.castBy).toEqual({ [TX]: DELEGATE.address }),
+    );
+    const byId = Object.fromEntries(
+      result.current.events.map((e) => [e.id, e]),
+    );
+    expect(byId["own-da"]).toMatchObject({
+      account: { id: OWNER },
+      delegated: false,
+    });
+    expect(byId["del-da"]).toMatchObject({
+      account: { id: OWNER },
+      delegated: true,
+    });
   });
 });

@@ -39,22 +39,9 @@ export type DelegatedSignal = {
   } | null;
 };
 
-/**
- * A deposit paid by someone other than its receiver: a voting account's, redeemed by a delegate.
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047).
- * Through the delegation account the owner's own votes are paid by its voting account too: use `signalCast`.
- */
-export function isDelegated(signal: Pick<DelegatedSignal, "deposit">): boolean {
-  const deposit = signal.deposit;
-  return (
-    !!deposit &&
-    deposit.sender_id.toLowerCase() !== deposit.receiver_id.toLowerCase()
-  );
-}
-
-/** The account a signal reads as: the receiver wallet for a delegated deposit, else the signal's own account. */
+/** The account a signal reads as: the receiver wallet for a voting-account deposit, else the signal's own account. */
 export function signalAccount(signal: DelegatedSignal): Account | null {
-  if (!isDelegated(signal) || !signal.deposit) return signal.account;
+  if (!paidByVotingAccount(signal.deposit)) return signal.account;
   return (
     signal.deposit.receiver ?? {
       id: signal.deposit.receiver_id,
@@ -62,39 +49,6 @@ export function signalAccount(signal: DelegatedSignal): Account | null {
       image: null,
     }
   );
-}
-
-/** Each delegated event's transaction once, lowercase: the hashes whose sender is read. */
-export function delegatedTxHashes(
-  events: readonly { delegated: boolean; txHash: string }[],
-): Hex[] {
-  const hashes = new Set<Hex>();
-  for (const e of events)
-    if (e.delegated) hashes.add(e.txHash.toLowerCase() as Hex); // the indexer's hash is 0x-hex
-  return [...hashes];
-}
-
-/**
- * @deprecated TODO(2026-12-08, Wieedze): removed when the hooks switch in step 5 (ADR 0047).
- * Through the delegation account the sender is the browser key: use `readRedemptions`.
- *
- * Transaction hash → the delegate who sent it. One `getTransaction` per hash,
- * folded into one JSON-RPC batch by the delegation client; a failed read
- * leaves its hash out, so its cast block reads "A delegate" (ADR 0025).
- */
-export async function readRedeemers(
-  client: Pick<PublicClient, "getTransaction">,
-  hashes: readonly Hex[],
-): Promise<Record<string, Address>> {
-  const settled = await Promise.allSettled(
-    hashes.map((hash) => client.getTransaction({ hash })),
-  );
-  const redeemers: Record<string, Address> = {};
-  settled.forEach((result, i) => {
-    if (result.status === "fulfilled")
-      redeemers[hashes[i]] = getAddress(result.value.from);
-  });
-  return redeemers;
 }
 
 // ------------------------------------------------------------------ through the delegation account

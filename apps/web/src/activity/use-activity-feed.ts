@@ -14,9 +14,14 @@ import {
   type QuestDates,
 } from "@intuition-box/core/dao/activity";
 import {
-  isDelegated,
+  castByOf,
+  isDelegatedVote,
+  ownerWallets,
   signalAccount,
+  votingAccountTxHashes,
+  type Redemption,
 } from "@intuition-box/core/delegation/delegated-votes";
+import type { ManagerOf } from "@intuition-box/core/delegation/manager-attribution";
 import {
   gqlRequest,
   gqlSubscribe,
@@ -31,13 +36,14 @@ import {
   type ActivityTriplesData,
   type ActivityVars,
 } from "@intuition-box/core/intuition/queries";
-import { getAddress, isAddress } from "viem";
+import { getAddress, isAddress, type Address } from "viem";
 
 import { useCurveId } from "@/intuition/multivault";
 import { isAdmin } from "@/quests/admins";
 
 import { useItemClaims } from "./use-item-claims";
 import { useRedeemedTxs } from "./use-redeemed-txs";
+import { useManagers, useRedemptions } from "./use-redeemers";
 
 /** What an event is about. */
 export interface ActivityItem {
@@ -139,6 +145,8 @@ function merge(
   triples: ActivityTriple[],
   kinds: readonly ItemKind[],
   limit: number,
+  redemptions: Readonly<Record<string, readonly Redemption[]>>,
+  managers: readonly ManagerOf[],
 ): ActivityEvent[] {
   const created = new Map(
     triples.map((t) => [`${t.transaction_hash}:${t.term_id}`, t]),
@@ -195,7 +203,13 @@ function merge(
       txHash: s.transaction_hash,
       account: accountOf(signalAccount(s)),
       // a delegation covers quests' entries only: elsewhere, whoever paid, the stake is its receiver's
-      delegated: subject.item.kind === "entry" && isDelegated(s),
+      delegated:
+        subject.item.kind === "entry" &&
+        isDelegatedVote(
+          s,
+          redemptions[s.transaction_hash.toLowerCase()],
+          managers,
+        ),
       ...subject,
       amount: BigInt(s.delta),
     });
@@ -286,6 +300,8 @@ export interface ActivityFeedOptions {
   /** only these kinds of items, a list that stays the same from render to render */
   kinds?: readonly ItemKind[];
   limit?: number;
+  /** candidate wallets whose DAs resolve a redeeming DA to its delegate wallet */
+  candidates?: readonly Address[];
 }
 
 /**
@@ -308,6 +324,7 @@ export function useActivityFeed({
   account,
   kinds = ITEM_KINDS,
   limit = 50,
+  candidates,
 }: ActivityFeedOptions) {
   /** The last full answer, and the kinds it was for. */
   const [rows, setRows] = useState<{
@@ -532,10 +549,32 @@ export function useActivityFeed({
     };
   }, [reads, kinds, limit]);
 
+  const vaTxHashes = useMemo(
+    () => (rows ? votingAccountTxHashes(rows.signals) : []),
+    [rows],
+  );
+  const redemptions = useRedemptions(vaTxHashes);
+  const candidateWallets = useMemo(
+    () => [
+      ...(rows ? ownerWallets(rows.signals) : []),
+      ...(who ? [who] : []),
+      ...(candidates ?? []),
+    ],
+    [rows, who, candidates],
+  );
+  const managers = useManagers(candidateWallets);
+
   // the kinds just picked show at once from what is there, then in full
   const events = useMemo(
-    () => (rows ? merge(rows.signals, rows.triples, kinds, limit) : null),
-    [rows, kinds, limit],
+    () =>
+      rows
+        ? merge(rows.signals, rows.triples, kinds, limit, redemptions, managers)
+        : null,
+    [rows, kinds, limit, redemptions, managers],
+  );
+  const castBy = useMemo(
+    () => (rows ? castByOf(rows.signals, redemptions, managers) : {}),
+    [rows, redemptions, managers],
   );
   const isBehind = !!rows && rows.kinds !== kinds;
 
@@ -578,5 +617,7 @@ export function useActivityFeed({
     freshIds,
     /** the transactions the wallet redeemed as a delegate (ADR 0023), for the History's chips (ADR 0024) */
     redeemedTxs: redeemed.hashes,
+    /** transaction hash (lowercase) → the delegate who cast it, from `RedeemedDelegation` logs (ADR 0025) */
+    castBy,
   };
 }

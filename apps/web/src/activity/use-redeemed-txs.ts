@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { loadQuestVoteEnforcer } from "@intuition-box/core/delegation/deployments";
+import { deriveManagers } from "@intuition-box/core/delegation/manager-attribution";
 import { readRedeemedTxHashes } from "@intuition-box/core/delegation/redeemed-votes";
 import { delegationClient } from "@intuition-box/core/delegation/rpc-client";
 import { INTUITION } from "@intuition-box/core/intuition/network";
@@ -38,8 +39,11 @@ export function useRedeemedTxs(wallet: Address | null): {
     queryFn: async (): Promise<readonly Hex[]> => {
       // `enabled` holds both: the query runs only with a wallet and a deployment
       if (!wallet || fromBlock === null) return NONE;
+      const redeemer = (
+        await deriveManagers(DELEGATION_CHAIN_ID, [wallet])
+      ).map((m) => m.manager);
       return readRedeemedTxHashes(delegationClient(), {
-        redeemer: wallet,
+        redeemer,
         fromBlock,
       });
     },

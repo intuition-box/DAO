@@ -1,6 +1,5 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 
-import { delegatedTxHashes } from "@intuition-box/core/delegation/delegated-votes";
 import {
   filterHistory,
   groupHistory,
@@ -27,7 +26,6 @@ import {
   type ActivityFeedOptions,
   type FeedStatus,
 } from "./use-activity-feed";
-import { useRedeemers } from "./use-redeemers";
 
 function StatusBadge({ status }: { status: FeedStatus }) {
   const map: Record<FeedStatus, [string, string]> = {
@@ -204,20 +202,21 @@ export function ActivityFeed({
   limit = 50,
 }: ActivityFeedProps) {
   const isHistory = isOwn ?? !!account;
-  const { events, loading, status, freshIds, redeemedTxs } = useActivityFeed({
-    questId,
-    isWholeQuest: true,
-    claimId,
-    account,
-    kinds,
-    limit,
-  });
+  const { members } = useQuestMembers();
+  const { events, loading, status, freshIds, redeemedTxs, castBy } =
+    useActivityFeed({
+      questId,
+      isWholeQuest: true,
+      claimId,
+      account,
+      kinds,
+      limit,
+      candidates: members,
+    });
   const [isWhole, setIsWhole] = useState(false);
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const now = useNow(30_000);
-  const castBy = useRedeemers(delegatedTxHashes(events));
   const { nameOf } = useAccountNames(Object.values(castBy));
-  const { members } = useQuestMembers();
   const dayId = useId();
   // the redeemed transactions and the role filters are a wallet's (ADR 0024)
   const items = useMemo(
