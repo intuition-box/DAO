@@ -174,8 +174,10 @@ export function useOwnVote({
   /** Plans the deposits `entries` and says how they go: through the key, a top-up first, the wallet, or not at all. */
   const prepare = useCallback(
     async (entries: OwnVoteEntry[]): Promise<OwnVotePrep> => {
-      if (!wallet || !client || !questId || deployment.kind !== "deployed")
+      if (!wallet || !client || !questId)
         throw new Error("Connect a wallet first");
+      // no delegation on this network, so no key to cast it: the wallet votes
+      if (deployment.kind !== "deployed") return { kind: "wallet", reason: "" };
       const config = deployment.config;
       const ctx: OwnVoteContext = {
         config,
