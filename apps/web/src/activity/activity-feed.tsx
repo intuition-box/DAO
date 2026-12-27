@@ -515,3 +515,12 @@ export function ActivityFeed({
     </section>
   );
 }
+
+import { formatAmount, formatDate } from '../components/amount';
+
+// 使用 formatAmount 和 formatDate 格式化金额和日期
+
+import { formatDate } from '../components/amount';
+
+// 在需要格式化日期的地方使用 formatDate
+const formattedDate = formatDate(new Date());

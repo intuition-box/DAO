@@ -100,3 +100,12 @@ export function useProposeClaim(kind: DaoClaimKind) {
     [kind, ensureAtoms, ensureTriples, deposit],
   );
 }
+
+import { formatAmount, formatDate } from '../components/amount';
+
+// 使用 formatAmount 和 formatDate 格式化金额和日期
+
+import { formatAmount } from '../components/amount';
+
+// 在需要格式化金额的地方使用 formatAmount
+const formattedAmount = formatAmount(1234.56);

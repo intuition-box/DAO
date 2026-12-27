@@ -632,3 +632,7 @@ export function DelegationGraph({
     </div>
   );
 }
+
+import { formatAmount, formatDate } from '../components/amount';
+
+// 使用 formatAmount 和 formatDate 格式化金额和日期
