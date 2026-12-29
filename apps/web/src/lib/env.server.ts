@@ -10,8 +10,14 @@ import { z } from "zod";
 const schema = z.object({
   /** production once built, development under `bun dev` */
   NODE_ENV: z.enum(["production", "development", "test"]).optional(),
-  /** optional: without it, only browser-extension wallets are offered (no mobile / QR) */
-  WALLETCONNECT_PROJECT_ID: z.string().optional(),
+  /** optional: an empty ID leaves the mobile and QR wallets out of the picker */
+  WALLETCONNECT_PROJECT_ID: z
+    .string()
+    .regex(
+      /^(?:[0-9a-f]{32})?$/,
+      "Expected 32 lowercase hexadecimal characters or an empty value",
+    )
+    .optional(),
   /** optional: an Ethereum mainnet RPC for ENS names and the ETH price feed */
   ALCHEMY_MAINNET_RPC_URL: z
     .union([z.literal(""), z.string().url()])
