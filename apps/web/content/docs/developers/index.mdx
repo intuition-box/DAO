@@ -7,7 +7,7 @@ The DAO's app is a React Router 8 app on React 19, rendered on the server, in a 
 
 <Facts>
   <Fact value="1.3.13" label="bun, pinned in packageManager" />
-  <Fact value="26.7.0" label="Node, pinned in .nvmrc" />
+  <Fact value="26.15.1" label="Node, pinned in .nvmrc" />
   <Fact value="8080" label="port of the dev server" />
   <Fact value="13579" label="Intuition testnet, currency tTRUST" />
 </Facts>
@@ -17,7 +17,7 @@ The DAO's app is a React Router 8 app on React 19, rendered on the server, in a 
 | You need                                                          | What for                                                                                                                                      |
 | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **bun 1.3.13**                                                    | Installing the packages, the scripts. The root `package.json` pins it in `packageManager`, and the Dockerfile installs with the same version. |
-| **Node 26.7.0**                                                   | Running the app and its tools (React Router, Vitest, TypeScript). `.nvmrc` pins it, and the Dockerfile serves with the same version.          |
+| **Node 26.15.1**                                                  | Running the app and its tools (React Router, Vitest, TypeScript). `.nvmrc` pins it, and the Dockerfile serves with the same version.          |
 | **A browser wallet** (MetaMask, Rabby or another injected wallet) | Signing. Reading pages needs no wallet.                                                                                                       |
 | **Foundry** (`forge`, `anvil`)                                    | Only the contracts and the fork tests. See [Contracts](/docs/developers/contracts).                                                           |
 
