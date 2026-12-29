@@ -12,7 +12,7 @@
 # the image installs with --frozen-lockfile.
 
 ARG BUN_VERSION=1.3.13
-ARG NODE_VERSION=26.7.0
+ARG NODE_VERSION=26.15.1
 
 FROM oven/bun:${BUN_VERSION} AS bun
 
