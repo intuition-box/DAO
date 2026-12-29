@@ -41,7 +41,7 @@ vi.mock(
 const ADMIN = vi.hoisted(() => "0x868fE5943fc9F1f515b72601951eFA20B693Daf0");
 vi.mock("@/lib/constants", async (original) => ({
   ...(await original<object>()),
-  QUEST_ADMINS: [ADMIN.toLowerCase()],
+  questAdmins: () => [ADMIN.toLowerCase()],
 }));
 
 /** Whether the network has the contract that lets delegates vote. */

@@ -6,7 +6,7 @@ import { execSync } from "node:child_process";
  *
  * Needs INTUITION_PIN_API_KEY (pin API) and OWS wallets named
  * `${OWS_PREFIX}1` … `${OWS_PREFIX}10` (default prefix "trust-testing-account").
- * Wallet 1 acts as the team / quest admin: put its address in VITE_QUEST_ADMINS.
+ * Wallet 1 acts as the team / quest admin: put its address in VITE_QUEST_ADMINS_TESTNET.
  * Re-runnable: existing atoms and triples are reused, not re-created.
  */
 import { createRequire } from "node:module";

@@ -8,8 +8,9 @@
  * or before the quest's end second (ADR 0076); positions are read at that block, so the
  * RPC must serve historical state (an archive node for a quest long past).
  * `--snapshot-now` reads the latest block of a quest that has not ended and
- * marks the file `provisional`. The quest's dates come from `VITE_QUEST_ADMINS`
- * (the app's admins), the manifest's admins when it is unset.
+ * marks the file `provisional`. The quest's dates come from the app's admins on
+ * that chain (`VITE_QUEST_ADMINS_TESTNET` or `VITE_QUEST_ADMINS_MAINNET`), the
+ * manifest's admins when that variable is unset.
  * Output: `resolutions/<chainId>/<questTermId>.json` unless `--out` is given.
  */
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -91,12 +92,13 @@ const { config, deployBlock } = deployment as Extract<
   { kind: "deployed" }
 >;
 
-// the app's admins (VITE_QUEST_ADMINS), else the ones the deployment recorded
+// the app's admins on this network, else the ones the deployment recorded
+const adminsVariable = `VITE_QUEST_ADMINS_${network.key.toUpperCase()}`;
 const questAdmins = [
   ...new Set(
     // the manifest's `admins` is an address list written by the deploy script, read only for the ones that pass `isAddress`
     (
-      (process.env.VITE_QUEST_ADMINS ?? "") ||
+      (process.env[adminsVariable] ?? "") ||
       ((manifest as { admins?: string[] }).admins ?? []).join(",")
     )
       .split(",")
@@ -105,7 +107,7 @@ const questAdmins = [
       .map((a) => getAddress(a)),
   ),
 ];
-if (questAdmins.length === 0) fail("no quest admin: set VITE_QUEST_ADMINS");
+if (questAdmins.length === 0) fail(`no quest admin: set ${adminsVariable}`);
 
 const client = createDelegationClient(
   network.chain,

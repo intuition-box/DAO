@@ -14,10 +14,11 @@ import { ChevronRight } from "lucide-react";
 import { getAddress } from "viem";
 
 import { shortAddress } from "@/components/account";
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 
 /** Who approves members until the DAO agrees on a rule, folded to its first line. */
 export function InterimRule() {
+  const admins = questAdmins();
   return (
     <Collapsible className="rounded-lg border border-warning/25 bg-warning/5 text-sm leading-relaxed text-muted">
       <CollapsibleTrigger className="group/rule flex w-full items-start gap-2 rounded-lg px-4 py-3 text-left focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-hidden">
@@ -47,10 +48,10 @@ export function InterimRule() {
             />
           </p>
           <p>
-            {QUEST_ADMINS.length === 1
+            {admins.length === 1
               ? "The approver is "
-              : `The ${QUEST_ADMINS.length} approvers are `}
-            {QUEST_ADMINS.map((admin, i) => {
+              : `The ${admins.length} approvers are `}
+            {admins.map((admin, i) => {
               const address = getAddress(admin);
               return (
                 <span key={address}>

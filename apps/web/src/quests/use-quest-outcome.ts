@@ -21,7 +21,7 @@ import {
 } from "@/delegation/use-delegation-env";
 import { useCurveId } from "@/intuition/multivault";
 import { askAgain, readOf } from "@/intuition/use-intuition-query";
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 import { useNow } from "@/lib/use-now";
 
 import { useQuestStandings } from "./standings";
@@ -70,9 +70,9 @@ export function useQuestAtClose({ questId, end }: QuestToCount) {
             client,
             gql: indexerRequest,
             multivault: INTUITION.multivault,
-            admins: QUEST_ADMINS.filter((a) => isAddress(a)).map((a) =>
-              getAddress(a),
-            ),
+            admins: questAdmins()
+              .filter((a) => isAddress(a))
+              .map((a) => getAddress(a)),
             curveId: BigInt(curveId),
             deployBlock: scanFrom ?? 0n,
           }

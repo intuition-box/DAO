@@ -62,7 +62,7 @@ vi.mock("@intuition-box/core/delegation/manager-key-store", async (actual) =>
 );
 vi.mock("@/lib/constants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/constants")>()),
-  QUEST_ADMINS: ["0x9999999999999999999999999999999999999999"],
+  questAdmins: () => ["0x9999999999999999999999999999999999999999"],
 }));
 
 const ADMIN: Address = "0x9999999999999999999999999999999999999999";

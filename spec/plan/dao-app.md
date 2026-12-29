@@ -43,7 +43,7 @@ asked for "DAO", and the two together name both the organization and the app.
 
 Unchanged, as ADR 0098 did for the delegation account: the `Intuition.box Quest` list atom,
 `best of`, `QuestVoteEnforcer`, the Quest publisher and its variables (`QUEST_PUBLISHER_*`,
-`VITE_QUEST_ADMINS`), the names of pinned delegation documents, and the revert sentence that
+`VITE_QUEST_ADMINS_*`), the names of pinned delegation documents, and the revert sentence that
 names the collection. Renaming the list atom would cut off every quest, vote and delegation.
 The GitHub repository stays `intuition-box/Quest` (the brainstorm's open point 9): renaming it
 is the user's call.

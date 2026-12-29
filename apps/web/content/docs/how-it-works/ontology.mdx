@@ -84,7 +84,7 @@ The app resolves atoms by label at run time. The four atoms the enforcer contrac
 </Tab>
 </Tabs>
 
-An **admin** is a wallet listed in the app's `VITE_QUEST_ADMINS` setting and in the `QuestVoteEnforcer` contract. Anyone can create a competing `starts_on` or `ends_on` triple for any quest; it changes nothing, because only a triple an admin holds shares on is read.
+An **admin** is a wallet listed for the network in use, in the app's setting (`VITE_QUEST_ADMINS_TESTNET` or `VITE_QUEST_ADMINS_MAINNET`) and in the `QuestVoteEnforcer` contract. Anyone can create a competing `starts_on` or `ends_on` triple for any quest; it changes nothing, because only a triple an admin holds shares on is read.
 
 ## Dates are timestamp atoms
 

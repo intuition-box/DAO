@@ -32,13 +32,13 @@ import {
   intuitionKey,
   useIntuitionQuery,
 } from "@/intuition/use-intuition-query";
-import { QUEST_ADMINS } from "@/lib/constants";
+import { questAdmins } from "@/lib/constants";
 import { useNow } from "@/lib/use-now";
 
 import { adminMetaValue } from "./ontology";
 
 /** Admins whose positions the schedule reads; the indexer's account ids are checksummed. */
-const SCHEDULE_ADMINS = QUEST_ADMINS.map((a) => getAddress(a));
+const scheduleAdmins = () => questAdmins().map((a) => getAddress(a));
 
 /** A quest whose name can't be read. */
 export const UNNAMED_QUEST = "Unnamed quest";
@@ -86,7 +86,7 @@ export function questSchedule(
   now = new Date(),
 ) {
   return resolveQuestSchedule(meta, {
-    admins: QUEST_ADMINS,
+    admins: questAdmins(),
     now,
     durationDays: QUEST_DURATION_DAYS,
     startsOn: META.startsOn,
@@ -104,7 +104,7 @@ export function questLaterDates(
 ): LaterDateHolder[] {
   if (!account) return [];
   const held = scheduleWitnessCandidates(meta, {
-    admins: QUEST_ADMINS,
+    admins: questAdmins(),
     startsOn: META.startsOn,
     endsOn: META.endsOn,
   });
@@ -138,7 +138,7 @@ function useQuestClaims({ enabled = true, live = true }: QuestClaimsOptions) {
       limit: 200,
       orderBy: [{ created_at: "desc" }],
       curveId,
-      admins: SCHEDULE_ADMINS,
+      admins: scheduleAdmins(),
     },
     { enabled, live },
   );
@@ -192,7 +192,7 @@ export function useDatedQuests(options: QuestClaimsOptions = {}): {
             hasWindow: timeZone === "UTC",
             reward: adminMetaValue(dates, META.reward),
             scheduled: scheduledBy(dates, {
-              admins: QUEST_ADMINS,
+              admins: questAdmins(),
               startsOn: META.startsOn,
             }),
           },
@@ -287,7 +287,7 @@ export function useQuestAtom(
   const atomQuery = useIntuitionQuery<GetAtomData, GetAtomVars>(
     ["quest-atom"],
     GET_ATOM,
-    { termId: termId ?? "", curveId, admins: SCHEDULE_ADMINS },
+    { termId: termId ?? "", curveId, admins: scheduleAdmins() },
     {
       enabled: valid,
       live,
