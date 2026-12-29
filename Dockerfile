@@ -39,10 +39,15 @@ COPY apps/web apps/web
 # Client-side values, baked into the browser bundle at build time.
 # In Coolify, set them as environment variables with "Build Variable" on.
 # Anything here is public: never pass a secret as a VITE_ variable.
+# WALLETCONNECT_PROJECT_ID is public too, and the build needs it because the
+# docs pages are pre-rendered with the root loader's data. It stays a run-time
+# variable for the server-rendered pages; pass it at build with --build-arg.
 ARG VITE_IPFS_GATEWAY
 ARG VITE_QUEST_ADMINS
+ARG WALLETCONNECT_PROJECT_ID
 ENV VITE_IPFS_GATEWAY=${VITE_IPFS_GATEWAY} \
     VITE_QUEST_ADMINS=${VITE_QUEST_ADMINS} \
+    WALLETCONNECT_PROJECT_ID=${WALLETCONNECT_PROJECT_ID} \
     NODE_ENV=production
 
 WORKDIR /app/apps/web
@@ -61,8 +66,10 @@ COPY packages/ui/package.json packages/ui/
 RUN bun install --production --frozen-lockfile
 COPY --from=build /app/apps/web/build apps/web/build
 
-# Server-side settings are runtime environment variables, set in Coolify and
-# never baked into the image. INTUITION_PIN_API_KEY is required to create
+# Server-side settings are runtime environment variables, set in Coolify. They
+# are never baked into the image, except WALLETCONNECT_PROJECT_ID: it is also a
+# build-time argument because the pre-rendered docs embed it (see build stage).
+# INTUITION_PIN_API_KEY is required to create
 # quests (atoms are pinned to IPFS through the Intuition pin API).
 # The Quest publisher (ADR 0027) is optional: QUEST_PUBLISHER_WALLET and
 # QUEST_PUBLISHER_OWS_TOKEN, with the OWS vault mounted as a volume at
