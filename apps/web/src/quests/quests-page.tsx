@@ -1,8 +1,10 @@
 import { Link } from "react-router";
 
 import type { Stage } from "@intuition-box/core/dao/stage";
+import { Alert } from "@waveso/ui/alert";
 
 import { ButtonLink } from "@/components/button-link";
+import { OnOtherNetwork } from "@/components/network-switch";
 import { PageHeader } from "@/components/page-header";
 import { useComposerHref } from "@/components/use-composer-href";
 import { ViewNote } from "@/components/view";
@@ -14,6 +16,7 @@ import { QuestProperties } from "./quest-properties";
 import { QUEST_VIEW, type QuestItem } from "./quest-view";
 import { PROPOSAL_CLAIM, useQuestSupport } from "./use-quest-support";
 import { useQuests } from "./use-quests";
+import { useQuestElsewhere } from "./use-quests-elsewhere";
 
 /** Weighing the proposals against each other. */
 const STAKES = {
@@ -32,6 +35,8 @@ export interface QuestsPageProps {
 /** Every quest, from the proposals to the ones that ended, by stage. */
 export function QuestsPage({ userAddress }: QuestsPageProps) {
   const { quests, isLoading, error } = useQuests();
+  const hasNoLive =
+    !isLoading && !error && quests.every((quest) => quest.stage !== "live");
   const support = useQuestSupport(userAddress);
   const { nameOf } = useAccountNames(quests.map((quest) => quest.proposer));
   const items: QuestItem[] = quests.map((quest) => ({
@@ -46,6 +51,8 @@ export function QuestsPage({ userAddress }: QuestsPageProps) {
         community decide who wins.{" "}
         <Link to="/docs/guide/a-week">How a week goes</Link>
       </PageHeader>
+
+      {hasNoLive && <LiveElsewhere />}
 
       <div className="mt-6">
         {error ? (
@@ -78,6 +85,20 @@ export function QuestsPage({ userAddress }: QuestsPageProps) {
         )}
       </div>
     </div>
+  );
+}
+
+/** A live quest is offered above the view, whatever stage or search it shows. */
+function LiveElsewhere() {
+  const quest = useQuestElsewhere();
+  return (
+    quest && (
+      <Alert className="mt-6">
+        <div>
+          <OnOtherNetwork {...quest} href={`/quests/${quest.id}`} />
+        </div>
+      </Alert>
+    )
   );
 }
 

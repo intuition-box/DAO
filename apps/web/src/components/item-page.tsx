@@ -190,6 +190,8 @@ export interface MissingItemProps {
   title: string;
   /** The item couldn't be read, rather than found. */
   hasError: boolean;
+  /** What the other network offers in place of the hint. */
+  children?: ReactNode;
   /** The page its view is on. */
   page: ItemPageProps["page"];
   /** The way to the others. */
@@ -200,6 +202,7 @@ export interface MissingItemProps {
 export function MissingItem({
   title,
   hasError,
+  children,
   page,
   others,
 }: MissingItemProps) {
@@ -208,12 +211,18 @@ export function MissingItem({
       <PageTitle name={page.label} />
       <h1 className="sr-only">{page.label}</h1>
       <ViewNote title={hasError ? "This page couldn’t be loaded" : title}>
-        <p>
-          {hasError
-            ? "Check your connection. The page keeps trying."
-            : "The link may be cut short, or lead to the other network."}
-        </p>
-        <ButtonLink to={others.href} variant="outline" className="mt-4">
+        {children ?? (
+          <p>
+            {hasError
+              ? "Check your connection. The page keeps trying."
+              : "The link may be cut short, or lead to the other network."}
+          </p>
+        )}
+        <ButtonLink
+          to={others.href}
+          variant="outline"
+          className={children ? "mx-2 mt-4" : "mt-4"}
+        >
           {others.label}
         </ButtonLink>
       </ViewNote>

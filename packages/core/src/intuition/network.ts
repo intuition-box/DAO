@@ -121,6 +121,10 @@ export function activeNetworkKey(): NetworkKey {
 
 const active = () => INTUITION_NETWORKS[activeNetworkKey()];
 
+/** The network the visitor can switch to. */
+export const otherNetwork = (): IntuitionNetwork =>
+  INTUITION_NETWORKS[activeNetworkKey() === "mainnet" ? "testnet" : "mainnet"];
+
 /**
  * The Intuition network in use, read each time a field is read: on the
  * server, the one the request's visitor chose; in the browser, the page's.

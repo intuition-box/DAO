@@ -7,6 +7,7 @@ import type { Address } from "viem";
 
 import { ActivityRow } from "@/activity/activity-row";
 import { useActivityLines } from "@/activity/use-activity-lines";
+import { OnOtherNetwork } from "@/components/network-switch";
 import { StageBadge } from "@/components/stage-badge";
 import { Streamed } from "@/components/streamed";
 import { SupportBar } from "@/components/support-bar";
@@ -19,6 +20,7 @@ import { useAccountNames } from "@/members/use-account-names";
 import { accountOf } from "@/members/use-member-items";
 import { useQuestMembers } from "@/quests/standings";
 import type { DatedQuest } from "@/quests/use-quests";
+import { useQuestElsewhere } from "@/quests/use-quests-elsewhere";
 import { formatMonth, formatUsdWhole } from "@/treasury/format";
 
 import { Figure, Tile } from "./tile";
@@ -79,9 +81,11 @@ export function WeekTile({
   if (!quest?.start)
     return (
       <Tile title="This week’s quest" icon={LayoutGrid} to="/quests" isWide>
-        <p className="text-muted">
-          {hasError ? "The quests couldn’t be read." : "No quest is under way."}
-        </p>
+        {hasError ? (
+          <p className="text-muted">The quests couldn’t be read.</p>
+        ) : (
+          <NoLiveQuest />
+        )}
       </Tile>
     );
   const { id, title, start, end, reward } = quest;
@@ -137,6 +141,16 @@ export function WeekTile({
         ))}
       </dl>
     </Tile>
+  );
+}
+
+/** No quest runs here this week. One may run on the other network. */
+function NoLiveQuest() {
+  const quest = useQuestElsewhere();
+  return quest ? (
+    <OnOtherNetwork {...quest} href={`/quests/${quest.id}`} />
+  ) : (
+    <p className="text-muted">No quest is under way.</p>
   );
 }
 

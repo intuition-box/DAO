@@ -27,6 +27,9 @@ vi.mock("@/quests/use-quests", () => ({
     error: questsError(),
   }),
 }));
+vi.mock("@/quests/use-quests-elsewhere", () => ({
+  useQuestElsewhere: () => undefined,
+}));
 vi.mock("@/quests/use-quest-triples", () => ({
   useQuestTriples: ({ questId }: { questId?: string }) => {
     askedFor(questId);

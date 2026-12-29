@@ -1,10 +1,12 @@
 import {
   INTUITION,
   NETWORK_COOKIE,
+  otherNetwork,
   toNetworkKey,
   type NetworkKey,
 } from "@intuition-box/core/intuition/network";
 import { Alert, AlertDescription, AlertTitle } from "@waveso/ui/alert";
+import { Button } from "@waveso/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@waveso/ui/toggle-group";
 
 const NETWORKS: { value: NetworkKey; label: string }[] = [
@@ -16,12 +18,13 @@ const NETWORKS: { value: NetworkKey; label: string }[] = [
 const ONE_YEAR_S = 365 * 24 * 60 * 60;
 
 /**
- * Keeps the visitor's network and reloads the page on it: every cache and
- * client in the page starts again there, so nothing mixes the two networks.
+ * Keeps the visitor's choice and loads the page on that network. Every cache
+ * and client starts again there, so nothing mixes the two networks.
  */
-function chooseNetwork(next: NetworkKey) {
+function chooseNetwork(next: NetworkKey, href?: string) {
   document.cookie = `${NETWORK_COOKIE}=${next}; path=/; max-age=${ONE_YEAR_S}; samesite=lax`;
-  window.location.reload();
+  if (href) window.location.assign(href);
+  else window.location.reload();
 }
 
 /**
@@ -53,6 +56,39 @@ export function NetworkSwitch() {
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
+  );
+}
+
+/** What the other network has and this one doesn't. */
+export interface Elsewhere {
+  title: string;
+  /** For a quest that runs now, when it closes: "Dec 27, 23:59 UTC". */
+  liveUntil?: string;
+}
+
+export interface OnOtherNetworkProps extends Elsewhere {
+  /** Where to go there, if not the page the visitor is on. */
+  href?: string;
+}
+
+/** Offers what the other network has. The visitor still chooses (ADR 0185). */
+export function OnOtherNetwork({
+  title,
+  liveUntil,
+  href,
+}: OnOtherNetworkProps) {
+  const { key } = otherNetwork();
+  const label = NETWORKS.find(({ value }) => value === key)?.label;
+  return (
+    <>
+      <p className="wrap-anywhere">
+        “{title}” is{" "}
+        {liveUntil ? `live on ${label} until ${liveUntil}` : `on ${label}`}.
+      </p>
+      <Button className="mt-4" onClick={() => chooseNetwork(key, href)}>
+        Open it on {label}
+      </Button>
+    </>
   );
 }
 

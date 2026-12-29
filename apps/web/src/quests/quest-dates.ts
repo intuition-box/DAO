@@ -49,6 +49,18 @@ export function formatDays(
   };
 }
 
+/** The minute a quest closes, "Dec 27, 23:59 UTC". */
+export const formatEnd = (end: Date, style: DayStyle = {}): string =>
+  end.toLocaleString(LOCALE, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "short",
+    ...style,
+  });
+
 /** The same in a sentence, "Dec 19 to Dec 26, 2026", or the one day known. */
 export function daysInWords(
   { start, end }: QuestDates,

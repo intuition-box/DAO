@@ -13,6 +13,10 @@ const OTHER = "0x00000000000000000000000000000000000000Bb";
 const read =
   vi.fn<() => { quests: Quest[]; isLoading: boolean; error: null }>();
 vi.mock("./use-quests", () => ({ useQuests: () => read() }));
+// what the other network has is tested in quests-elsewhere.test.tsx
+vi.mock("./use-quests-elsewhere", () => ({
+  useQuestElsewhere: () => undefined,
+}));
 
 const claims = vi.fn<() => object[]>();
 const stakesError = vi.fn<() => Error | null>();

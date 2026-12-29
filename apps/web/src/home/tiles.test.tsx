@@ -11,6 +11,7 @@ const ME = "0x00000000000000000000000000000000000000Aa";
 const given = vi.fn<() => object | undefined>();
 const carried = vi.fn<() => object | undefined>();
 const stakes = vi.fn<() => number>();
+const elsewhere = vi.fn<() => undefined>();
 vi.mock("./use-network", () => ({
   useWorth: () => ({ data: { assets: 10n ** 18n, stakes: stakes() } }),
   usePulse: () => ({}),
@@ -25,6 +26,9 @@ vi.mock("./use-scenes", () => ({
 }));
 vi.mock("@/quests/standings", () => ({
   useQuestMembers: () => ({ members: [] }),
+}));
+vi.mock("@/quests/use-quests-elsewhere", () => ({
+  useQuestElsewhere: () => elsewhere(),
 }));
 vi.mock("@/delegation/use-my-delegations", () => ({
   useMyDelegations: () => ({ data: given() }),
@@ -97,18 +101,25 @@ describe("What is yours", () => {
 
 describe("This week’s quest", () => {
   const nothing = { voted: 0, members: 6, isLoading: false };
-  it("tells no quest from quests that couldn’t be read", () => {
+  it("asks the other network only once it knows no quest runs here", () => {
     const { rerender } = render(
       <MemoryRouter>
-        <WeekTile {...nothing} hasError={false} />
+        <WeekTile {...nothing} isLoading hasError={false} />
       </MemoryRouter>,
     );
-    expect(screen.getByText("No quest is under way.")).toBeTruthy();
     rerender(
       <MemoryRouter>
         <WeekTile {...nothing} hasError />
       </MemoryRouter>,
     );
     expect(screen.getByText("The quests couldn’t be read.")).toBeTruthy();
+    expect(elsewhere).not.toHaveBeenCalled();
+    rerender(
+      <MemoryRouter>
+        <WeekTile {...nothing} hasError={false} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("No quest is under way.")).toBeTruthy();
+    expect(elsewhere).toHaveBeenCalled();
   });
 });
