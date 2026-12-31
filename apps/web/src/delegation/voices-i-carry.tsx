@@ -95,8 +95,10 @@ function PassOn({
           ", and the Quest publisher shares them"
         )}
         . Until then you cast it yourself.{" "}
-        {plan.sign.length === 1 ? "The relay" : "Each relay"} ends on{" "}
-        {endDayIfSignedNow()}.
+        <span className="text-muted">
+          {plan.sign.length === 1 ? "The relay" : "Each relay"} ends on{" "}
+          {endDayIfSignedNow()}, or sooner if the voice it passes on ends first.
+        </span>
       </span>
       {error && <TxError message={error} />}
     </div>

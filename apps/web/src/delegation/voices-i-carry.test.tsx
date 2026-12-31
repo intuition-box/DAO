@@ -216,7 +216,7 @@ describe("The voices one carries", () => {
     expect(passOn).toHaveBeenCalledWith(voice("1", [A7, ME]).hash);
   });
 
-  it("say when the relays passing them on would sign end, a year later (ADR 0205)", () => {
+  it("say when the relays passing them on would sign end, a year later or sooner with the voice (ADR 0205)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-31T12:00:00Z"));
     try {
@@ -231,9 +231,15 @@ describe("The voices one carries", () => {
       open([voice("1", [A7, ME]), voice("5", [A5, ME])], (h) =>
         h === voice("1", [A7, ME]).hash ? PLAN : two,
       );
-      expect(screen.getByText(/The relay ends on Dec 31, 2027\./)).toBeTruthy();
       expect(
-        screen.getByText(/Each relay ends on Dec 31, 2027\./),
+        screen.getByText(
+          "The relay ends on Dec 31, 2027, or sooner if the voice it passes on ends first.",
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Each relay ends on Dec 31, 2027, or sooner if the voice it passes on ends first.",
+        ),
       ).toBeTruthy();
     } finally {
       vi.useRealTimers();

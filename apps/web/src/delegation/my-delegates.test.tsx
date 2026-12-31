@@ -177,7 +177,12 @@ describe("MyDelegates: when a delegation ends (ADR 0205)", () => {
         {...props}
       />, // the empty hook with two live delegations
     );
-    expect(screen.getByText("Signed, until Dec 28, 2027")).toBeTruthy();
+    // the day is a span of its own, so that it never splits across two lines
+    expect(
+      screen.getByText(
+        (_, el) => el?.textContent === "Signed, until Dec 28, 2027",
+      ),
+    ).toBeTruthy();
     expect(screen.getByText("Signed")).toBeTruthy();
   });
 
@@ -193,6 +198,41 @@ describe("MyDelegates: when a delegation ends (ADR 0205)", () => {
       (
         await screen.findAllByText(
           "Dec 31, 2027, a year after it is signed, unless you revoke it first",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("lists among the rules of each relay the save signs the day it ends, or sooner with the voice it passes on", async () => {
+    const save = vi.fn<() => Promise<unknown>>(() => new Promise(() => {}));
+    const voice = {
+      hash: `0x${"e".repeat(64)}`,
+      owner: D,
+      chain: [D, A],
+      domainId: COLLECTION,
+      cap: 10n ** 18n,
+    };
+    render(
+      <MyDelegates
+        hook={
+          {
+            ...hook,
+            save,
+            data: { ...hook.data, voices: [voice] },
+          } as unknown as typeof hook // the empty hook carrying one voice, with a save that never settles
+        }
+        {...props}
+      />,
+    );
+    add(B);
+    fireEvent.change(screen.getByLabelText(/Total per quest/), {
+      target: { value: "1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign and publish" }));
+    expect(
+      (
+        await screen.findAllByText(
+          "Dec 31, 2027, a year after it is signed, unless you revoke it first, or sooner if the voice it passes on ends first",
         )
       ).length,
     ).toBeGreaterThan(0);
