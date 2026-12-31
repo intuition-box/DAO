@@ -1,9 +1,9 @@
 # Plan: every domain of the DAO, read from the graph (step 2 of ADR 0120)
 
 **Status:** plan, decided, being built (user, 2026-12-23; ADRs 0150 to 0163, 0165 to 0169, 0186
-to 0188, 0198, 0199 and 0201, of which 0158 and 0165 are proposed). It lands on a new proxy on
-1155, before the quests open (ADRs 0158, proposed, and 0163), with no deployment on 13579 (ADR
-0161).
+to 0188, 0198, 0199, 0201, 0203 and 0204, of which 0158 and 0165 are proposed). It lands on a new
+proxy on 1155, before the quests open (ADRs 0158, proposed, and 0163). On 13579 it is deployed
+since 2026-12-31, test account 1 in the Safe's place (ADR 0203).
 
 ## Goal
 
@@ -157,9 +157,8 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
 - **`apps/web`**: the vote and the delegation flows send the new args and sign the new terms, at
   depth 8 on every quest and 0 on one quest (ADR 0159). The depth control, as Mission 10's panel
   has it, comes after the opening in a draft pull request; each link then shows its reach (ADR
-  0153). The app sends the new args, with the path, to v3 only (ADR 0168): on 13579, whose
-  enforcer predates the tree (ADR 0161), the delegation flows wait for a decision (ADR 0168,
-  "Open").
+  0153). The app sends the new args, with the path, to v3 only (ADR 0168), which runs on 13579
+  too (ADR 0203).
   The domain picker, the tree explorer and "why this vote passes or fails" are the Mission 11
   screens, issues for the contributors. The picker lists the domains hanging from the DAO and their
   subdomains, never the DAO (ADR 0155).
@@ -178,13 +177,15 @@ and #113 has the Safe's scheduling batch back a quest's link. The rest comes aft
   every quest and on one quest, a relay and a carrier's vote, in and outside the window, and a
   delegation with no enforcer is refused (ADRs 0163, 0167). On a fork of 13579, a chain a
   caveat's hook redeems inside another, for another redeemer or vote, finds no record of the outer
-  chain's (ADR 0169). Nothing is deployed on 13579 (ADR 0161).
+  chain's (ADR 0169). On 13579, the deployment and the tree ran on a fork first, then on the
+  chain (ADR 0203).
 - **`packages/core`:** the path search, the terms, the proofs.
 
 ## The launch on v3 (ADRs 0158, 0161, 0163)
 
-On 1155, before the quests open, each write signed by the lead developer. Nothing is deployed on
-13579, and the v2 proxy is not upgraded (ADR 0163).
+On 1155, before the quests open, each write signed by the lead developer, and the v2 proxy is not
+upgraded (ADR 0163). On 13579 the same scripts deployed v3 on 2026-12-31, test account 1 in the
+Safe's place (ADR 0203).
 
 1. **The v3 deployment,** from the lead developer's wallet with `DeployQuestVoteEnforcer.s.sol`: a
    new implementation, a new Timelock at delay 0 and a new proxy, the Safe its owner, pauser and
@@ -232,8 +233,10 @@ Until the Safe's batch lands, the Safe holds none of the tree's links, so no vot
 2. The contract, tests first; `contract-reviewer` and the three Trail of Bits passes.
 3. `packages/core`, then the app's flows.
 4. The fork suite on 1155 (ADRs 0161, 0163).
-5. 1155, by the launch above (ADRs 0158, 0161, 0163).
-6. The issues for the contributors: the Mission 11 screens, the factory's design, the
+5. 13579, by the same scripts, test account 1 in the Safe's place (ADR 0203). Done on
+   2026-12-31.
+6. 1155, by the launch above (ADRs 0158, 0161, 0163).
+7. The issues for the contributors: the Mission 11 screens, the factory's design, the
    architecture doc and the user guide.
 
 ## Open

@@ -14,7 +14,6 @@ import { INTUITION } from "@intuition-box/core/intuition/network";
 import { failedRead } from "@intuition-box/core/test/failed-read";
 import {
   CHAIN,
-  DAO,
   DELEGATE,
   net,
   onboard,
@@ -25,7 +24,7 @@ import {
   resetNet,
 } from "@intuition-box/core/test/fake-network";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { getAddress, parseEther, size, zeroHash, type Hex } from "viem";
+import { getAddress, parseEther, size, zeroHash } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { wrapper } from "@/test/delegation-harness";
@@ -63,33 +62,12 @@ vi.mock(
   "@/intuition/ipfs-utils",
   async () => (await import("@/test/delegation-harness")).ipfsMock,
 );
-/** The deployment's DAO level: 13579's manifest has none, 1155's has one. A test sets it to read as 1155 does. */
-const level = vi.hoisted((): { daoId: Hex | null } => ({ daoId: null }));
-vi.mock(
-  "@intuition-box/core/delegation/deployments",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("@intuition-box/core/delegation/deployments")
-      >();
-    return {
-      ...actual,
-      loadQuestVoteEnforcer: (
-        ...args: Parameters<typeof actual.loadQuestVoteEnforcer>
-      ) => {
-        const loaded = actual.loadQuestVoteEnforcer(...args);
-        return loaded.kind === "deployed" && level.daoId
-          ? { ...loaded, config: { ...loaded.config, daoId: level.daoId } }
-          : loaded;
-      },
-    };
-  },
-);
-
 const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
 if (deployment.kind !== "deployed")
   throw new Error("the testnet manifest ships with the app");
 const config: QuestVoteEnforcerConfig = deployment.config;
+const DAO_LEVEL = config.daoId;
+if (!DAO_LEVEL) throw new Error("the testnet manifest names its DAO level");
 const QUEST = `0x${"0a".repeat(32)}` as const;
 
 /** The Quest publisher's answer to each request; unset, it is unreachable and the wallet publishes. */
@@ -97,7 +75,6 @@ let publisherAnswer: (() => Response) | null;
 let publisherBodies: unknown[];
 beforeEach(() => {
   resetNet(OWNER.address);
-  level.daoId = null;
   publisherAnswer = null;
   publisherBodies = [];
   vi.stubGlobal(
@@ -823,7 +800,6 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
   });
 
   it("passes a voice given on the whole DAO on for the quests, never on the DAO (ADRs 0155, 0193)", async () => {
-    level.daoId = DAO;
     await funded();
     await publishDelegation(config, OWNER, DELEGATE.address, {
       cap: parseEther("3"),
@@ -831,7 +807,7 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
     // signed by other means: the app signs no delegation on the DAO
     const carried = await publishDelegation(config, OTHER, OWNER.address, {
       cap: parseEther("2"),
-      domainId: DAO,
+      domainId: DAO_LEVEL,
     });
     const { result } = await loaded();
     expect(result.current.passOnPlan(carried.hash)).toMatchObject({

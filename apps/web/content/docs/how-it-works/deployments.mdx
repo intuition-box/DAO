@@ -16,7 +16,7 @@ description: The networks the app runs on, the contract addresses on each, and w
   />
 </Facts>
 
-Everything but `QuestVoteEnforcer` is the Intuition protocol or the MetaMask Delegation Framework, used at their existing addresses.
+Everything but `QuestVoteEnforcer`, its proxy and its Timelock is the Intuition protocol or the MetaMask Delegation Framework, used at their existing addresses.
 
 ## Networks
 
@@ -28,7 +28,7 @@ Everything but `QuestVoteEnforcer` is the Intuition protocol or the MetaMask Del
 | Explorer            | `https://testnet.explorer.intuition.systems` | `https://explorer.intuition.systems`         |
 | Indexer (GraphQL)   | `https://testnet.intuition.sh/v1/graphql`    | `https://mainnet.intuition.sh/v1/graphql`    |
 | MultiVault          | `0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91` | `0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e` |
-| `QuestVoteEnforcer` | `0xEF4bf8cD70729BD1121011D25b58830fD52328C6` | Not deployed                                 |
+| `QuestVoteEnforcer` | `0x20810F394228c5108d258B340914Dd6BebD2e0d1` | Not deployed                                 |
 
 ## Which network the app votes on
 
@@ -62,33 +62,39 @@ The choice is kept in the `intuition-network` cookie. Changing it reloads the pa
 | ------------------- | ------------------------------------------------------------------------------------------ |
 | `chainId`           | 13579                                                                                      |
 | `multivault`        | `0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91`                                               |
-| `questVoteEnforcer` | `0xEF4bf8cD70729BD1121011D25b58830fD52328C6`                                               |
-| `deployTx`          | `0x1d6dd9eb7ef423675f5c09cc759fba6f3da05564873530083bac028a8267b596`                       |
-| `deployBlock`       | 9659862                                                                                    |
-| `owner`             | `0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74`                                               |
+| `questVoteEnforcer` | `0x20810F394228c5108d258B340914Dd6BebD2e0d1`, the proxy every delegation names             |
+| `implementation`    | `0xa8aB7A48066Db42642794f8baFd523E1863A9BA7`                                               |
+| `timelock`          | `0x1acFFBd365e6D0F7b8897112DDC78e7FBC625f1D`, at a delay of 0                              |
+| `deployTx`          | `0xdd7f4b3d45b9fc2db3dcd388195f8eafc4baf02cde8c4d0d5bd73352a0c0d384`, the proxy's          |
+| `deployBlock`       | 10620761                                                                                   |
+| `commit`            | `79ffcd19`                                                                                 |
+| `owner`, `pauser`   | `0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74`, a test wallet in the Safe's place            |
 | `admins`            | `0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74`, `0x868fE5943fc9F1f515b72601951eFA20B693Daf0` |
 | `publisher`         | `0x0bCA5Bd498d089e4585c6e2D02dD73AAaE28A234`                                               |
 | `delegateOpens`     | 259200 (3 days)                                                                            |
 | `delegateCloses`    | 86400 (1 day)                                                                              |
 
-The atom ids fixed in the contract at deployment:
+The term ids `initialize` set once, in the proxy's deployment:
 
-| Field          | Atom                  | Term id                                                              |
-| -------------- | --------------------- | -------------------------------------------------------------------- |
-| `collectionId` | `Intuition.box Quest` | `0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659` |
-| `bestOfId`     | `best of`             | `0xda00c8b305eda3350956f78c2d14b6cd7d794cadac6d2bb23d4d425abf002313` |
-| `startsOnId`   | `starts_on`           | `0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c` |
-| `endsOnId`     | `ends_on`             | `0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6` |
+| Field           | Term                                        | Term id                                                              |
+| --------------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| `daoId`         | `(DAO, of, intuition.box)`, the DAO's level | `0xd2bcbd8fbf650cbca62087ea324779d309abe47198b8d82be33c7690f4042cc8` |
+| `collectionId`  | `Intuition.box Quest`                       | `0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659` |
+| `bestOfId`      | `best of`                                   | `0xda00c8b305eda3350956f78c2d14b6cd7d794cadac6d2bb23d4d425abf002313` |
+| `subdomainOfId` | `is subdomain of`                           | `0x8231a9d7296bb8d87902636a5e32730edabcb8c0855bed88577b1a8f18702eea` |
+| `isDomainOfId`  | `is domain of`                              | `0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83` |
+| `startsOnId`    | `starts_on`                                 | `0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c` |
+| `endsOnId`      | `ends_on`                                   | `0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6` |
 
 The predicate atoms used for publication, which are not part of the contract:
 
-| Field                    | Atom                     | Term id                                                              | Created in    |
-| ------------------------ | ------------------------ | -------------------------------------------------------------------- | ------------- |
-| `hasVotingAccountId`     | `has voting account`     | `0x91f97f294ff358ba6a5111ead8b145313e35721b58b1fa71c90a6d738085595e` | Block 9661962 |
-| `hasDelegationManagerId` | `has delegation manager` | `0xbc43dff9e1f9a03ac5a2d97fe35794c6178ccc68e240f11645b24a71ba507a87` | Block 9661965 |
+| Field                    | Atom                     | Term id                                                              | Created in     |
+| ------------------------ | ------------------------ | -------------------------------------------------------------------- | -------------- |
+| `hasVotingAccountId`     | `has voting account`     | `0x91f97f294ff358ba6a5111ead8b145313e35721b58b1fa71c90a6d738085595e` | Block 9661962  |
+| `hasDelegationManagerId` | `has delegation account` | `0x15809c1e3d8f0b540fa824a8b760c9b1b4b2756bc18aba42be4ebdabf3db43a1` | Block 10620714 |
 
 - The `delegates to` predicate is not in the manifest: the app finds it by label. On testnet it is `0x8a53de18114cfd3e03e7550b92afb221ad4dc8a78b98291bfc7653b3ee3e2f08`.
-- The contract's source is verified on the testnet explorer.
+- The sources of the implementation, the Timelock and the proxy are verified on the testnet explorer.
 - The `publisher` address is the wallet reserved for the Quest publisher. In the testnet checks no publisher wallet was configured on the server, so signers published from their own wallets. See [Publication](/docs/how-it-works/publication).
 
 </Tab>
@@ -108,12 +114,13 @@ Before a mainnet deployment:
 <Accordions>
 <Accordion title="Earlier testnet deployments">
 
-Two earlier versions of the contract were deployed on testnet and replaced. A delegation's signed caveat names the enforcer's address, so delegations signed against an older address do not carry over; they are signed again.
+Three earlier versions of the contract were deployed on testnet and replaced. A delegation's signed caveat names the enforcer's address, so delegations signed against an older address do not carry over; they are signed again.
 
-| Address                                      | Replaced because                                                                                                |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `0xc57Aa2D55c7633BbE3A7AA8596754AF122fda16D` | First version. It carried the domain rule that let a one-quest delegation vote on any quest.                    |
-| `0x003f63F50Dc1C1d1FF75345AbC68197502b534Af` | Added the manager link and own votes, and the corrected domain rule. Replaced when the delegate link was added. |
+| Address                                      | Replaced because                                                                                                                                                                                   |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0xc57Aa2D55c7633BbE3A7AA8596754AF122fda16D` | First version. It carried the domain rule that let a one-quest delegation vote on any quest.                                                                                                       |
+| `0x003f63F50Dc1C1d1FF75345AbC68197502b534Af` | Added the manager link and own votes, and the corrected domain rule. Replaced when the delegate link was added.                                                                                    |
+| `0xEF4bf8cD70729BD1121011D25b58830fD52328C6` | Added the delegate link. Replaced by v3, behind a proxy, whose terms carry the path up to the DAO. Its manager links were published under `has delegation manager`, which the app no longer reads. |
 
 </Accordion>
 </Accordions>
@@ -191,4 +198,4 @@ A wallet's voting account and delegation account have no fixed address to list: 
 
 For how to deploy the contract and write a manifest, see [Developers](/docs/developers).
 
-Sources: `packages/core/deployments/13579.json`; `packages/core/src/intuition/network.ts`; `packages/core/src/delegation/framework.ts`, `deployments.ts`, `delegation-account.ts`, `voting-account.ts`; `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md` (deployment sections); `spec/plan/quest-delegation.md` ("Facts this rests on", open point 1); `spec/plan/delegation-account.md`; ADRs 0008, 0014, 0031, 0035, 0039, 0101, 0102.
+Sources: `packages/core/deployments/13579.json`; `packages/core/src/intuition/network.ts`; `packages/core/src/delegation/framework.ts`, `deployments.ts`, `delegation-account.ts`, `voting-account.ts`; `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md` (deployment sections); `spec/plan/quest-delegation.md` ("Facts this rests on", open point 1); `spec/plan/delegation-account.md`; ADRs 0008, 0014, 0031, 0035, 0039, 0101, 0102, 0203, 0204.

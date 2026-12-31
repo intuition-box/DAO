@@ -31,6 +31,7 @@ import {
   type DelegationAccount,
 } from "../delegation/delegation-account";
 import { buildDelegation, buildRelay } from "../delegation/delegations";
+import { loadQuestVoteEnforcer } from "../delegation/deployments";
 import { FRAMEWORK } from "../delegation/framework";
 import {
   signDelegationWithKey,
@@ -58,6 +59,7 @@ import { REDEEMED_DELEGATION } from "../delegation/redeemed-votes";
 import type { SignedDelegation } from "../delegation/signing";
 import { userOpHash } from "../delegation/user-operation";
 import { deriveVotingAccount } from "../delegation/voting-account";
+import { INTUITION } from "../intuition/network";
 
 /**
  * The network the delegation code talks to, faked for its tests. The chain is a public client
@@ -69,6 +71,8 @@ export const CHAIN = 13579;
 export const PREDICATE: Hex = `0x${"d7".repeat(32)}`;
 /** The tree's settings the stand-in enforcer answers, v3's (ADRs 0150, 0166, 0168). Placeholders. */
 export const DAO: Hex = `0x${"da".repeat(32)}`;
+/** The testnet's deployment, the one the app's hooks read in their tests. */
+const TESTNET = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
 export const IS_DOMAIN_OF: Hex = `0x${"d0".repeat(32)}`;
 export const SUBDOMAIN_OF: Hex = `0x${"5d".repeat(32)}`;
 
@@ -478,7 +482,12 @@ export const fakeClient = {
       case "IS_DOMAIN_OF_ID":
         return IS_DOMAIN_OF;
       case "DAO_ID":
-        return DAO;
+        // the testnet's enforcer answers the DAO level its manifest names, as the deployed proxy does (ADR 0203)
+        return TESTNET.kind === "deployed" &&
+          TESTNET.config.daoId !== null &&
+          isAddressEqual(r.address, TESTNET.config.enforcer)
+          ? TESTNET.config.daoId
+          : DAO;
       case "SUBDOMAIN_OF_ID":
         return SUBDOMAIN_OF;
       case "getTermsInfo":
