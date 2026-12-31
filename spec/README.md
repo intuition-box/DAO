@@ -5,7 +5,8 @@
 | `brainstorm/` | ideas being explored, open points not settled |
 | `plan/` | decided, ready to build, being built or done |
 | `adr/` | one decision per file: context, decision, alternatives, consequences |
-| `research/` | background reading the decisions draw on; not a decision or a plan |
+| `research/` | background reading the decisions draw on; not a decision and not a plan |
+| `review/` | first-pass and final review notes, with severity and what is still unconfirmed |
 
 A brainstorm moves to `plan/` once its open points are settled. Done plans stay in `plan/`:
 they explain why the code looks the way it does.
@@ -15,6 +16,7 @@ they explain why the code looks the way it does.
 | Document | Status |
 |---|---|
 | [CONTEXT.md](CONTEXT.md) | glossary |
+| [review/questvoteenforcer-2026-12-20.md](review/questvoteenforcer-2026-12-20.md) | first pass, 2026-12-20: counter-triple, multi-admin schedule, manager-link and event-filter observations; no new Critical/High/Medium confirmed |
 | [plan/quest-rework.md](plan/quest-rework.md) | done: BuildProof re-themed and re-branded as Quest |
 | [plan/quest-ontology.md](plan/quest-ontology.md) | done: "best of" ontology, proposals, schedule, member split |
 | [plan/quest-delegation.md](plan/quest-delegation.md) | plan, being built: delegated voting with ERC-7710 delegations (was `brainstorm/quest-delegation.md`, which ADRs 0001-0002 cite) |

@@ -1405,4 +1405,72 @@ contract QuestVoteEnforcerTest is Test {
         );
         _hookLink(_terms(), _args(quest, entryA), exec, dm, dm);
     }
+    ////////////////////////////// Behavior confirmations (2026-12-20 second pass) //////////////////////////////
+
+    /// Finding 1 (contract side): a delegated deposit against the counter-triple passes exactly
+    /// like the positive triple and keeps the use flag. Whether the app's standings count it is
+    /// task #68 (resolution script vs app standings).
+    function test_Delegate_CounterTripleDepositPassesAndKeepsTheFlag() public {
+        _toWindow();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit QuestVoteEnforcer.DelegationUsed(manager, HASH, quest, wallet, delegate);
+        _hook(_terms(), _args(quest, entryA), _deposit(wallet, counterA, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// Finding 2: the window is checked against two independent witnesses, and each only needs a
+    /// listed admin holding it. Two admins can therefore widen the window beyond either one's own
+    /// schedule: neither admin alone has a passing pair, but a mixed pair passes at the same
+    /// timestamp.
+    function test_Delegate_MixedAdminWitnessesWidenTheWindow() public {
+        vm.prank(enforcerOwner);
+        enforcer.setAdmin(otherAdmin, true);
+        bytes32 mixedQuest = keccak256("mixed admin quest");
+        vault.setTermCreated(vault.calculateTripleId(mixedQuest, bestOf, collection), true);
+        bytes32 term = vault.calculateTripleId(entryA, bestOf, mixedQuest);
+        // The admin's own pair is too narrow to open: [START, START + 2 days].
+        _schedule(mixedQuest, START, START + 2 days, admin);
+        // otherAdmin holds only a later end witness; it has no start.
+        _date(mixedQuest, endsOn, START + 10 days, otherAdmin);
+
+        bytes memory argsOwn =
+            _argsFull(mixedQuest, _one(entryA), _witness(START, admin), _witness(START + 2 days, admin));
+        bytes memory argsOther =
+            _argsFull(mixedQuest, _one(entryA), _witness(START, otherAdmin), _witness(START + 10 days, otherAdmin));
+        bytes memory argsMixed =
+            _argsFull(mixedQuest, _one(entryA), _witness(START, admin), _witness(START + 10 days, otherAdmin));
+
+        vm.warp(START + 4 days);
+        // The admin's own schedule never opens: the vote reverts.
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                QuestVoteEnforcer.OutsideDelegationWindow.selector, mixedQuest, START, START + 2 days, START + 4 days
+            )
+        );
+        _hook(_terms(), argsOwn, _deposit(wallet, term, STAKE), delegate);
+        // otherAdmin does not hold a start witness.
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                QuestVoteEnforcer.ScheduleNotHeld.selector,
+                vault.calculateTripleId(mixedQuest, startsOn, vault.calculateAtomId(bytes(vm.toString(START)))),
+                otherAdmin
+            )
+        );
+        _hook(_terms(), argsOther, _deposit(wallet, term, STAKE), delegate);
+        // The mixed pair opens [START + 3 days, START + 9 days]: the same vote passes.
+        _hook(_terms(), argsMixed, _deposit(wallet, term, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, mixedQuest));
+    }
+
+    /// Finding 4: a direct beforeHook call from a non-manager emits DelegationUsed with the caller
+    /// as the delegation manager, and the real manager's _used key stays untouched. The resolution
+    /// script must filter the canonical manager and pair with RedeemedDelegation.
+    function test_DirectCall_EmitsWithCallerAsManager() public {
+        _toWindow();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit QuestVoteEnforcer.DelegationUsed(stranger, HASH, quest, wallet, delegate);
+        _hookAs(stranger, HASH, _terms(), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+        assertTrue(enforcer.isUsed(stranger, HASH, quest));
+        assertFalse(enforcer.isUsed(manager, HASH, quest));
+    }
 }
