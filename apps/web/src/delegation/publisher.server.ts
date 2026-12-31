@@ -130,11 +130,13 @@ type Signer = {
 };
 
 /**
- * The last segment of an EVM derivation path, null when it is no plain index.
- * Wallets can share one seed and OWS signs at index 0 unless told, so a wallet
- * at another index would sign as another address.
+ * The last segment of a non-empty EVM derivation path, null when it is no
+ * plain index. Wallets can share one seed and OWS signs at index 0 unless
+ * told, so a wallet at another index would sign as another address.
  */
 function hdIndex(derivationPath: string): number | null {
+  // a private-key wallet lists no path, and OWS signs with its key at any index
+  if (derivationPath === "") return 0;
   const last = derivationPath.split("/").pop() ?? "";
   return /^\d+$/.test(last) ? Number(last) : null;
 }
@@ -176,7 +178,7 @@ function signer(publisher: Address): Signer {
   const index = hdIndex(account.derivationPath);
   if (index === null) {
     console.error(
-      "[publisher] the OWS wallet’s EVM derivation path ends in no index",
+      "[publisher] the OWS wallet’s EVM derivation path ends in no plain index",
       account.derivationPath,
     );
     throw new PublisherError(

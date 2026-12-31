@@ -549,9 +549,9 @@ describe("publishThroughManager: unavailable is not a refusal (ADR 0027)", () =>
     ).rejects.toMatchObject({ status: 503 });
   });
 
-  it("throws a 503 PublisherError, and sends nothing, when the wallet’s derivation path ends in no index", async () => {
+  it("throws a 503 PublisherError, and sends nothing, when the wallet’s derivation path ends in no plain index", async () => {
     setup();
-    state.owsPath = "";
+    state.owsPath = "m/44'/60'/0'/0/0'";
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(
       publishThroughManager(payload(linkOf(a)), a.wallet),
@@ -569,6 +569,15 @@ describe("publishThroughManager: the OWS wallet signs at its own HD index", () =
     if (!outcome.ok) throw new Error(outcome.message);
     expect(state.sent.length).toBeGreaterThan(0);
     expect(state.signedAt).toEqual(state.sent.map(() => 10));
+  });
+
+  it("signs at index 0 for a wallet imported from a private key, whose derivation path is empty (ADR 0027)", async () => {
+    setup();
+    state.owsPath = "";
+    const outcome = await publishThroughManager(payload(linkOf(a)), a.wallet);
+    if (!outcome.ok) throw new Error(outcome.message);
+    expect(state.sent.length).toBeGreaterThan(0);
+    expect(state.signedAt).toEqual(state.sent.map(() => 0));
   });
 });
 
