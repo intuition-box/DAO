@@ -103,4 +103,20 @@ on 2026-12-31 (ADRs 0206 to 0212).
   testnet check on 13579 with a test wallet whose link was signed for an earlier version (ADRs
   0197, 0206). Checked on 13579 on 2026-12-31: a test wallet's two live links, one with the
   earlier version's terms, disabled in one operation, with one signature and one transaction
-  (`0xe5531a4e5a237d1467c04957a27e5ad6f7e2cb2ad7d16b849e089fe9cda30f56`).
+  (`0xe5531a4e5a237d1467c04957a27e5ad6f7e2cb2ad7d16b849e089fe9cda30f56`). The same wallet then
+  set up again on 13579 on 2026-12-31: the setup found no live link and its voting account's
+  deposit approval, read from block 0 (ADRs 0207, 0215), so it funded the budget and signed a new
+  manager link. The wallet published the link itself, as the app does when the Quest publisher
+  does not answer, and its account links were prepared once the link's calls landed (ADR 0053):
+  - `0x556d40db0e06e38604352f72b93923a8311b8cdd5367c8aeb6004462c8eec714`: the budget;
+  - `0x5cf0859addb5a5758385c50404f7865d224bcd77b3ca486108a08b215405290d`: the link's atom and
+    the wallet's;
+  - `0xc46c469c8d983bc9b116a10816709a1a0deeded5cfb66948b02014f75e87221d`: the link's triple;
+  - `0x5bc015455d1b6e30f893937a0b7c8cf905f60adcfa88a2a6da7c46603359c179`: the voting account's
+    atom, alone;
+  - `0xc54ef68cf3e6472fc7b643a22d072978282e8d0d24dbe8c6a792b2bf818649d5`:
+    `(wallet, has voting account, VA)`.
+
+  The new link `0x49c920f5b1d9beca69de6301ecf5f520d2d4b541b63a238b74717a11ab6464d9` is live, and
+  its triple `0x01f0d8715a7c2aa4bfb89c97eccec7fdf8580174bad4572a150694879626ee91` is served under
+  `has delegation account`; the setup has nothing left.
