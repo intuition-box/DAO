@@ -217,7 +217,7 @@ See [When the key is lost](/docs/how-it-works/delegation-account#when-the-key-is
 </Tab>
 <Tab value="Copy suspected">
 
-- **Action:** revoke everything, when the owner no longer knows who controls the delegation account. The wallet disables every live manager link the app finds for it, those signed for an earlier version of the app too: one signature and one transaction each.
+- **Action:** revoke everything, when the owner no longer knows who controls the delegation account. The wallet disables every live manager link the app finds for it, those signed for an earlier version of the app too: one signature and one transaction in all.
 - **Effect:** every chain through the link stops: own votes by the key, the owner's delegations, and the voices delegated to the owner. The owner sets up again.
 
 </Tab>
@@ -468,4 +468,4 @@ The contract was reviewed in four passes, each ending with a pass verdict and no
 </Side>
 </Compare>
 
-Sources: `contracts/SECURITY_REVIEW.md`; `contracts/src/QuestVoteEnforcer.sol`; ADRs 0005, 0008, 0011, 0012, 0027, 0031, 0032, 0033, 0036, 0037, 0038, 0039, 0051, 0057, 0060, 0065, 0073, 0081, 0083, 0088, 0094; `spec/plan/delegation-account.md`; `spec/plan/delegation-account-scenarios.md`; `packages/core/src/delegation/manager-key.ts`, `manager-link.ts`, `manager-recovery.ts`, `chain-verification.ts`, `revocation.ts`; `apps/web/src/delegation/manager-security.tsx`; ADRs 0102, 0105, 0106; `spec/plan/agent-account.md`; `packages/core/src/delegation/agent-permissions.ts`, `agent-account.ts`.
+Sources: `contracts/SECURITY_REVIEW.md`; `contracts/src/QuestVoteEnforcer.sol`; ADRs 0005, 0008, 0011, 0012, 0027, 0031, 0032, 0033, 0036, 0037, 0038, 0039, 0051, 0057, 0060, 0065, 0073, 0081, 0083, 0088, 0094, 0197, 0206; `spec/plan/delegation-account.md`; `spec/plan/delegation-account-scenarios.md`; `packages/core/src/delegation/manager-key.ts`, `manager-link.ts`, `manager-recovery.ts`, `chain-verification.ts`, `revocation.ts`; `apps/web/src/delegation/manager-security.tsx`; ADRs 0102, 0105, 0106; `spec/plan/agent-account.md`; `packages/core/src/delegation/agent-permissions.ts`, `agent-account.ts`.

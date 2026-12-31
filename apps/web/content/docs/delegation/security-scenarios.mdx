@@ -154,13 +154,13 @@ A copied browser key removed your wallet from the delegation account's signers. 
 
 ### Two live manager links
 
-The setup stops: "Two live manager links name your wallet. Revoke everything, then set up again." "Revoke everything" disables each live link.
+The setup stops: "Two live manager links name your wallet. Revoke everything, then set up again." "Revoke everything" disables both, in one transaction.
 
 **Status:** tested on 13579: the setup blocked, and the follow acted on nothing (D8).
 
 ### A manager link signed for an earlier version of the app
 
-The app no longer accepts it, so your account reads as not set up, and the setup says: "Your manager link was signed for an earlier version of the app and no longer counts here. It stays live until you revoke everything: do that first, then set up again." Until you revoke it, the delegations you signed under it still count wherever that version of the contract runs. While such a link is live, the delegation account card says so in its warning color and offers "Revoke everything", which disables every live manager link your wallet signed, with one wallet signature and one transaction for each.
+The app no longer accepts it, so your account reads as not set up, and the setup offers no step until you revoke it. It says: "Your manager link was signed for an earlier version of the app and no longer counts here. It stays live until you revoke everything on your profile’s delegation account card: do that first, then set up again." Until you revoke it, the delegations you signed under it still count wherever that version of the contract runs. While such a link is live, the delegation account card says so in its warning color and offers "Revoke everything", which disables every live manager link the app finds for your wallet, with one wallet signature and one transaction in all. When such a link is live beside the one the app accepts, the card asks for attention too: its delegates can still vote with your budget.
 
 **Status:** not tested on 13579. **Test:** a test wallet whose manager link was signed for the earlier version, as most of 13579's test wallets are.
 
@@ -314,4 +314,4 @@ Last, since it ends every delegation. On A, in the "Delegation account" settings
 </Step>
 </Steps>
 
-Sources: spec/plan/delegation-account.md; spec/plan/delegation-account-scenarios.md; spec/plan/profile-dashboard.md; `spec/plan/agent-account.md`; ADRs 0036, 0037, 0038, 0039, 0048, 0051, 0054, 0055, 0057, 0060, 0074, 0080, 0081, 0082, 0083, 0085, 0087, 0088, 0089, 0094, 0095, 0096, 0100, 0102, 0105, 0106; `contracts/SECURITY_REVIEW.md` ("Testnet deployment and stress test", "Scenarios on 13579", "Remaining checks on 13579"); `packages/core/src/delegation/manager-recovery.ts`, `account-setup.ts`, `active-manager.ts`, `revocation.ts`; `apps/web/src/delegation/use-manager-security.ts`, `apps/web/src/delegation/manager-security.tsx`, `apps/web/src/delegation/account-setup.tsx`, `apps/web/src/profile/control-dashboard.tsx`, `apps/web/src/profile/multivault-permission.tsx`.
+Sources: spec/plan/delegation-account.md; spec/plan/delegation-account-scenarios.md; spec/plan/profile-dashboard.md; `spec/plan/agent-account.md`; ADRs 0036, 0037, 0038, 0039, 0048, 0051, 0054, 0055, 0057, 0060, 0074, 0080, 0081, 0082, 0083, 0085, 0087, 0088, 0089, 0094, 0095, 0096, 0100, 0102, 0105, 0106, 0197, 0206, 0207, 0208, 0210, 0211; `contracts/SECURITY_REVIEW.md` ("Testnet deployment and stress test", "Scenarios on 13579", "Remaining checks on 13579"); `packages/core/src/delegation/manager-recovery.ts`, `account-setup.ts`, `active-manager.ts`, `revocation.ts`; `apps/web/src/delegation/use-manager-security.ts`, `apps/web/src/delegation/manager-security.tsx`, `apps/web/src/delegation/account-setup.tsx`, `apps/web/src/profile/control-dashboard.tsx`, `apps/web/src/profile/multivault-permission.tsx`.
