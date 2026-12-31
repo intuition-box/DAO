@@ -947,11 +947,9 @@ describe("revokeManagerLinks: revoke everything in one operation of the voting a
       });
       return callGasOf(sentOp(send));
     };
-    expect(await callGasFor([managerLink, earlierLink])).toBe(
-      DISABLE_CALL_GAS + 100_000n,
-    );
+    expect(await callGasFor([managerLink, earlierLink])).toBe(400_000n);
     expect(await callGasFor([managerLink, earlierLink, thirdLink])).toBe(
-      DISABLE_CALL_GAS + 200_000n,
+      500_000n,
     );
   });
 
