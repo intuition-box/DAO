@@ -216,11 +216,12 @@ describe("MyDelegates: when a delegation ends (ADR 0205)", () => {
     render(
       <MyDelegates
         hook={
+          // the empty hook carrying one voice, with a save that never settles
           {
             ...hook,
             save,
             data: { ...hook.data, voices: [voice] },
-          } as unknown as typeof hook // the empty hook carrying one voice, with a save that never settles
+          } as unknown as typeof hook
         }
         {...props}
       />,
