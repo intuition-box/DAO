@@ -27,8 +27,9 @@ it.
   transaction."
 - **The docs list the live links the app does not find:** one whose row was created by a publisher
   other than the one the manifest names, and not by the wallet; one whose row the Quest publisher
-  created and no longer holds a position on; one only another browser keeps; and on 13579 one
-  published under `has delegation manager`, unless this browser keeps it.
+  created and no longer holds a position on; one only another browser keeps; one signed outside the
+  app and never published; and on 13579 one published under `has delegation manager`, unless this
+  browser keeps it.
 
 ## Alternatives considered
 
