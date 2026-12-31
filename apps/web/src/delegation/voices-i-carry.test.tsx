@@ -200,6 +200,30 @@ describe("The voices one carries", () => {
     expect(passOn).toHaveBeenCalledWith(voice("1", [A7, ME]).hash);
   });
 
+  it("say when the relays passing them on would sign end, a year later (ADR 0205)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T12:00:00Z"));
+    try {
+      const two = {
+        sign: [
+          { delegate: A6, cap: 1n },
+          { delegate: A7, cap: 1n },
+        ],
+        revoke: [],
+        skipped: [],
+      } as unknown as RelayChanges; // the fields PassOn reads
+      open([voice("1", [A7, ME]), voice("5", [A5, ME])], (h) =>
+        h === voice("1", [A7, ME]).hash ? PLAN : two,
+      );
+      expect(screen.getByText(/The relay ends on Dec 31, 2027\./)).toBeTruthy();
+      expect(
+        screen.getByText(/Each relay ends on Dec 31, 2027\./),
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("are passed on one by one, and again after a failure", async () => {
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
     passOn.mockRejectedValueOnce(new Error("The key has no gas"));

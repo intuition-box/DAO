@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   byGiver,
   DELEGATION_VIEW,
+  endDayIfSignedNow,
   questOptions,
   sharePercent,
   sinceDayOf,
@@ -145,5 +146,17 @@ describe("sinceDayOf", () => {
     const now = new Date(2027, 0, 5);
     expect(sinceDayOf("2027-01-02T12:00:00Z", now)).toBe("Jan 2");
     expect(sinceDayOf("2026-12-11T12:00:00Z", now)).toBe("Dec 11, 2026");
+  });
+});
+
+describe("endDayIfSignedNow", () => {
+  it("is the day a delegation signed now ends: a year later (ADR 0205)", () => {
+    expect(endDayIfSignedNow(new Date("2026-12-31T12:00:00Z"))).toBe(
+      "Dec 31, 2027",
+    );
+    // 2028 has a February 29: a year is 365 days, not the same date
+    expect(endDayIfSignedNow(new Date("2027-06-01T12:00:00Z"))).toBe(
+      "May 31, 2028",
+    );
   });
 });

@@ -77,6 +77,7 @@ import {
 
 import { DelegateReputation, ReputationChips } from "./delegate-reputation";
 import { DelegateSignal, type SignalView } from "./delegate-signal";
+import { endDayIfSignedNow, endDayOf } from "./delegation-view";
 import { ShareSlider } from "./share-slider";
 import { useDelegateReputation } from "./use-delegate-reputation";
 import { useDelegateSignals } from "./use-delegate-signals";
@@ -158,6 +159,8 @@ type StepContext = {
   costs: { atom: bigint; triple: bigint } | null;
   /** The Quest publisher shares new delegations, at its cost (ADR 0027). */
   publisher: boolean;
+  /** The day each delegation and relay signed now ends, a year later (ADR 0205). */
+  endsOn: string;
 };
 
 /** Every delegation, relay and revocation is signed by this browser's key for the delegation account (step 5). */
@@ -194,7 +197,10 @@ function rules(s: SaveStep, ctx: StepContext) {
       "Credited to",
       "your wallet, always: the stakes are yours, you can withdraw or change them any time",
     ),
-    line("Until", "you revoke it"),
+    line(
+      "Until",
+      `${ctx.endsOn}, a year after it is signed, unless you revoke it first`,
+    ),
   ];
 }
 
@@ -890,11 +896,13 @@ export function MyDelegates({
     plan.kind === "ok"
       ? saveSteps(plan, ownerOf, { publisher: !!publisher, manager: true })
       : [];
+  const endsOn = endDayIfSignedNow();
   const stepCtx: StepContext = {
     nameOf,
     domainLabel,
     costs,
     publisher: !!publisher,
+    endsOn,
   };
   // what the wallet is asked for: only the sharing, when no Quest publisher shares (this browser's key signs and revokes)
   const asked = { transactions: steps.reduce((n, s) => n + s.transactions, 0) };
@@ -1095,7 +1103,11 @@ export function MyDelegates({
                       </Toggle>
                     )}
                     {given && !changed(r) && (
-                      <span className="text-xs text-subtle">Signed</span>
+                      <span className="text-xs text-subtle">
+                        {given.expiresAt === null
+                          ? "Signed"
+                          : `Signed, until ${endDayOf(given.expiresAt)}`}
+                      </span>
                     )}
                     {given && changed(r) && (
                       <span className="text-xs text-warning">
@@ -1245,10 +1257,11 @@ export function MyDelegates({
           {rows.length > 0 && sum !== 100 && ". They must add up to 100 %."}
         </p>
         <p className="max-w-prose text-xs leading-relaxed text-subtle">
-          A signed delegation cannot be modified. Saving a changed share or
-          quest revokes the old delegation and signs a new one. This browser’s
-          key signs and revokes for your delegation account, with no popup;
-          revoking spends a little of its gas.
+          Each new delegation ends on {endsOn}, a year after it is signed, and
+          you can revoke it at any time. A signed delegation cannot be modified.
+          Saving a changed share or quest revokes the old delegation and signs a
+          new one. This browser’s key signs and revokes for your delegation
+          account, with no popup; revoking spends a little of its gas.
           {publisher
             ? " The Quest publisher then publishes each new delegation on Intuition, at its cost, where your delegate finds it."
             : " Each new delegation then takes up to two transactions to publish it on Intuition, where your delegate finds it."}

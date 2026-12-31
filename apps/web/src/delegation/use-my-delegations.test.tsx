@@ -1,4 +1,7 @@
-import { delegationTerms } from "@intuition-box/core/delegation/delegations";
+import {
+  delegationTerms,
+  expiryOf,
+} from "@intuition-box/core/delegation/delegations";
 import { loadQuestVoteEnforcer } from "@intuition-box/core/delegation/deployments";
 import { FRAMEWORK } from "@intuition-box/core/delegation/framework";
 import {
@@ -91,6 +94,8 @@ if (deployment.kind !== "deployed")
   throw new Error("the testnet manifest ships with the app");
 const config: QuestVoteEnforcerConfig = deployment.config;
 const QUEST = `0x${"0a".repeat(32)}` as const;
+/** A year, in seconds: how long a delegation or a relay the app signs lasts (ADR 0205). */
+const YEAR = 31_536_000n;
 
 /** The Quest publisher's answer to each request; unset, it is unreachable and the wallet publishes. */
 let publisherAnswer: (() => Response) | null;
@@ -292,6 +297,101 @@ describe("useMyDelegations: the delegations a wallet gives (spec/plan/profile.md
       INTUITION.multivault,
     ]);
     expect(net.senders).toEqual(["wallet", "wallet"]);
+  });
+
+  it("signs a new delegation and its relays to end a year after the chain's time, the clock TimestampEnforcer reads (ADR 0205)", async () => {
+    await funded();
+    await publishDelegation(config, OTHER, OWNER.address, {
+      cap: parseEther("10"),
+      domainId: QUEST,
+    });
+    net.block = 1_850_000_000n;
+    const { result } = await loaded();
+    await act(() =>
+      result.current.save({
+        total: parseEther("2"),
+        rows: [
+          {
+            delegate: DELEGATE.address,
+            percent: 100,
+            domainId: config.collectionId,
+          },
+        ],
+      }),
+    );
+    expect(
+      pinnedPublications().map((p) => [p.kind, expiryOf(p.delegation)]),
+    ).toEqual([
+      ["delegation", 1_850_000_000n + YEAR],
+      ["relay", 1_850_000_000n + YEAR],
+    ]);
+  });
+
+  it("no longer counts a delegation past its end: the same split signs a new one and revokes nothing (ADR 0205)", async () => {
+    await funded();
+    await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("2"),
+      expiresAt: 1_850_000_000n,
+    });
+    net.block = 1_850_000_000n;
+    const { result } = await loaded();
+    expect(result.current.data).toMatchObject({
+      kind: "found",
+      delegations: [],
+      totalPerQuest: 0n,
+    });
+    await act(() =>
+      result.current.save({
+        total: parseEther("2"),
+        rows: [
+          {
+            delegate: DELEGATE.address,
+            percent: 100,
+            domainId: config.collectionId,
+          },
+        ],
+      }),
+    );
+    expect(pinnedPublications().map((p) => p.kind)).toEqual(["delegation"]);
+    expect(net.sent.map((s) => s.to)).not.toContain(FRAMEWORK.entryPoint);
+  });
+
+  it("lists no relay past its end under a delegation (ADR 0205)", async () => {
+    const given = await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("6"),
+    });
+    await publishRelay(config, DELEGATE, given, OTHER.address, {
+      expiresAt: 1_850_000_000n,
+    });
+    net.block = 1_850_000_000n;
+    const { result } = await loaded();
+    expect(result.current.data).toMatchObject({
+      kind: "found",
+      delegations: [{ hash: given.hash, relays: [] }],
+    });
+  });
+
+  it("gives the day each delegation ends, none for one signed without an end (ADR 0205)", async () => {
+    await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("2"),
+      expiresAt: 1_900_000_000n,
+    });
+    await publishDelegation(config, OWNER, OTHER.address, {
+      cap: parseEther("1"),
+    });
+    net.block = 1_850_000_000n;
+    const { result } = await loaded();
+    const found = result.current.data;
+    expect(found?.kind).toBe("found");
+    expect(
+      found?.kind === "found" &&
+        found.delegations.map((d) => [d.delegate, d.expiresAt]),
+    ).toEqual(
+      expect.arrayContaining([
+        [DELEGATE.address, 1_900_000_000n],
+        [OTHER.address, null],
+      ]),
+    );
   });
 
   it("hands a new delegation to the Quest publisher: no wallet transaction", async () => {
@@ -820,6 +920,43 @@ describe("useMyDelegations: passing on the voices the wallet carries (ADR 0017)"
     expect(pinnedRelays().map((p) => [p.to, p.delegation.authority])).toEqual([
       [DELEGATE.address, carried.hash],
     ]);
+  });
+
+  it("passing on signs each relay to end a year after the chain's time (ADR 0205)", async () => {
+    await funded();
+    await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("3"),
+    });
+    const carried = await publishDelegation(config, OTHER, OWNER.address, {
+      cap: parseEther("2"),
+    });
+    net.block = 1_850_000_000n;
+    const { result } = await loaded();
+    await act(() => result.current.passOn(carried.hash));
+    expect(pinnedRelays().map((p) => expiryOf(p.delegation))).toEqual([
+      1_850_000_000n + YEAR,
+    ]);
+  });
+
+  it("no longer counts a relay of the wallet past its end: passing the voice on signs it again (ADR 0205)", async () => {
+    await funded();
+    await publishDelegation(config, OWNER, DELEGATE.address, {
+      cap: parseEther("3"),
+    });
+    const carried = await publishDelegation(config, OTHER, OWNER.address, {
+      cap: parseEther("2"),
+    });
+    await publishRelay(config, OWNER, carried, DELEGATE.address, {
+      expiresAt: 1_850_000_000n,
+    });
+    net.block = 1_850_000_000n;
+    const { result } = await loaded();
+    expect(result.current.data).toMatchObject({ kind: "found", relays: [] });
+    expect(result.current.passOnPlan(carried.hash)).toMatchObject({
+      kind: "ok",
+      revoke: [],
+      sign: [{ delegate: DELEGATE.address, cap: parseEther("2") }],
+    });
   });
 
   it("passes a voice given on the whole DAO on for the quests, never on the DAO (ADRs 0155, 0193)", async () => {
