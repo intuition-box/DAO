@@ -179,8 +179,8 @@ export function setupStep(state: VotingAccountState): SetupStep {
  *
  * The MultiVault keeps approvals in an internal mapping with no getter, so the
  * approval in force is the last `ApprovalTypeUpdated` for this pair, scanned
- * from `fromBlock`: the enforcer's deployment block, since a voting account is
- * approved only in the delegation flow, which needs the enforcer.
+ * from the chain's first block, since an approval given under an earlier
+ * enforcer stays in force under the one the manifest names (ADR 0215).
  */
 export async function readVotingAccountState(
   client: PublicClient,
@@ -188,12 +188,10 @@ export async function readVotingAccountState(
     wallet,
     votingAccount,
     multivault,
-    fromBlock,
   }: {
     wallet: Address;
     votingAccount: Address;
     multivault: Address;
-    fromBlock: bigint;
   },
 ): Promise<VotingAccountState> {
   const [code, balance, logs] = await Promise.all([
@@ -203,7 +201,7 @@ export async function readVotingAccountState(
       address: multivault,
       event: APPROVAL_EVENT,
       args: { sender: votingAccount, receiver: wallet },
-      fromBlock,
+      fromBlock: 0n,
       toBlock: "latest",
     }),
   ]);
@@ -252,11 +250,11 @@ export interface VaultApproval {
  * order it first named them, each with the type in force: the pair's last
  * `ApprovalTypeUpdated`, since the vault has no getter.
  *
- * Scanned from the chain's first block: unlike a voting account's, such an
- * approval may be older than the enforcer, and counts whatever its age
- * (ADR 0198). The type is kept as a number and never read through the app's
- * four names, which would read types 4 to 7 as no approval (ADR 0201). A log
- * that does not decode is refused, since it could be the approval looked for.
+ * Scanned from the chain's first block: such an approval may be older than
+ * the enforcer, and counts whatever its age (ADR 0198). The type is kept as a
+ * number and never read through the app's four names, which would read types
+ * 4 to 7 as no approval (ADR 0201). A log that does not decode is refused,
+ * since it could be the approval looked for.
  */
 export async function readApprovals(
   client: PublicClient,

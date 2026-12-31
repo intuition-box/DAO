@@ -11,7 +11,7 @@ import {
  * testnet 13579 against the deployed enforcer (`deployments/13579.json`).
  * Max delegates to Saulo, Saulo relays to Zet, as in the playground's story.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8574 --fork-block-number 9950000
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8574 --fork-block-number 10630000
  *   FORK_RPC_URL=http://127.0.0.1:8574 bunx vitest run scenarios-rules.fork
  *
  * The clock is pinned: the suite sets the fork's time (`anvil_setTime`, which
@@ -49,6 +49,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { multivaultV2Abi } from "../intuition/abi";
 import { INTUITION_NETWORKS, intuitionTestnet } from "../intuition/network";
 import type { ScheduleCandidate } from "../quests/schedule";
+import { scheduleOnFork } from "../test/fork-schedule";
 import {
   buildAddSignerUserOp,
   buildSetupCall,
@@ -117,9 +118,11 @@ const SLIPPAGE_BPS = 100n;
 
 /**
  * Quests of the collection and their entries' `(entry, best of, quest)` term
- * ids, from 13579's indexer on 2026-12-08. All three are scheduled from
- * `STARTS_ON` to `ENDS_ON` by the enforcer's admin 0x0478…0F74: delegates
- * vote from 2026-12-05 00:00:00 to 2026-12-10 23:59:59 UTC.
+ * ids, from 13579's indexer on 2026-12-08. All three were scheduled from
+ * `STARTS_ON` to `ENDS_ON` by the enforcer's admin 0x0478…0F74, who withdrew
+ * the schedules at block 9953419: the suite schedules them again on its fork,
+ * and files them under the quests. Delegates vote from 2026-12-05 00:00:00 to
+ * 2026-12-10 23:59:59 UTC.
  */
 const QUESTS = {
   E2E: {
@@ -187,7 +190,6 @@ describe.skipIf(!RPC)(
     let client: PublicClient;
     let anvil: ReturnType<typeof createTestClient>;
     let config: QuestVoteEnforcerConfig;
-    let deployBlock: bigint;
     let curveId: bigint;
     let window: DelegationWindow & { kind: "scheduled" };
     let max: Party;
@@ -274,7 +276,6 @@ describe.skipIf(!RPC)(
         client,
         keys,
         links,
-        fromBlock: deployBlock,
       };
       const plan = planSetup(await readSetupState(ctx, address), {
         floatFirst: true,
@@ -581,12 +582,20 @@ describe.skipIf(!RPC)(
       if (deployment.kind !== "deployed")
         throw new Error(`No QuestVoteEnforcer on 13579: ${deployment.kind}`);
       config = deployment.config;
-      deployBlock = deployment.deployBlock;
       ({ defaultCurveId: curveId } = await client.readContract({
         address: config.multivault,
         abi: multivaultV2Abi,
         functionName: "getBondingCurveConfig",
       }));
+      for (const quest of Object.values(QUESTS))
+        await scheduleOnFork(client, anvil, {
+          transport: transport(),
+          config,
+          admin: SCHEDULE_ADMIN,
+          questId: quest.id,
+          startsOn: STARTS_ON,
+          endsOn: ENDS_ON,
+        });
       const candidate = (timestamp: string): ScheduleCandidate[] => [
         { timestamp, admin: SCHEDULE_ADMIN, seconds: Number(timestamp) },
       ];

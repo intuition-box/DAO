@@ -1159,7 +1159,6 @@ async function setUp(
     client,
     keys,
     links,
-    fromBlock: deployBlock,
   };
   const amounts = { budget: parseEther("0.01"), float: FLOAT };
   const planned = planSetup(
@@ -3270,10 +3269,7 @@ async function main(): Promise<void> {
           detected.kind,
         );
         const setup = planSetup(
-          await readSetupState(
-            { config, client, keys, links, fromBlock: deployBlock },
-            m.wallet,
-          ),
+          await readSetupState({ config, client, keys, links }, m.wallet),
           DEFAULT_SETUP_OPTIONS,
         );
         assert(
@@ -3443,10 +3439,7 @@ async function main(): Promise<void> {
           active.kind,
         );
         const setup = planSetup(
-          await readSetupState(
-            { config, client, keys, links, fromBlock: deployBlock },
-            m.wallet,
-          ),
+          await readSetupState({ config, client, keys, links }, m.wallet),
           DEFAULT_SETUP_OPTIONS,
         );
         assert(
@@ -4088,7 +4081,6 @@ async function main(): Promise<void> {
             wallet: max.wallet,
             votingAccount: max.va,
             multivault: config.multivault,
-            fromBlock: deployBlock,
           })
         ).approval;
       assert(

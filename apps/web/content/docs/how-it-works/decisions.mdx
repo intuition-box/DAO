@@ -109,16 +109,16 @@ A separate account per wallet signs delegations and votes, driven by a browser k
 </Accordion>
 <Accordion title="Publication (8)">
 
-| ADR  | Title                                                                      | Decision in one line                                                                           | Status                                                        |
-| ---- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 0014 | Distribution and discovery                                                 | One manifest per network; signed delegations pinned and published as claims the delegate reads | Accepted, amended by 0027                                     |
-| 0019 | Delegation reads: one batched client, scans from the deployment block      | Chain reads are batched and log scans start at the deployment block                            | Accepted; supersedes 0016 in part, superseded in part by 0020 |
-| 0027 | The Quest publisher shares delegations                                     | The server's wallet publishes and holds a position on each claim; the owner only signs         | Accepted, amended by 0032                                     |
-| 0041 | A published delegation names the delegate's wallet                         | The claim's object is the delegate's wallet; payload version 2                                 | Accepted, amended by 0047 and 0050                            |
-| 0050 | The v2 publication names the signing wallet and the named wallet           | The payload carries `chainId`, `kind`, `from`, `to` and the delegation                         | Accepted, amended by 0053                                     |
-| 0053 | The manager link is published as the object of `has delegation manager`    | The claim reads wallet, predicate, signed link                                                 | Accepted; its ontology is still to be confirmed               |
-| 0067 | The readers of published delegations page through every row                | No fixed limit on rows read, so junk claims cannot hide real ones                              | Accepted                                                      |
-| 0071 | The signed manager link is kept in the browser until the indexer serves it | A local copy bridges the gap between signing and indexing                                      | Accepted                                                      |
+| ADR  | Title                                                                      | Decision in one line                                                                           | Status                                                                 |
+| ---- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 0014 | Distribution and discovery                                                 | One manifest per network; signed delegations pinned and published as claims the delegate reads | Accepted, amended by 0027                                              |
+| 0019 | Delegation reads: one batched client, scans from the deployment block      | Chain reads are batched and log scans start at the deployment block                            | Accepted; supersedes 0016 in part, superseded in part by 0020 and 0215 |
+| 0027 | The Quest publisher shares delegations                                     | The server's wallet publishes and holds a position on each claim; the owner only signs         | Accepted, amended by 0032                                              |
+| 0041 | A published delegation names the delegate's wallet                         | The claim's object is the delegate's wallet; payload version 2                                 | Accepted, amended by 0047 and 0050                                     |
+| 0050 | The v2 publication names the signing wallet and the named wallet           | The payload carries `chainId`, `kind`, `from`, `to` and the delegation                         | Accepted, amended by 0053                                              |
+| 0053 | The manager link is published as the object of `has delegation manager`    | The claim reads wallet, predicate, signed link                                                 | Accepted; its ontology is still to be confirmed                        |
+| 0067 | The readers of published delegations page through every row                | No fixed limit on rows read, so junk claims cannot hide real ones                              | Accepted                                                               |
+| 0071 | The signed manager link is kept in the browser until the indexer serves it | A local copy bridges the gap between signing and indexing                                      | Accepted                                                               |
 
 </Accordion>
 <Accordion title="The app's screens (13)">

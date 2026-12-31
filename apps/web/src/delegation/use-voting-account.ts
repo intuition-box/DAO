@@ -53,30 +53,29 @@ const votingAccountKey = (wallet: string | undefined) => [
 async function readInfo(
   client: PublicClient,
   wallet: Address,
-  fromBlock: bigint,
 ): Promise<VotingAccountInfo> {
   const account = await deriveVotingAccount(DELEGATION_CHAIN_ID, wallet);
   const state = await readVotingAccountState(client, {
     wallet,
     votingAccount: account.address,
     multivault: INTUITION.multivault,
-    fromBlock,
   });
   return { account, state, step: setupStep(state) };
 }
 
 export function useVotingAccount() {
-  const { wallet, client, scanFrom, ready, send, runAccountOp, refresh } =
+  const { wallet, client, deployment, ready, send, runAccountOp, refresh } =
     useDelegationEnv();
+  const deployed = deployment.kind === "deployed";
 
   const query = useQuery({
     queryKey: votingAccountKey(wallet),
     queryFn: () => {
-      if (!client || !wallet || scanFrom === null)
+      if (!client || !wallet || !deployed)
         throw new Error("Connect a wallet first");
-      return readInfo(client, wallet, scanFrom);
+      return readInfo(client, wallet);
     },
-    enabled: !!client && !!wallet && scanFrom !== null,
+    enabled: !!client && !!wallet && deployed,
     ...DELEGATION_QUERY,
   });
 
@@ -132,7 +131,7 @@ export function useVotingAccount() {
 
   const status: VotingAccountStatus = !wallet
     ? { kind: "no-wallet" }
-    : !client || scanFrom === null
+    : !client || !deployed
       ? { kind: "no-client" }
       : query.error
         ? {

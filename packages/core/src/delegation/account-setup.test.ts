@@ -58,6 +58,10 @@ import {
 } from "./voting-account";
 
 const CHAIN = 13579;
+/** `deployments/13579.json`'s `deployBlock`: v3's deployment. */
+const ENFORCER_DEPLOYED = 10_620_761n;
+/** The latest block of the mocked chain. */
+const LATEST = 10_638_018n;
 /** `packages/core/deployments/13579.json`: the enforcer with the delegate link (ADR 0039) and the collection. */
 const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
@@ -102,6 +106,8 @@ type Chain = {
   balances?: [Address, bigint][];
   /** The wallet's latest approval of its voting account (MultiVault type), if any. */
   approval?: number;
+  /** The block of that approval: 1 unless given. */
+  approvedAt?: bigint;
   signers?: Address[];
   disabled?: Hex[];
 };
@@ -131,16 +137,20 @@ function clientOf(chain: Chain) {
       async ({ address }) =>
         chain.balances?.find(([a]) => isAddressEqual(a, address))?.[1] ?? 0n,
     ),
-    getLogs: vi.fn<() => Promise<unknown[]>>(async () =>
-      chain.approval === undefined
-        ? []
-        : [
-            {
-              blockNumber: 1n,
-              logIndex: 0,
-              args: { approvalType: chain.approval },
-            },
-          ],
+    // a scan that names no first block starts at the latest, as a node's does
+    getLogs: vi.fn<(scan: { fromBlock?: bigint }) => Promise<unknown[]>>(
+      async ({ fromBlock = LATEST }) => {
+        const blockNumber = chain.approvedAt ?? 1n;
+        return chain.approval === undefined || blockNumber < fromBlock
+          ? []
+          : [
+              {
+                blockNumber,
+                logIndex: 0,
+                args: { approvalType: chain.approval },
+              },
+            ];
+      },
     ),
     readContract,
     verifyTypedData: vi.fn<typeof verifyTypedData>(verifyTypedData),
@@ -180,7 +190,7 @@ async function stateOf(
   if (key) await saveManagerKey(CHAIN, OWNER, KEY, keys);
   const { client } = clientOf(chain);
   return readSetupState(
-    { config: CONFIG, client, keys, links: readerOf(links), fromBlock: 0n },
+    { config: CONFIG, client, keys, links: readerOf(links) },
     OWNER,
   );
 }
@@ -378,6 +388,18 @@ describe("planSetup", () => {
       { id: "submit-add-signer", signer: "key" },
       { id: "sign-manager-link", signer: "wallet-signature" },
     ]);
+  });
+
+  it("plans no approval for one older than the enforcer's deployment", async () => {
+    const state = await stateOf(
+      { ...(await doneChain()), approvedAt: ENFORCER_DEPLOYED - 1n },
+      { key: true, links: [await signedLink()] },
+    );
+    expect(state.depositApproved).toBe(true);
+    expect(planSetup(state, DEFAULT_SETUP_OPTIONS, AMOUNTS)).toEqual({
+      kind: "steps",
+      steps: [],
+    });
   });
 
   it("plans nothing once the setup is done", async () => {

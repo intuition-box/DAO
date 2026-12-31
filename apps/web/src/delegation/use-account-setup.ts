@@ -149,7 +149,6 @@ export function useAccountSetup() {
     wallet,
     client,
     deployment,
-    scanFrom,
     keys,
     managerLinks,
     ready,
@@ -161,16 +160,15 @@ export function useAccountSetup() {
   } = env;
 
   const context = useCallback(async (): Promise<SetupContext> => {
-    if (!client || deployment.kind !== "deployed" || scanFrom === null)
+    if (!client || deployment.kind !== "deployed")
       throw new Error("Delegation is not available on this network");
     return {
       config: deployment.config,
       client,
       keys,
       links: await managerLinks(),
-      fromBlock: scanFrom,
     };
-  }, [client, deployment, scanFrom, keys, managerLinks]);
+  }, [client, deployment, keys, managerLinks]);
 
   const query = useQuery({
     queryKey: [...DELEGATION_KEY, "account-setup", wallet ?? null],
@@ -194,11 +192,7 @@ export function useAccountSetup() {
         ready: plan.kind === "steps" && steps.length === 0,
       };
     },
-    enabled:
-      !!wallet &&
-      !!client &&
-      deployment.kind === "deployed" &&
-      scanFrom !== null,
+    enabled: !!wallet && !!client && deployment.kind === "deployed",
     ...DELEGATION_QUERY,
   });
 
@@ -528,7 +522,7 @@ export function useAccountSetup() {
 
   const status: AccountSetupStatus = !wallet
     ? { kind: "no-wallet" }
-    : !client || scanFrom === null
+    : !client || deployment.kind !== "deployed"
       ? { kind: "no-client" }
       : query.error
         ? {

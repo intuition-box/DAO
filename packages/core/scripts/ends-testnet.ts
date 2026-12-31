@@ -242,13 +242,7 @@ const keys: KeyStorage = {
 };
 
 const { published, links } = await publishedContext();
-const setupCtx: SetupContext = {
-  config,
-  client,
-  keys,
-  links,
-  fromBlock: deployBlock,
-};
+const setupCtx: SetupContext = { config, client, keys, links };
 
 type Member = { n: number; w: Wallet; wallet: Address; key: ManagerKey };
 const members = new Map<number, Member>();
