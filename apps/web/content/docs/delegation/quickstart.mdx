@@ -1,0 +1,121 @@
+---
+title: Set up your delegation chain
+description: The one-time setup, scoping your voice, and the first delegation chain — for someone who has never used the app.
+---
+
+<Facts>
+  <Fact value="4" label="wallet popups, once in a lifetime" />
+  <Fact value="0" label="popups afterwards: scope, save, revoke, vote, cast" />
+</Facts>
+
+You need two things: a wallet holding a little testnet TRUST (tTRUST), and a browser
+with that wallet's extension. Nothing else. Delegation is deployed on the Intuition
+testnet only; nothing is deployed on mainnet yet. This page is the whole path; every
+step links to the page that explains it in depth.
+
+<Steps>
+<Step>
+
+### 1. Open the app and connect your wallet
+
+[dao.intuition.box](https://dao.intuition.box) → **Connect**. The app opens on
+testnet and the top bar shows the network. Stay on testnet for this guide:
+delegation is deployed on the Intuition testnet only. Reading the app needs no
+wallet at all.
+
+</Step>
+<Step>
+
+### 2. Choose your delegates — no signature, no cost
+
+The onboarding's "Get started" page lists the people you can name: the people of
+Atlas and the members. Click a card to choose it (5 to 10 recommended; 1 is enough
+to continue). Your voice splits equally to start, and each delegate starts on
+**Every quest**. Choosing signs nothing and costs nothing — it is kept in your
+browser until you save it.
+[Choosing delegates](/docs/delegation/choose-delegates) explains the cards.
+
+</Step>
+<Step>
+
+### 3. Set up your accounts — the one-time part
+
+Profile → **Setup** card → **Accounts** tab (the onboarding's third step, "Budget
+and signature"):
+
+1. **Type the budget**: the TRUST your delegates — and your own popup-free votes —
+   may stake with. It lands in your **voting account**, a smart account your wallet
+   owns; every position belongs to your wallet.
+2. **Check the key gas**: pre-filled with 1 TRUST.
+3. **Press "Set up"** and confirm the four popups: the transfer (budget and key
+   gas), the deposit approval, the signature adding the browser key, and the
+   signature of the manager link. The voting account and the delegation account
+   are deployed by the browser key with no popup.
+
+The **Quest publisher** then shares your manager link on Intuition — no popup. It
+is the app's own wallet; it cannot sign anything for you.
+[Setup and signatures](/docs/delegation/setup-and-signatures) explains what each
+piece is and who signs what afterwards.
+
+</Step>
+<Step>
+
+### 4. Scope your voice — shares and domains
+
+Profile → **My delegates**: this is where the delegation gets its shape, and none
+of it needs a popup — the browser key signs.
+
+- **Total per quest**: the most your delegates may spend for you on one quest,
+  all together. It starts empty, and the rows cannot be saved until you set it
+  above 0.
+- **Shares**: the slider splits your voice; all rows add up to 100%. A delegate's
+  cap per quest is your total × their share.
+- **Domain**: each row's "Quests" list is **Every quest** or **one quest**. The two
+  add up: on that quest, both kinds stake for you, each within its own cap.
+- **Save**: the rows you shaped are signed and published in one go.
+
+[Shares and budget](/docs/delegation/shares-and-budget) ·
+[Domains](/docs/delegation/domains)
+
+</Step>
+<Step>
+
+### 5. Chains — pass on the voices you carry (optional)
+
+Everyone names delegates, your delegates included. When a delegate names its own,
+the voices it carries follow: the stake still lands on **your** wallet, from
+**your** voting account, and the domain can only be narrowed down the chain, never
+widened. When you save in step 4, every voice you carry is passed on to your
+delegates at the same shares; "Show each step and what you sign" lists each relay
+before you confirm. A voice that arrives after the save waits in **Voices I
+carry**, where **Pass on to my delegates** passes it on, one voice at a time.
+[Chains](/docs/delegation/chains) shows how a voice travels Max → Saulo → Zet.
+
+</Step>
+<Step>
+
+### 6. You are done — here is what happens next
+
+Your delegates now stake from your budget on each quest you scoped, from 3 days
+into its window until 1 day before it ends, for or against the entries you split
+your voice to. Your own vote always has the last word, and you can move, revoke
+or re-split your voice at any time, with no popup.
+[How delegates vote](/docs/delegation/how-delegates-vote) ·
+[limits and risks](/docs/delegation/limits-and-risks)
+
+</Step>
+</Steps>
+
+## If something goes wrong
+
+| Situation                                      | What to do                                                                                                                                 |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stopped halfway through the setup              | Run it again: steps already done are skipped.                                                                                              |
+| New device, or you cleared the site's data     | The browser key belongs to one browser. Add this browser (two popups) or follow [revoke and recover](/docs/delegation/revoke-and-recover). |
+| A delegate you no longer trust                 | Revoke them in **My delegates** — no popup — or vote yourself: your vote has the last word.                                                |
+| The budget runs out                            | Top it up (one popup); until then the delegate's stakes are refused, nothing is lost.                                                      |
+| A voice arrives after you saved your delegates | It waits in **Voices I carry** until you pass it on; until then the carrier casts it itself.                                               |
+
+{/* SCREENSHOTS: connect, delegate cards, setup card, My delegates with shares/domains, after save */}
+
+The detailed pages carry the screenshots and the edge cases; this page is the path.
