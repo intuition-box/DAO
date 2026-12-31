@@ -81,5 +81,5 @@ per delegate, percentage and TRUST per quest).
    later shows "Pass on to my delegates" in "Voices I carry". A voice given on the DAO is passed on
    for the quests (ADR 0193).
 9. No expiry field: every delegation ends a year after it is signed, and revocation is the way
-   out before (ADRs 0017, 0205).
+   out before then (ADRs 0017, 0205).
 
