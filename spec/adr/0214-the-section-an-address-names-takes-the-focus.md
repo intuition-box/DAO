@@ -3,8 +3,8 @@
 **Status:** Accepted (user, 2026-12-31): arriving at the section an address names moves the
 keyboard's focus to it, which also serves the header's low budget badge; the card it lands on shows
 a ring, and the docs and the account menu follow the same rule. That the focus waits for a closing
-menu, that a section takes it from a script only and the ring's style are Claude's, reported to
-the user
+menu, that a section takes it from a script only and the ring's style are Claude's, approved by the
+user on 2026-12-31
 **Date:** 2026-12-31
 **Supersedes in part:** 0208 (on the profile, "the focus stays on the link")
 **Follows:** 0080 (the profile's cards), 0097 (a focused card lights the control band), 0208 (the
