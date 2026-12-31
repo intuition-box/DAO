@@ -20,33 +20,42 @@ describe("loadQuestVoteEnforcer", () => {
     ).toEqual({ kind: "not-deployed", chainId: 1155 });
   });
 
-  it("loads the testnet deployment from packages/core/deployments/13579.json", () => {
+  it("loads the testnet deployment of v3 from packages/core/deployments/13579.json (ADR 0203)", () => {
     const d = loadQuestVoteEnforcer(13579, VAULT);
     expect(d.kind).toBe("deployed");
     if (d.kind !== "deployed") return;
     expect(d.config.enforcer).toBe(
-      "0xEF4bf8cD70729BD1121011D25b58830fD52328C6",
+      "0x20810F394228c5108d258B340914Dd6BebD2e0d1",
     );
-    // the enforcer's deployment block, where the delegation log scans start
-    expect(d.deployBlock).toBe(9_659_862n);
+    // the proxy's deployment block, where the delegation log scans start
+    expect(d.deployBlock).toBe(10_620_761n);
   });
 
-  it('names the testnet predicate atoms has voting account and has delegation manager (plan "Ontology")', () => {
+  it("names the testnet predicate atoms has voting account and has delegation account (ADR 0204)", () => {
     const d = loadQuestVoteEnforcer(13579, VAULT);
     if (d.kind !== "deployed") throw new Error(`testnet manifest: ${d.kind}`);
-    // created on 13579 on 2026-12-08 by 0x0478…0F74, checked absent by label on the indexer first
+    // `has voting account` created on 13579 on 2026-12-08, `has delegation account` on
+    // 2026-12-31 with the domain tree, by 0x0478…0F74: the same atoms as on 1155
     expect(d.predicates).toEqual({
       hasVotingAccountId:
         "0x91f97f294ff358ba6a5111ead8b145313e35721b58b1fa71c90a6d738085595e",
       hasDelegationManagerId:
-        "0xbc43dff9e1f9a03ac5a2d97fe35794c6178ccc68e240f11645b24a71ba507a87",
+        "0x15809c1e3d8f0b540fa824a8b760c9b1b4b2756bc18aba42be4ebdabf3db43a1",
     });
   });
 
-  it("has no DAO level, Timelock or pauser on testnet: its enforcer predates them (ADR 0111)", () => {
+  it("names the testnet's DAO level, Timelock, pauser and admins, test account 1 in the Safe's place (ADRs 0111, 0203)", () => {
     const d = loadQuestVoteEnforcer(13579, VAULT);
     if (d.kind !== "deployed") throw new Error(`testnet manifest: ${d.kind}`);
-    expect([d.config.daoId, d.timelock, d.pauser]).toEqual([null, null, null]);
+    expect(d.config.daoId).toBe(
+      "0xd2bcbd8fbf650cbca62087ea324779d309abe47198b8d82be33c7690f4042cc8",
+    );
+    expect(d.timelock).toBe("0x1acFFBd365e6D0F7b8897112DDC78e7FBC625f1D");
+    expect(d.pauser).toBe("0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74");
+    expect(d.admins).toEqual([
+      "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74",
+      "0x868fE5943fc9F1f515b72601951eFA20B693Daf0",
+    ]);
   });
 
   it("refuses the testnet manifest against another vault", () => {

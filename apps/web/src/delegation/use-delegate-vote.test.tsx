@@ -6,7 +6,6 @@ import { INTUITION } from "@intuition-box/core/intuition/network";
 import type { ScheduleTriple } from "@intuition-box/core/quests/schedule";
 import {
   CHAIN,
-  DAO,
   DELEGATE,
   net,
   OTHER,
@@ -210,7 +209,7 @@ describe("useDelegateVote: the delegate’s carried voices on a quest (spec/plan
     // the setting's admin holds each link too: the hops name the manifest's (ADR 0192)
     expect(paths).toEqual(
       chain.map(() => ({
-        path: [config.collectionId, DAO],
+        path: [config.collectionId, config.daoId],
         hopAdmins: [PATH_ADMIN, PATH_ADMIN],
       })),
     );

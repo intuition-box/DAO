@@ -33,10 +33,19 @@ on the script that runs the fork suites
 ([`dca09fe1`](https://github.com/intuition-box/DAO/commit/dca09fe1)), which reached the branch
 through `dev`.
 
-On pull request #111, two more commits change the launch's fork suite, the gas tests of
+On pull request #111, five more commits change the launch's fork suite. The gas tests of
 [`a5191172`](https://github.com/intuition-box/DAO/commit/a5191172) and of
-[`35685cd4`](https://github.com/intuition-box/DAO/commit/35685cd4). Wieedze made both, co-written
-with Claude and chenyiheng162-byte.
+[`35685cd4`](https://github.com/intuition-box/DAO/commit/35685cd4): Wieedze made both, co-written
+with Claude and chenyiheng162-byte. The third term of a voice's call gas,
+[`bb0c246a`](https://github.com/intuition-box/DAO/commit/bb0c246a), and the checks of the tests
+with expiries, [`c3176683`](https://github.com/intuition-box/DAO/commit/c3176683) and
+[`b65d3158`](https://github.com/intuition-box/DAO/commit/b65d3158): Wieedze made the three,
+co-written with Claude. `bb0c246a`'s trailer also names chenyiheng162-byte, who did not propose
+the third term: it is one of the alternatives of
+[spec ADR 0190](../spec/adr/0190-a-votes-call-gas-grows-with-its-links-and-entries-and-the-app-runs-the-vote-under-it-first.md),
+taken up for the reviewer's findings N-10 and N-11
+([spec ADR 0200](../spec/adr/0200-a-voices-call-gas-counts-each-link-past-the-third-on-each-entry-past-the-first.md)).
+Their part in #111 is in the table below.
 
 ### Changed the contract
 
@@ -54,7 +63,7 @@ with Claude and chenyiheng162-byte.
 | --- | --- | --- |
 | chenyiheng162-byte | Reviewed the upgrade's rehearsal at `b43a8970` ([comment](https://github.com/intuition-box/DAO/pull/110#issuecomment-8004396732)): it carried no 160-byte link across the upgrade, its check of the links the Safe had not backed skipped itself once they were backed, and it could not run against the implementation that would be deployed. The first point came with tests that run, the third with a proposed fix | [`2c24b51b`](https://github.com/intuition-box/DAO/commit/2c24b51b), co-written: `MainnetLaunch.fork.t.sol` redeems the links the app signs on v3, a delegate who disables their manager link stops a voice signed on 224 bytes, and with `LAUNCH_ENFORCER` and `LAUNCH_DEPLOYER` the suite runs against the deployed contracts ([spec ADR 0163](../spec/adr/0163-the-quests-open-on-a-new-v3-proxy-and-the-v2-proxy-is-retired.md)) |
 | chenyiheng162-byte | A workflow that runs the fork suites every night and on demand, once it reaches `main` ([#103](https://github.com/intuition-box/DAO/pull/103), for issue #93): `bun run test:fork` finds every fork suite, those of `contracts/test/fork` included, runs each on its own anvil fork, of 1155 for a suite that reads `INTUITION_MAINNET_RPC`, and tells a failing test from a lost RPC | Merged into `dev` on 2026-12-28 |
-| chenyiheng162-byte | Reviewed pull request #111 twice on a fork of 1155 ([comment](https://github.com/intuition-box/DAO/pull/111#issuecomment-8008001844), [review](https://github.com/intuition-box/DAO/pull/111#pullrequestreview-6507300360)). The first found that the gas the app gave a `handleOps` transaction counted neither its data's gas nor what the EntryPoint holds back from the call's limit, so that five relayed voices or six delegated ones in one user operation cast nothing, and asked for a test of a many-voice call. The second found that on v3 the call gas of a vote, fixed by chain, no longer covered a voice on seven entries or a chain of six links. Each came with a fix that ran | [`a5191172`](https://github.com/intuition-box/DAO/commit/a5191172), co-written: the launch suite measures the call gas the app gives a vote, from one link on one entry to two voices of eight links on 32 entries. [`35685cd4`](https://github.com/intuition-box/DAO/commit/35685cd4), co-written: it casts each vote in a `handleOps` transaction of the gas the app gives it, eight owners' voices in one operation included ([spec ADR 0190](../spec/adr/0190-a-votes-call-gas-grows-with-its-links-and-entries-and-the-app-runs-the-vote-under-it-first.md)) |
+| chenyiheng162-byte | Reviewed pull request #111 twice on a fork of 1155 ([comment](https://github.com/intuition-box/DAO/pull/111#issuecomment-8008001844), [review](https://github.com/intuition-box/DAO/pull/111#pullrequestreview-6507300360)). The first found that the gas the app gave a `handleOps` transaction counted neither its data's gas nor what the EntryPoint holds back from the call's limit, so that five relayed voices or six delegated ones in one user operation cast nothing, and asked for a test of a many-voice call. The second found that on v3 the call gas of a vote, fixed by chain, no longer covered a voice on seven entries or a chain of six links. Each came with a fix that ran | [`a5191172`](https://github.com/intuition-box/DAO/commit/a5191172), co-written: the launch suite measures the call gas the app gives a vote, from one link on one entry to two voices of eight links on 32 entries. [`35685cd4`](https://github.com/intuition-box/DAO/commit/35685cd4), co-written: it casts each vote in a `handleOps` transaction of the gas the app gives it, eight owners' voices in one operation included ([spec ADR 0190](../spec/adr/0190-a-votes-call-gas-grows-with-its-links-and-entries-and-the-app-runs-the-vote-under-it-first.md)). [`8e06263c`](https://github.com/intuition-box/DAO/commit/8e06263c): the sender adds the gas of posting a transaction's data, which the first review found the formula did not count ([spec ADR 0202](../spec/adr/0202-the-sender-adds-the-gas-of-posting-a-transactions-data-to-the-gas-the-app-sets.md)); its trailer names only Claude, so the commit that writes this sentence carries their credit |
 
 ### Reviewed it, with no change
 

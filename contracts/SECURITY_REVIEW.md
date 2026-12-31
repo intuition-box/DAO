@@ -8150,3 +8150,98 @@ source changes. No transaction was sent to any chain.
 - [ ] Nothing holds the formula from above (S-4), and the 150,000, the 60,000 and the 10,000 of
       the transaction's sum are still pinned by no case.
 - [ ] The other open items of the sections above stand.
+
+## Testnet deployment of the enforcer v3 (2026-12-31, spec ADRs 0203 and 0204)
+
+v3 on 13579, on a new proxy, Timelock and implementation, with the domain tree it reads and the
+backing of its links. Every transaction was sent from test account 1 (`0x0478…0F74`, OWS
+`trust-testing-account1`, HD index 0): OWS signed it without broadcasting, its signer was recovered
+from the signed bytes and compared with `0x0478…0F74`, and only then was it sent. No line of
+`contracts/src` changes: the source is the one the passes above reviewed.
+
+**Rehearsal.** The same sequence ran first on a local fork of 13579 at block 10,620,562: the graph
+script's four calls, the four deposits, then the deploy script through the same signing relay.
+Every read below passed there first. The three creations sent to 13579 carry the same data, by
+keccak, as on the fork.
+
+**The tree** (`packages/core/scripts/setup-enforcer-graph.ts --send`), four transactions to the
+MultiVault:
+
+| What | Transaction | Block |
+| --- | --- | --- |
+| The predicates `of` `0xf971…30c9`, `is domain of` `0x53ad…1f83`, `is subdomain of` `0x8231…2eea` and `has delegation account` `0x1580…43a1` (ADR 0204), pinned as the Things of 1155 | `0x16c40e492533386bb868fbdf7c411b29b400e42e53dcf0d5911bd8fe83679d0f` | 10,620,714 |
+| The DAO level `(DAO, of, intuition.box)`, `0xd2bc…2cc8` | `0xb5739bdcd863ecf4e0c8deabd088e390743df8f496bcc285552410dce9495bc4` | 10,620,716 |
+| The quests' link `(Intuition.box Quest, is domain of, the DAO level)`, `0xe272…bc2e` | `0x429e82cf366c0781cbf1f3959e120b9d3bb69117e53a3927ace949150ef05ca3` | 10,620,717 |
+| The three quests' links `(quest, is subdomain of, Intuition.box Quest)`: `0x7ec9…b27d`, `0xd49f…5e5e`, `0xff83…25cf` | `0xa2af5421ee6b42574f51fae189649013fc3b5cc4cfbccbffd35c5fb0bc49c07f` | 10,620,719 |
+
+**The backing.** The vault gives the creator of a triple no shares when it pays exactly the
+triple's cost (ADRs 0154, 0163), so test account 1 deposited the vault's minimum deposit on each of
+the four links, on the default curve, with `deposit(0x0478…0F74, link, 1, 0)`, each simulated
+first: `0xa2911b90a56dbc3f28f9ceb81432e42eefdd5594e136d9e34fbc89098a4f838e` (block 10,620,730),
+`0x3afebfe285bafe3aa9c5269894af85f5d4d02d791d333468f984ef17b47da120` (10,620,732),
+`0xd5fe280eaedbee6e5ed53cbfd0043ed361371a81822d881ab07d4cb8369e6bac` (10,620,733) and
+`0x26d5e151f0deeae66f0656f64f8c8708dd12b692e51ad8aaf307389cc4250536` (10,620,735). `getShares`
+then read 9,875,000,000,000,000 shares of test account 1 on each link.
+
+**The contracts** (`contracts/script/DeployQuestVoteEnforcer.s.sol`, `forge script --broadcast
+--unlocked --slow` against a local relay that had OWS sign each transaction as above), from commit
+`79ffcd19`, test account 1 in every role the Safe holds on 1155 (ADR 0203):
+
+| Contract | Address | Transaction | Block |
+| --- | --- | --- | --- |
+| `QuestVoteEnforcer`, the implementation | `0xa8aB7A48066Db42642794f8baFd523E1863A9BA7` | `0xa6e0bba29620d0ba90540e7a60b17458587f34a5ea4709997624f14ef1085736` | 10,620,758 |
+| `TimelockController` | `0x1acFFBd365e6D0F7b8897112DDC78e7FBC625f1D` | `0x2b11e6e08b37c49026411b14f43d8c903bec9d06655075bb1733233fba4faa91` | 10,620,759 |
+| `ERC1967Proxy`, the address the app calls | `0x20810F394228c5108d258B340914Dd6BebD2e0d1` | `0xdd7f4b3d45b9fc2db3dcd388195f8eafc4baf02cde8c4d0d5bd73352a0c0d384` | 10,620,761 |
+
+Each receipt reads status 1, from `0x0478…0F74`.
+
+**Read back on 13579**, on the proxy: `getTermsInfo` decodes 224-byte terms; `owner()` and
+`pauser()` are `0x0478…0F74`; `timelock()` is the Timelock above; `isAdmin` is true for
+`0x0478…0F74` and for Jeremie's `0x868f…Daf0`; `paused()` is false; `DAO_ID()` is `0xd2bc…2cc8` and
+`IS_DOMAIN_OF_ID()` is `0x53ad…1f83`. The ERC-1967 implementation slot holds `0xa8aB…9BA7`; the
+implementation's initializer is locked (`type(uint64).max`) and the proxy's version is 1. The
+Timelock's `getMinDelay()` is 0; `0x0478…0F74` holds its proposer, executor and canceller roles and
+not its admin role, which the Timelock holds.
+
+**Explorer.** `testnet.explorer.intuition.systems` now redirects to
+`intuition-testnet.edge.calderaexplorer.xyz`, which serves the Etherscan-style `/api` and no
+`/api/v2`. The three contracts were verified with `forge verify-contract --verifier blockscout`
+against that host's `/api/` ("Pass - Verified" for each), then confirmed by polling
+`/api?module=contract&action=getsourcecode&address=…` for each: `QuestVoteEnforcer`,
+`TimelockController` and `ERC1967Proxy`, solc `v0.8.23+commit.f704f362`, optimized at 200 runs,
+ABI present, and the proxy read as a proxy of `0xa8aB…9BA7`. The earlier enforcer `0xEF4b…28C6`
+reads as not verified on that host, although its verification was confirmed on 2026-12-08 on the
+explorer of then.
+
+**The manifest.** `packages/core/deployments/13579.json`, written by
+`packages/core/scripts/write-enforcer-manifest.ts --chain 13579 --write` from forge's broadcast
+record after its checks against the chain. Its `hasDelegationManagerId` is `has delegation account`
+(ADR 0204), whose pin and transaction `predicateAtoms` records. The earlier enforcer `0xEF4b…28C6`
+stays on chain, and the app no longer reads it.
+
+**What test account 1's key can do.** It holds the Safe's roles on 13579 at a delay of 0: whoever
+holds it can pause the enforcer, change its admins and upgrade it at once, on 13579 only.
+
+### Open
+
+- [ ] No vote, delegation or relay has been sent to the new proxy yet. No delegation window is open
+      on 13579: the last session an admin scheduled ended on 2026-12-18.
+
+## The credit of the third term and of the posting gas (2026-12-31, spec ADRs 0200 and 0202)
+
+The section of the reviewer's pass of the third term says that `bb0c246a` is co-written with
+chenyiheng162-byte, as its trailer says. The third term was not their proposal: it is one of the
+alternatives of spec ADR 0190, taken up for findings N-10 and N-11. What chenyiheng162-byte found,
+in their first review of #111, is the gas of posting a transaction's data, which `8e06263c` adds
+(spec ADR 0202) under a trailer that names only Claude. The history stays as it is: the commit that
+writes this section carries their credit, and `CONTRIBUTORS.md` says the same. No code changes.
+
+## Two names of the review of the deploy script's check that the repository does not hold (2026-12-31, spec ADRs 0198 and 0199)
+
+The section "After the task-verifier's pass of the change above: the ADRs' numbers, and four
+corrections" and the reviewer's pass of the deploy script's check of distinct term ids, both of
+2026-12-30, name the commit a `contract-reviewer` pass started on and a backup ref of
+`feat/graph-domains` from before ADRs 0194 and 0195 were renumbered 0198 and 0199. Both were local
+and neither was pushed. That commit is `f2c5335d` with the ADRs' old numbers: from one to the other,
+`git diff` changes 19 lines, and each only by those numbers, as the reviewer's pass checked and as
+this section checked again. Read `f2c5335d` where they are named. No code changes.

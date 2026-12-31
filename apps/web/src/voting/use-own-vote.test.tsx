@@ -14,7 +14,6 @@ import type { ScheduleTriple } from "@intuition-box/core/quests/schedule";
 import { failedRead } from "@intuition-box/core/test/failed-read";
 import {
   CHAIN,
-  DAO,
   memoryKeyStorage,
   net,
   OTHER,
@@ -235,7 +234,7 @@ describe("useOwnVote: the own vote through the browser key (ADRs 0033, 0070, 007
     // no admin holds a link on the fake network, so each hop names the listed admin
     expect(sentVoteArgs()).toMatchObject({
       sessionId: QUEST,
-      path: [config.collectionId, DAO],
+      path: [config.collectionId, config.daoId],
       hopAdmins: [PATH_ADMIN, PATH_ADMIN],
     });
   });
