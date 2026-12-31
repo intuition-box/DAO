@@ -88,11 +88,12 @@ describe("AccountSetup", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "Your manager link was signed for an earlier version of the app and no longer counts here. It stays live until you revoke everything on your profile’s delegation account card: do that first, then set up again.",
     );
-    expect(
-      screen
-        .getByRole("link", { name: "your profile’s delegation account card" })
-        .getAttribute("href"),
-    ).toBe("/profile#delegation-account");
+    const link = screen.getByRole("link", {
+      name: "your profile’s delegation account card",
+    });
+    expect(link.getAttribute("href")).toBe("/profile#delegation-account");
+    // the keyboard sees the ring most of the app's links use
+    expect(link.className).toContain("focus-visible:ring-2");
     expect(setUp()).toBeNull();
   });
 

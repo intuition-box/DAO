@@ -285,7 +285,7 @@ export function AccountSetup({
         longer counts here. It stays live until you revoke everything on{" "}
         <Link
           to={`/profile#${DELEGATION_ACCOUNT_ID}`}
-          className="underline underline-offset-4 hover:text-contrast"
+          className="rounded-sm underline underline-offset-4 hover:text-contrast focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden"
         >
           your profile’s delegation account card
         </Link>
