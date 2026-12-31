@@ -52,6 +52,7 @@ vi.mock("@/activity/latest-activity", () => ({
 vi.mock("@/members/use-account-names", () => ({
   useAccountNames: () => ({
     nameOf: (a: string) => NAMES[a] ?? a,
+    imageOf: (): string | null => null,
     hasName: (a: string) => a in NAMES,
     isLoading: false,
   }),
@@ -71,8 +72,10 @@ vi.mock("@/members/use-people", () => ({
     memberCount: 2,
     isLoading: false,
     named: (a: Address) => a in NAMES,
+    imageOf: (): string | null => null,
     of: (account: Address) => ({
       account,
+      image: null,
       name: NAMES[account] ?? `${account.slice(0, 6)}…${account.slice(-4)}`,
       member: account in NAMES,
       quests: account === M1 ? 4 : 0,

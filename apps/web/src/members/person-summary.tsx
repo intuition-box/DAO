@@ -16,6 +16,8 @@ const TOOLS = 2;
 export interface PersonSummaryProps {
   reputation: DelegateReputation;
   isLoading: boolean;
+  /** The profile image of each account behind the numbers, when it has one. */
+  imageOf?: (address: string) => string | null;
 }
 
 /**
@@ -24,13 +26,23 @@ export interface PersonSummaryProps {
  * it is on their page (person-reputation.tsx), which also says when it is
  * nothing.
  */
-export function PersonSummary({ reputation, isLoading }: PersonSummaryProps) {
+export function PersonSummary({
+  reputation,
+  isLoading,
+  imageOf,
+}: PersonSummaryProps) {
   const { atlas } = reputation;
   if (!atlas && isLoading) return <Skeleton className="mt-2 h-16 rounded-sm" />;
-  return isAttested(atlas) ? <Said atlas={atlas} /> : null;
+  return isAttested(atlas) ? <Said atlas={atlas} imageOf={imageOf} /> : null;
 }
 
-function Said({ atlas }: { atlas: AtlasSignals }) {
+function Said({
+  atlas,
+  imageOf,
+}: {
+  atlas: AtlasSignals;
+  imageOf?: (address: string) => string | null;
+}) {
   const [first, ...others] = RELATION_ORDER.filter(
     (relation) => atlas[relation].accounts.length > 0,
   );
@@ -47,7 +59,7 @@ function Said({ atlas }: { atlas: AtlasSignals }) {
         <div className="space-y-1">
           <p className="flex items-center gap-1.5 text-contrast">
             {RELATION_LABEL[first]} {atlas[first].accounts.length}
-            <Faces who={atlas[first]} />
+            <Faces who={atlas[first]} imageOf={imageOf} />
           </p>
           {others.length > 0 && (
             <p>

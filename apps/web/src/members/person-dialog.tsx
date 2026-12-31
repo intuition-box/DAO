@@ -22,6 +22,8 @@ export interface PersonDialogProps {
   address: Address;
   /** Their name on Intuition, or their short address. */
   name: string;
+  /** Their profile image, when they have one. */
+  image?: string | null;
   isMember: boolean;
   reputation: DelegateReputation;
   /** What to know of them first, above what others say. */
@@ -36,6 +38,7 @@ export interface PersonDialogProps {
 export function PersonDialog({
   address,
   name,
+  image,
   isMember,
   reputation,
   children,
@@ -49,7 +52,7 @@ export function PersonDialog({
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader className="flex-row items-center gap-3">
-          <AccountAvatar address={address} member={isMember} />
+          <AccountAvatar address={address} image={image} member={isMember} />
           {/* a long name takes a second line, it is never cut */}
           <DialogTitle className="leading-snug wrap-anywhere">
             What others say of {name}

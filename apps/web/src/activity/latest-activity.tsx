@@ -46,6 +46,7 @@ export function LatestActivity(item: LatestActivityProps) {
     claimId,
     isMember: activity.isMember,
     nameOf: activity.nameOf,
+    imageOf: activity.imageOf,
     now,
   };
   const shown = isWhole ? lines : lines.slice(0, PREVIEW);

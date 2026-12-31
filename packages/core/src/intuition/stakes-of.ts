@@ -5,9 +5,10 @@ import type { GraphqlRequest } from "../quests/schedule";
 /** What someone staked on, anywhere on Intuition. */
 export interface NetworkStake {
   id: string;
-  /** Who, by address, and the name the indexer has for them. */
+  /** Who, by address, and the name and profile image the indexer has for them. */
   account: string;
   label: string | null;
+  image: string | null;
   at: string;
   /** In wei. Below zero, they took it back. */
   amount: bigint;
@@ -30,6 +31,10 @@ const FIELDS = /* GraphQL */ `
   account {
     id
     label
+    image
+    cached_image {
+      safe
+    }
   }
   term {
     type
@@ -56,7 +61,12 @@ const signalSchema = z.object({
   created_at: z.string(),
   delta: z.string(),
   account: z
-    .object({ id: z.string(), label: z.string().nullable() })
+    .object({
+      id: z.string(),
+      label: z.string().nullable(),
+      image: z.string().nullable(),
+      cached_image: z.object({ safe: z.boolean().nullable() }).nullable(),
+    })
     .nullable(),
   term: z
     .object({
@@ -81,6 +91,7 @@ const stakeOf = (signal: z.infer<typeof signalSchema>): NetworkStake[] => {
       id,
       account: account.id,
       label: account.label,
+      image: account.cached_image?.safe === false ? null : account.image,
       at: created_at,
       amount: BigInt(delta),
       what: triple

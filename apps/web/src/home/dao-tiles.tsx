@@ -154,7 +154,7 @@ export function MembersTile({
 }: ChangeProps & { me: Address }) {
   const { members, isLoading, error } = useQuestMembers();
   const claims = useMembershipClaims(me);
-  const { nameOf } = useAccountNames(members);
+  const { nameOf, imageOf } = useAccountNames(members);
   const nominated = new Set(
     (claims.data?.triples ?? [])
       .map(accountOf)
@@ -199,6 +199,7 @@ export function MembersTile({
                 >
                   <AccountAvatar
                     address={address}
+                    image={imageOf(address)}
                     size={members.length > 6 ? "xs" : "default"}
                     stacked
                   />
@@ -334,7 +335,7 @@ export function ValuesTile({
 
 /** What anyone did in the DAO last, live. */
 export function LatestTile() {
-  const { lines, isLoading, isOffline, isMember, nameOf, isFresh } =
+  const { lines, isLoading, isOffline, isMember, nameOf, imageOf, isFresh } =
     useActivityLines({ limit: 40 });
   const now = useNow(30_000);
   return (
@@ -351,7 +352,7 @@ export function LatestTile() {
             <ActivityRow
               key={line.id}
               line={line}
-              place={{ isMember, nameOf, now }}
+              place={{ isMember, nameOf, imageOf, now }}
               isFresh={isFresh(line)}
             />
           ))}

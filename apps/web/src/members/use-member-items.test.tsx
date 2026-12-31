@@ -10,7 +10,14 @@ import { useMemberItems } from "./use-member-items";
 const M = getAddress("0xa0a0000000000000000000000000000000000001");
 const N = getAddress("0xb0b0000000000000000000000000000000000002");
 const ACTIVE = getAddress("0xc0c0000000000000000000000000000000000003");
+const FACES = Array.from({ length: 5 }, (_, i) =>
+  getAddress(`0xf${i}${"0".repeat(38)}`),
+);
+const FOLLOW_FACE = getAddress("0xe0e0000000000000000000000000000000000001");
+const SKILL_FACE = getAddress("0xe0e0000000000000000000000000000000000002");
+const NOBODY = { accounts: [] as Address[], members: [] as Address[] };
 const ETHER = 10n ** 18n;
+const askedNames = vi.fn<(accounts: string[]) => void>();
 
 const claims = vi.fn<() => object[]>();
 vi.mock("./members", () => ({
@@ -30,21 +37,50 @@ vi.mock("@/quests/standings", () => ({
 vi.mock("./use-people", () => ({
   usePeople: () => ({
     named: (a: Address) => a === M,
+    imageOf: (): string | null => null,
     of: (account: Address) => ({
       account,
+      image: null,
       name: account === M ? "m.box" : `${account.slice(0, 6)}…`,
       member: account !== N,
       quests: account === ACTIVE ? 3 : 0,
       reputation: {
-        atlas: {
-          skills: account === N ? [{ label: "Solidity" }] : [],
-          tools: [],
-        },
+        atlas:
+          account === N
+            ? {
+                trust: { accounts: FACES, members: [] },
+                follow: { accounts: [FOLLOW_FACE], members: [] },
+                interacted: NOBODY,
+                collaborates: NOBODY,
+                skills: [
+                  {
+                    label: "Solidity",
+                    for: { accounts: [SKILL_FACE], members: [] },
+                    against: NOBODY,
+                    claimed: true,
+                  },
+                ],
+                tools: [],
+              }
+            : undefined,
       },
     }),
     memberCount: 2,
     isLoading: false,
   }),
+}));
+vi.mock("./use-account-names", () => ({
+  useAccountNames: (accounts: string[]) => {
+    askedNames(accounts);
+    return {
+      nameOf: (a: string) => a,
+      imageOf: (a: string) =>
+        a === FACES[0]
+          ? "https://metadata.ens.domains/mainnet/avatar/face.box"
+          : null,
+      hasName: () => false,
+    };
+  },
 }));
 
 const claim = (account: string, pro: bigint) => ({
@@ -60,6 +96,7 @@ const claim = (account: string, pro: bigint) => ({
 });
 
 beforeEach(() => {
+  askedNames.mockClear();
   claims.mockReturnValue([
     claim(N, 5n),
     claim(M.toLowerCase(), 2n),
@@ -94,6 +131,23 @@ describe("useMemberItems", () => {
     const [nominee] = read().current.items;
     expect(nominee.keywords).toContain(N);
     expect(nominee.keywords).toContain("Solidity");
+  });
+
+  it("asks only for the faces its summaries show, not every attester", () => {
+    const { imageOf } = read().current;
+    expect(askedNames).toHaveBeenCalledWith(FACES.slice(0, 4));
+    expect(askedNames).not.toHaveBeenCalledWith(
+      expect.arrayContaining([FACES[4]]),
+    );
+    expect(askedNames).not.toHaveBeenCalledWith(
+      expect.arrayContaining([FOLLOW_FACE]),
+    );
+    expect(askedNames).not.toHaveBeenCalledWith(
+      expect.arrayContaining([SKILL_FACE]),
+    );
+    expect(imageOf(FACES[0])).toBe(
+      "https://metadata.ens.domains/mainnet/avatar/face.box",
+    );
   });
 
   it("puts the members with a name first, then the ones who voted most", () => {

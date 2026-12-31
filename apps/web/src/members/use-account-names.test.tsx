@@ -5,27 +5,39 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { getAddress } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ipfsToGatewayUrl } from "@/quests/use-quests";
+
 import { useAccountNames } from "./use-account-names";
 
-const [ZET, ANA, BOB] = ["a", "b", "c"].map((c) =>
+const [ZET, ANA, BOB, UNSAFE] = ["a", "b", "c", "d"].map((c) =>
   getAddress(`0x${c.repeat(40)}`),
 );
+const ENS = "https://metadata.ens.domains/mainnet/avatar/zet.box";
+const CID = "bafkreickjo5zyuwo2dpw577m3zxltrathhhovuiiglzunceul2uhzwc6yy";
+const TNS = `https://chocolate-sympathetic-beaver-889.mypinata.cloud/ipfs/${CID}`;
+const GATEWAY = ipfsToGatewayUrl(`ipfs://${CID}`);
 const NAMES: Record<string, string> = { [ZET]: "zet.box", [ANA]: "ana.eth" };
-const IMAGES: Record<string, string | null> = {
-  [ZET]: "https://cdn.example/zet.png",
-  [ANA]: null,
-  [BOB]: "javascript:alert(1)",
+const ACCOUNTS: Record<
+  string,
+  { image: string | null; cached_image: { safe: boolean | null } | null }
+> = {
+  [ZET]: { image: ENS, cached_image: { safe: true } },
+  [ANA]: { image: TNS, cached_image: null },
+  [BOB]: { image: "javascript:alert(1)", cached_image: null },
+  [UNSAFE]: { image: ENS, cached_image: { safe: false } },
 };
 
 const asked = vi.fn<(ids: string[]) => void>();
+const queries: string[] = [];
 vi.mock("@intuition-box/core/intuition/graphql", () => ({
-  gqlRequest: (_query: string, { ids }: { ids: string[] }) => {
+  gqlRequest: (query: string, { ids }: { ids: string[] }) => {
     asked(ids);
+    queries.push(query);
     return Promise.resolve({
       accounts: ids.map((id) => ({
         id,
         label: NAMES[id] ?? null,
-        image: IMAGES[id] ?? null,
+        ...(ACCOUNTS[id] ?? { image: null, cached_image: null }),
       })),
     });
   },
@@ -42,6 +54,7 @@ const read = (addresses: string[]) =>
 beforeEach(() => {
   client = new QueryClient();
   asked.mockClear();
+  queries.length = 0;
 });
 
 describe("useAccountNames", () => {
@@ -65,13 +78,13 @@ describe("useAccountNames", () => {
     expect(other.current.nameOf(BOB)).toMatch(/^0x/);
   });
 
-  it("gives the profile image configured for an account, and nothing for none or a non-web link", async () => {
-    const all = read([ZET, ANA, BOB]);
-    await waitFor(() =>
-      expect(all.current.imageOf(ZET)).toBe("https://cdn.example/zet.png"),
-    );
-    expect(all.current.imageOf(ANA)).toBeNull();
+  it("gives the safe picture from a known place, and nothing for an unknown or unsafe one", async () => {
+    const all = read([ZET, ANA, BOB, UNSAFE]);
+    await waitFor(() => expect(all.current.imageOf(ZET)).toBe(ENS));
+    expect(all.current.imageOf(ANA)).toBe(GATEWAY);
     expect(all.current.imageOf(BOB)).toBeNull();
+    expect(all.current.imageOf(UNSAFE)).toBeNull();
+    expect(queries.at(-1)).toContain("cached_image");
   });
 
   it("keeps the names it knows while someone new's is read", async () => {

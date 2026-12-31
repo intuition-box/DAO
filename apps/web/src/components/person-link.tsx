@@ -6,6 +6,8 @@ export interface PersonLinkProps {
   address: string;
   /** Their name on Intuition, or their short address. */
   name: string;
+  /** The profile image configured for their name, when they have one. */
+  image?: string | null;
   isMember?: boolean;
   /** False where their face is already beside it, or their name is in a sentence. */
   hasFace?: boolean;
@@ -19,6 +21,7 @@ const NEW_TAB = { target: "_blank", rel: "noreferrer" };
 export function PersonLink({
   address,
   name,
+  image,
   isMember = false,
   hasFace = true,
   isNewTab = false,
@@ -42,7 +45,12 @@ export function PersonLink({
       {...tab}
       className="inline-flex max-w-full items-center gap-2 rounded-sm underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-hidden"
     >
-      <AccountAvatar address={address} size="inline" member={isMember} />
+      <AccountAvatar
+        address={address}
+        image={image}
+        size="inline"
+        member={isMember}
+      />
       <span className="truncate">{name}</span>
     </Link>
   );

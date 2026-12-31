@@ -33,7 +33,9 @@ export interface QuestsPageProps {
 export function QuestsPage({ userAddress }: QuestsPageProps) {
   const { quests, isLoading, error } = useQuests();
   const support = useQuestSupport(userAddress);
-  const { nameOf } = useAccountNames(quests.map((quest) => quest.proposer));
+  const { nameOf, imageOf } = useAccountNames(
+    quests.map((quest) => quest.proposer),
+  );
   const items: QuestItem[] = quests.map((quest) => ({
     ...quest,
     support: support.supportOf(quest.id),
@@ -64,6 +66,7 @@ export function QuestsPage({ userAddress }: QuestsPageProps) {
               <QuestProperties
                 quest={quest}
                 proposer={nameOf(quest.proposer)}
+                proposerImage={imageOf(quest.proposer)}
               />
             )}
             card={(quest) => ({ cover: quest.image })}

@@ -45,7 +45,10 @@ export function useActivityLines({
       limit,
       candidates: members,
     });
-  const { nameOf } = useAccountNames(Object.values(castBy));
+  const { nameOf, imageOf } = useAccountNames([
+    ...events.map((event) => event.account.id),
+    ...Object.values(castBy),
+  ]);
   // the redeemed transactions are a wallet's (ADR 0024)
   const items = useMemo(
     () =>
@@ -68,6 +71,7 @@ export function useActivityLines({
     status,
     isOffline,
     nameOf,
+    imageOf,
     isMember: (address: string) => members.some((m) => m === address),
     /** Whether a line just came in. */
     isFresh: (line: ActivityLine) =>

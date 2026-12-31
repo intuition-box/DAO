@@ -9,7 +9,8 @@ import {
   useIntuitionQuery,
 } from "@/intuition/use-intuition-query";
 import { widerRead } from "@/intuition/wider-read";
-import { isHttpUrl } from "@/lib/is-http-url";
+
+import { accountImageOf } from "./account-image";
 
 // The indexer keys accounts by checksummed address.
 const NAMES = /* GraphQL */ `
@@ -18,12 +19,20 @@ const NAMES = /* GraphQL */ `
       id
       label
       image
+      cached_image {
+        safe
+      }
     }
   }
 `;
 
 interface AccountNames {
-  accounts: Array<{ id: string; label: string | null; image: string | null }>;
+  accounts: Array<{
+    id: string;
+    label: string | null;
+    image: string | null;
+    cached_image: { safe: boolean | null } | null;
+  }>;
 }
 
 const KIND = "account-names";
@@ -32,8 +41,8 @@ const KIND = "account-names";
  * The Intuition names (`zet.box`, `alice.eth`) and profile images of a set of
  * addresses, one indexer read for all of them, or none when a wider one has
  * them. `nameOf` gives the name, or the short address when the account has
- * none. `imageOf` gives the image configured for its name (TNS or ENS), or
- * null when it has none.
+ * none. `imageOf` gives the trusted, safe image configured for its name
+ * (TNS or ENS), or null when it has none.
  */
 export function useAccountNames(
   addresses: ReadonlyArray<string | null | undefined>,
@@ -75,8 +84,8 @@ export function useAccountNames(
   const images = useMemo(() => {
     const map = new Map<string, string>();
     for (const a of query.data?.accounts ?? []) {
-      if (a.image && isHttpUrl(a.image) && isAddress(a.id))
-        map.set(getAddress(a.id), a.image);
+      const image = accountImageOf(a);
+      if (image && isAddress(a.id)) map.set(getAddress(a.id), image);
     }
     return map;
   }, [query.data]);

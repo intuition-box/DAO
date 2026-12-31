@@ -17,6 +17,7 @@ import { LineNews } from "@/inbox/inbox-words";
 import { UnreadDot } from "@/inbox/unread-dot";
 import { timeAgo } from "@/lib/relative-time";
 import { useNow } from "@/lib/use-now";
+import { accountImageOf } from "@/members/account-image";
 import { AttributeBadge } from "@/members/attribute-badge";
 import { useAccountNames } from "@/members/use-account-names";
 import { useQuestMembers } from "@/quests/standings";
@@ -278,6 +279,7 @@ export function PeopleTile({ me }: MineProps) {
               <Link to={`/members/${stake.account}`} className={ROW_LINK}>
                 <AccountAvatar
                   address={stake.account}
+                  image={accountImageOf(stake)}
                   size="xs"
                   member={members.some((m) => m === stake.account)}
                 />

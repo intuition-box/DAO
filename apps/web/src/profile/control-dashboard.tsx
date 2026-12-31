@@ -89,6 +89,7 @@ const UNREAD = {
 export function ControlDashboard({
   wallet,
   walletName,
+  walletImage,
   setup,
   budget,
   security,
@@ -98,6 +99,8 @@ export function ControlDashboard({
 }: {
   wallet: Address;
   walletName: string;
+  /** The profile image configured for the wallet's name, when it has one. */
+  walletImage?: string | null;
   setup: ReturnType<typeof useAccountSetup>;
   budget: DelegationBudget | null;
   security: ReturnType<typeof useManagerSecurity>;
@@ -273,6 +276,7 @@ export function ControlDashboard({
           emphasis={emphasis("wallet")}
           onPoint={point("wallet")}
           account={wallet}
+          image={walletImage}
           subtitle={
             walletName === shortAddress(wallet)
               ? "No name on Intuition"

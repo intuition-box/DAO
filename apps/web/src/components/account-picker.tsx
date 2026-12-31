@@ -29,12 +29,25 @@ import {
   type AccountStatus,
 } from "@/components/account";
 import { useIntuitionQuery } from "@/intuition/use-intuition-query";
+import { accountImageOf } from "@/members/account-image";
 import { QUEST_SCOPE } from "@/quests/scope";
 
 interface Account {
   id: string;
   label: string | null;
+  image: string | null;
 }
+
+interface RawAccount extends Account {
+  cached_image?: { safe: boolean | null } | null;
+}
+
+/** The account with only a trusted, safe picture; the gradient stands in otherwise. */
+const accountOf = (account: RawAccount): Account => ({
+  id: getAddress(account.id),
+  label: account.label,
+  image: accountImageOf(account),
+});
 
 /** The options under one heading: suggestions are "Active in quests", search results have none. */
 interface OptionGroup {
@@ -49,17 +62,29 @@ const ACTIVE = /* GraphQL */ `
       creator {
         id
         label
+        image
+        cached_image {
+          safe
+        }
       }
       positions(limit: 50) {
         account {
           id
           label
+          image
+          cached_image {
+            safe
+          }
         }
       }
       counter_positions(limit: 50) {
         account {
           id
           label
+          image
+          cached_image {
+            safe
+          }
         }
       }
     }
@@ -67,9 +92,9 @@ const ACTIVE = /* GraphQL */ `
 `;
 interface ActiveData {
   triples: Array<{
-    creator: Account | null;
-    positions: Array<{ account: Account | null }>;
-    counter_positions: Array<{ account: Account | null }>;
+    creator: RawAccount | null;
+    positions: Array<{ account: RawAccount | null }>;
+    counter_positions: Array<{ account: RawAccount | null }>;
   }>;
 }
 
@@ -85,6 +110,10 @@ const SEARCH = /* GraphQL */ `
     ) {
       id
       label
+      image
+      cached_image {
+        safe
+      }
     }
   }
 `;
@@ -150,7 +179,7 @@ export function AccountPicker({
     { where: QUEST_SCOPE },
     { staleTime: 60_000 },
   );
-  const search = useIntuitionQuery<{ accounts: Account[] }>(
+  const search = useIntuitionQuery<{ accounts: RawAccount[] }>(
     ["account-search", debounced],
     SEARCH,
     { q: `%${debounced}%` },
@@ -166,7 +195,7 @@ export function AccountPicker({
         ...t.counter_positions.map((p) => p.account),
       ]) {
         if (a?.id && isAddress(a.id) && !seen.has(getAddress(a.id)))
-          seen.set(getAddress(a.id), { ...a, id: getAddress(a.id) });
+          seen.set(getAddress(a.id), accountOf(a));
       }
     }
     // not yet nominated first (members first for a delegate), then named accounts
@@ -185,10 +214,10 @@ export function AccountPicker({
     if (!searching) return suggestions;
     const found = (search.data?.accounts ?? [])
       .filter((a) => isAddress(a.id))
-      .map((a) => ({ ...a, id: getAddress(a.id) }));
+      .map(accountOf);
     // a pasted address that the indexer doesn't know is still valid
     if (isAddress(query) && !found.some((a) => a.id === getAddress(query))) {
-      found.unshift({ id: getAddress(query), label: null });
+      found.unshift({ id: getAddress(query), label: null, image: null });
     }
     return found;
   }, [searching, suggestions, search.data, query]);
@@ -217,7 +246,7 @@ export function AccountPicker({
   }, [shownKey]);
 
   const pick = (address: string) => {
-    setPicked(byId.get(address) ?? { id: address, label: null });
+    setPicked(byId.get(address) ?? { id: address, label: null, image: null });
     onChange(address);
   };
 
@@ -259,7 +288,11 @@ export function AccountPicker({
       >
         <InputGroupAddon align="inline-start">
           {isAddress(value) ? (
-            <AccountAvatar address={value} size="xs" />
+            <AccountAvatar
+              address={value}
+              image={isPicked ? picked.image : byId.get(value)?.image}
+              size="xs"
+            />
           ) : (
             <Search aria-hidden />
           )}
@@ -291,7 +324,13 @@ export function AccountPicker({
                 {(address: string) => (
                   <AccountOption
                     key={address}
-                    account={byId.get(address) ?? { id: address, label: null }}
+                    account={
+                      byId.get(address) ?? {
+                        id: address,
+                        label: null,
+                        image: null,
+                      }
+                    }
                     status={statusOf(address)}
                     meta={metaOf?.(address)}
                   />
@@ -318,7 +357,7 @@ function AccountOption({
   const name = accountName(account.label);
   return (
     <ComboboxItem value={account.id}>
-      <AccountAvatar address={account.id} />
+      <AccountAvatar address={account.id} image={account.image} />
       <span className="min-w-0 flex-1">
         {name ? (
           <>

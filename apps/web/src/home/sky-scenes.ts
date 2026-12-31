@@ -14,7 +14,12 @@ export const HEIGHT_LABEL: Record<Height, string> = {
 
 /** How something looks in the sky. */
 export type Look =
-  | { kind: "person"; address: string; isMember: boolean }
+  | {
+      kind: "person";
+      address: string;
+      isMember: boolean;
+      image?: string | null;
+    }
   | { kind: "item"; icon: LucideIcon; isLive?: boolean }
   | { kind: "app"; name: string; image?: string }
   | { kind: "dao" }

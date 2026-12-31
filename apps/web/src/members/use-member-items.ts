@@ -4,10 +4,12 @@ import { supportOf } from "@intuition-box/core/dao/support";
 import type { TripleWithPositions } from "@intuition-box/core/intuition/queries";
 import { getAddress, isAddress, type Address } from "viem";
 
+import { firstRelationFaces } from "@/delegation/shown-faces";
 import { useQuestMembers } from "@/quests/standings";
 
 import type { MemberItem } from "./member-view";
 import { useMembershipClaims } from "./members";
+import { useAccountNames } from "./use-account-names";
 import { usePeople } from "./use-people";
 
 /** The account a membership claim is about: its atom's data is the address. */
@@ -34,6 +36,13 @@ export function useMemberItems(userAddress?: string) {
   }, [claims.data]);
   const accounts = useMemo(() => [...byAccount.keys()], [byAccount]);
   const people = usePeople(accounts);
+  // only the faces the summaries show, not every account behind an attestation
+  const faces = accounts.flatMap((account) =>
+    firstRelationFaces(people.of(account).reputation.atlas),
+  );
+  const faceNames = useAccountNames(faces);
+  const imageOf = (address: string) =>
+    faceNames.imageOf(address) ?? people.imageOf(address);
   const me =
     userAddress && isAddress(userAddress) ? getAddress(userAddress) : null;
 
@@ -66,6 +75,7 @@ export function useMemberItems(userAddress?: string) {
   return {
     items,
     claims: claims.data,
+    imageOf,
     isLoading: isLoading || claims.isLoading,
     error: error ?? claims.error,
   };

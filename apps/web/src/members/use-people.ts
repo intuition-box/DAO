@@ -16,6 +16,8 @@ import { useAccountNames } from "./use-account-names";
 export type Person = {
   account: Address;
   name: string;
+  /** The profile image configured for their name, when they have one. */
+  image: string | null;
   member: boolean;
   /** Quests the account voted on; undefined while the votes aren't read, or when they can't be. */
   quests?: number;
@@ -56,6 +58,7 @@ export function usePeople(accounts: readonly Address[]) {
     return {
       account,
       name: accountName(candidate?.label) ?? names.nameOf(account),
+      image: names.imageOf(account),
       member: isMember(account),
       quests: hasVotes ? (candidate?.quests ?? 0) : undefined,
       reputation: reputation.of(account),
@@ -68,6 +71,7 @@ export function usePeople(accounts: readonly Address[]) {
   return {
     of,
     named,
+    imageOf: names.imageOf,
     memberCount: members.length,
     /** Whether the Intuition names are still being read. */
     isNaming: names.isLoading,

@@ -42,7 +42,10 @@ vi.mock("./quest-page", () => ({
   QuestPage: ({ id }: { id: string }) => <p>The page of {id}</p>,
 }));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: () => "zet.box" }),
+  useAccountNames: () => ({
+    nameOf: () => "zet.box",
+    imageOf: () => null,
+  }),
 }));
 
 const quest = (id: string, change: Partial<Quest>): Quest => ({

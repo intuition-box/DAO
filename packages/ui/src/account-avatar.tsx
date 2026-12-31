@@ -27,6 +27,16 @@ export interface AccountAvatarProps {
   stacked?: boolean;
 }
 
+/** Whether it is an http or https address, the only kind shown as a face. */
+const isWebUrl = (value: string) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+};
+
 /** The profile image, or nothing when it fails to load so the gradient underneath shows. */
 function AvatarImage({ src }: { src: string }) {
   const [failed, setFailed] = useState(false);
@@ -37,6 +47,7 @@ function AvatarImage({ src }: { src: string }) {
       alt=""
       aria-hidden
       className="size-full rounded-full object-cover"
+      loading="lazy"
       onError={() => setFailed(true)}
     />
   );
@@ -66,7 +77,7 @@ export function AccountAvatar({
       // computed at runtime from the address, so an inline style (CLAUDE.md)
       style={{ background: gradientOf(address) }}
     >
-      {image && <AvatarImage key={image} src={image} />}
+      {image && isWebUrl(image) && <AvatarImage key={image} src={image} />}
     </span>
   );
 }

@@ -48,7 +48,7 @@ export function ActivityView({
   you,
   ...rest
 }: ActivityViewProps) {
-  const { lines, isCut, nameOf, isMember, isFresh } = activity;
+  const { lines, isCut, nameOf, imageOf, isMember, isFresh } = activity;
   const { user } = useAuth();
   const now = useNow(30_000);
   const isByDay = view.group === "day";
@@ -85,7 +85,7 @@ export function ActivityView({
         items={lines}
         groups={groups.map((group) => ({
           ...group,
-          icon: iconOf(group, { isByDay, isMember }),
+          icon: iconOf(group, { isByDay, isMember, imageOf }),
         }))}
         isLoading={activity.isLoading}
         narrowed={
@@ -115,7 +115,13 @@ export function ActivityView({
           <ActivityRow
             line={line}
             // under its day a line says the hour, and under a person how long ago it was
-            place={{ you, isMember, nameOf, now: isByDay ? undefined : now }}
+            place={{
+              you,
+              isMember,
+              nameOf,
+              imageOf,
+              now: isByDay ? undefined : now,
+            }}
             isFresh={isFresh(line)}
           />
         )}
@@ -130,12 +136,22 @@ function iconOf(
   {
     isByDay,
     isMember,
-  }: { isByDay: boolean; isMember: (address: string) => boolean },
+    imageOf,
+  }: {
+    isByDay: boolean;
+    isMember: (address: string) => boolean;
+    imageOf?: (address: string) => string | null;
+  },
 ): ReactNode {
   if (isByDay) return <CalendarIcon />;
   if (person)
     return (
-      <AccountAvatar address={person} size="inline" member={isMember(person)} />
+      <AccountAvatar
+        address={person}
+        image={imageOf?.(person)}
+        size="inline"
+        member={isMember(person)}
+      />
     );
   return id === "ended" ? (
     <StageIcon stage="ended" />

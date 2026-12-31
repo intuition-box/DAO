@@ -32,7 +32,9 @@ export interface ValuesPageProps {
 /** What Intuition Box stands for: the values anyone proposes, and what each one gathered. */
 export function ValuesPage({ userAddress }: ValuesPageProps) {
   const { items, claims, standings, isLoading, error } = useValues(userAddress);
-  const { nameOf } = useAccountNames(items.map((value) => value.proposer));
+  const { nameOf, imageOf } = useAccountNames(
+    items.map((value) => value.proposer),
+  );
   const proposeHref = useComposerHref("value");
   const turnout = `${standings.memberVoters} of ${standings.members.length} members voted`;
   // before a first member votes, every value would say 0%
@@ -66,7 +68,11 @@ export function ValuesPage({ userAddress }: ValuesPageProps) {
                   <MemberShare share={value.memberShare} turnout={turnout} />
                 )}
                 <SupportBar support={value.support} />
-                <ProposedBy item={value} name={nameOf(value.proposer)} />
+                <ProposedBy
+                  item={value}
+                  name={nameOf(value.proposer)}
+                  image={imageOf(value.proposer)}
+                />
               </>
             )}
             empty={() => (

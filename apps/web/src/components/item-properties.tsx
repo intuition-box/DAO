@@ -55,6 +55,8 @@ export interface ProposedPropertiesProps {
   by: string;
   /** Its name on Intuition, or its short address. */
   name: string;
+  /** Its profile image, when it has one. */
+  image?: string | null;
   at: string;
   /** What it did, "Nominated". */
   verb?: string;
@@ -64,13 +66,14 @@ export interface ProposedPropertiesProps {
 export function ProposedProperties({
   by,
   name,
+  image,
   at,
   verb = "Proposed",
 }: ProposedPropertiesProps) {
   return (
     <>
       <ItemProperty label={`${verb} by`}>
-        <PersonLink address={by} name={name} />
+        <PersonLink address={by} name={name} image={image} />
       </ItemProperty>
       <ItemProperty label={`${verb} on`}>
         {new Date(at).toLocaleDateString(LOCALE, {

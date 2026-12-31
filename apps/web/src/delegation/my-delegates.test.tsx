@@ -40,12 +40,27 @@ vi.mock("@/intuition/multivault", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/intuition/multivault")>()),
   useProtocolConfig: () => ({ data: undefined }),
 }));
+const state = vi.hoisted(() => ({
+  askedNames: [] as (readonly string[])[],
+  atlases: {} as Record<string, unknown>,
+}));
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: (a: string) => a, hasName: () => false }),
+  useAccountNames: (accounts: readonly string[]) => {
+    state.askedNames.push(accounts);
+    return {
+      nameOf: (a: string) => a,
+      imageOf: (): string | null => null,
+      hasName: () => false,
+    };
+  },
 }));
 vi.mock("./use-delegate-reputation", () => ({
   useDelegateReputation: () => ({
-    of: () => ({ carried: undefined, atlas: undefined, names: {} }),
+    of: (address: string) => ({
+      carried: undefined,
+      atlas: state.atlases[address.toLowerCase()],
+      names: {},
+    }),
     isLoading: false,
   }),
 }));
@@ -100,6 +115,8 @@ const share = (address: string) =>
   }); // the row shows the checksummed address
 
 afterEach(() => {
+  state.askedNames.length = 0;
+  for (const key of Object.keys(state.atlases)) delete state.atlases[key];
   vi.restoreAllMocks();
   window.localStorage.clear();
 });
@@ -175,6 +192,55 @@ describe("MyDelegates: the editor’s rows (PR #21 review, finding 10)", () => {
         args.some((a) => String(a).includes("same key")),
       ),
     ).toBe(false);
+  });
+
+  it("asks indexer names only for the faces its reputation rows show", () => {
+    const faces = Array.from(
+      { length: 5 },
+      (_, i) => `0x${(i + 1).toString(16).padStart(2, "0")}${"f".repeat(38)}`,
+    );
+    const follow = `0x${"9".repeat(40)}`;
+    const NOBODY = { accounts: [], members: [] };
+    state.atlases[B.toLowerCase()] = {
+      trust: { accounts: faces, members: [] },
+      follow: { accounts: [follow], members: [] },
+      collaborates: NOBODY,
+      interacted: NOBODY,
+      skills: [],
+      tools: [],
+    };
+    const given = {
+      hash: `0x${"a".repeat(64)}`,
+      delegate: B,
+      domainId: COLLECTION,
+      cap: 10n ** 18n,
+      tripleId: `0x${"d".repeat(64)}`,
+      delegation: {},
+      relays: [],
+    };
+    render(
+      <MyDelegates
+        hook={
+          {
+            ...hook,
+            data: {
+              ...hook.data,
+              delegations: [given],
+              totalPerQuest: given.cap,
+            },
+          } as unknown as typeof hook
+        }
+        funded
+        quests={[]}
+        isMember={() => false}
+        memberCount={0}
+        signalSource={{ quests: [], curveId: "1" }}
+      />,
+    );
+    const asked = state.askedNames.at(-1) ?? [];
+    expect(asked).toEqual(expect.arrayContaining(faces.slice(0, 4)));
+    expect(asked).toEqual(expect.arrayContaining([follow]));
+    expect(asked).not.toContain(faces[4]);
   });
 
   it("after a save stopped midway, keeps the edit, says what landed and what is left, and offers the retry (finding 5)", async () => {

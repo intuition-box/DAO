@@ -181,7 +181,12 @@ describe("what people staked on", () => {
     id: "1",
     created_at: "2026-12-26T10:00:00Z",
     delta: "1000",
-    account: { id: "0xA", label: "zet.trust" },
+    account: {
+      id: "0xA",
+      label: "zet.trust",
+      image: null,
+      cached_image: null,
+    },
     term: { type: "Atom", atom: { label: "Built on Intuition" }, triple: null },
     ...over,
   });
@@ -196,15 +201,26 @@ describe("what people staked on", () => {
   });
 
   it("reads an atom, a claim and a stake against one", async () => {
-    const { gql } = indexer({
+    const image = "https://cdn.example/zet.png";
+    const { gql, asked } = indexer({
       signals: [
-        signal(),
+        signal({
+          account: {
+            id: "0xA",
+            label: "zet.trust",
+            image,
+            cached_image: { safe: true },
+          },
+        }),
         signal({ id: "2", term: claim("Triple"), delta: "-5" }),
         signal({ id: "3", term: claim("CounterTriple") }),
         signal({ id: "4", account: null }),
       ],
     });
     const stakes = await readStakesOf(gql, ["0xA"], { now: NOW, limit: 10 });
+    expect(stakes[0].image).toBe(image);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].query).toContain("cached_image");
     expect(
       stakes.map(({ what, isAgainst, amount }) => [what, isAgainst, amount]),
     ).toEqual([
@@ -220,6 +236,24 @@ describe("what people staked on", () => {
         1000n,
       ],
     ]);
+  });
+
+  it("leaves out a picture the indexer flagged unsafe", async () => {
+    const image = "https://metadata.ens.domains/mainnet/avatar/zet.trust";
+    const { gql } = indexer({
+      signals: [
+        signal({
+          account: {
+            id: "0xA",
+            label: "zet.trust",
+            image,
+            cached_image: { safe: false },
+          },
+        }),
+      ],
+    });
+    const [stake] = await readStakesOf(gql, ["0xA"], { now: NOW, limit: 10 });
+    expect(stake.image).toBeNull();
   });
 
   it("asks for what is recent: the indexer takes long over all there ever was, or gives up", async () => {

@@ -8,7 +8,11 @@ import { describe, expect, it, vi } from "vitest";
 import { DelegateReputation, ReputationChips } from "./delegate-reputation";
 
 vi.mock("@/members/use-account-names", () => ({
-  useAccountNames: () => ({ nameOf: (a: string) => a, hasName: () => false }),
+  useAccountNames: () => ({
+    nameOf: (a: string) => a,
+    imageOf: (): string | null => null,
+    hasName: () => false,
+  }),
 }));
 
 const A: Address = "0xa0a0000000000000000000000000000000000001";

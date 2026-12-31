@@ -51,6 +51,8 @@ export interface DelegateReputationProps {
   isMember: boolean;
   reputation: Reputation;
   memberCount: number;
+  /** The profile image of each account behind the numbers, when it has one. */
+  imageOf?: (address: string) => string | null;
 }
 
 /**
@@ -67,6 +69,7 @@ export function DelegateReputation({
   isMember,
   reputation,
   memberCount,
+  imageOf,
 }: DelegateReputationProps) {
   const { carried, atlas } = reputation;
   if (!carried && !atlas) return null;
@@ -87,7 +90,7 @@ export function DelegateReputation({
           RELATION_ORDER.filter((r) => atlas[r].accounts.length > 0).map(
             (r) => (
               <Stat key={r}>
-                <Faces who={atlas[r]} />
+                <Faces who={atlas[r]} imageOf={imageOf} />
                 {RELATION_LABEL[r]}
                 <Count n={atlas[r].accounts.length} />
               </Stat>
@@ -111,6 +114,7 @@ export function DelegateReputation({
             <PersonDialog
               address={address}
               name={name}
+              image={imageOf?.(address)}
               isMember={isMember}
               reputation={reputation}
             />

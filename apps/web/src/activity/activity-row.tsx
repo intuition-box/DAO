@@ -51,6 +51,8 @@ export interface ActivityPlace extends Here {
   isMember: (address: string) => boolean;
   /** The name of a delegate, which a cast knows by address only. */
   nameOf: (address: string) => string;
+  /** The profile image configured for an account's name, when it has one. */
+  imageOf?: (address: string) => string | null;
   /** The time, for how long ago a line was. Without it, under its day, a line says the hour. */
   now?: number;
 }
@@ -340,6 +342,7 @@ function Face({
   return address ? (
     <AccountAvatar
       address={address}
+      image={place.imageOf?.(address)}
       size="xs"
       member={place.isMember(address)}
     />
