@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { AccountAvatar } from "@intuition-box/ui/account-avatar";
-import { DANGER_ZONE_SLOT } from "@intuition-box/ui/modal-layout";
 import { Badge } from "@waveso/ui/badge";
 import { Button } from "@waveso/ui/button";
 import {
@@ -16,6 +15,7 @@ import type { Address } from "viem";
 
 import { shortAddress } from "@/components/account";
 
+import { firstFocus } from "./first-focus";
 import { usePoint } from "./use-point";
 
 /** How a card reads: live, not created yet (dashed), needing the user (amber) or not built (greyed). */
@@ -27,26 +27,6 @@ const FRAME: Record<CardState, string> = {
   attention: "border-warning/40 bg-surface",
   "coming-soon": "border-dashed border-edge bg-transparent",
 };
-
-/** The controls the Tab key reaches, in the page's order. */
-const TABBABLE =
-  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
-
-/**
- * Where a card's modal puts the focus as it opens (ADR 0209): on its first
- * control outside the danger zone, its close button when the danger zone is
- * all it holds, so a key pressed on opening never lands on what cannot be
- * undone. On a touchscreen Base UI decides: it focuses the popup, and the
- * keyboard waits for a tap.
- */
-function firstFocus(popup: HTMLElement | null, openType: string) {
-  if (openType === "touch" || !popup) return true;
-  return (
-    Array.from(popup.querySelectorAll<HTMLElement>(TABBABLE)).find(
-      (control) => !control.closest(`[data-slot="${DANGER_ZONE_SLOT}"]`),
-    ) ?? true
-  );
-}
 
 export interface FigureProps {
   value: ReactNode;
@@ -243,7 +223,7 @@ export function AccountCard({
           {/* the title, then the note right under it (ADR 0087); without the note, the settings' own alert describes the dialog */}
           <DialogContent
             ref={popup}
-            initialFocus={(openType) => firstFocus(popup.current, openType)}
+            initialFocus={() => firstFocus(popup.current)}
             className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
           >
             <DialogHeader>

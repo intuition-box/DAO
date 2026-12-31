@@ -710,6 +710,16 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
     );
   });
 
+  it("opens an active agent’s modal on its close button, never on “Stop the agent” (ADR 0209)", async () => {
+    render_({ agent: "active" });
+    const dialog = manage("Agent");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        dialog.getByRole("button", { name: "Close" }),
+      ),
+    );
+  });
+
   it("opens a modal on its first control when one stands before its danger zone", async () => {
     render_();
     const dialog = manage("Delegation account");
