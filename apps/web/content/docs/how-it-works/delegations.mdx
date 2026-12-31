@@ -83,15 +83,15 @@ Leaf to root, the way the contract receives them:
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `QuestVoteEnforcer`                                                                             | Every link, as its first caveat             | Every rule below                                                                           |
 | `AllowedTargetsEnforcer`, `AllowedMethodsEnforcer`, `AllowedCalldataEnforcer` (the framework's) | The manager link, after `QuestVoteEnforcer` | The MultiVault only, `deposit` and `depositBatch` only, the owner's wallet as the receiver |
-| `TimestampEnforcer` (the framework's)                                                           | Optionally, a delegation or relay           | An expiry: valid while the block time is before `expiresAt`                                |
+| `TimestampEnforcer` (the framework's)                                                           | Every delegation and relay the app signs    | Its end: valid while the block time is before `expiresAt`, a year after the signature      |
 
 - **The three framework caveats bound every version of the enforcer.** `QuestVoteEnforcer` can be upgraded (see [Settings and roles](#settings-and-roles)); these three cannot. Whatever its code, a chain under the manager link only deposits on the MultiVault for the owner's wallet.
 - **The app's verifier accepts these caveat sets and nothing else:** on a manager link, `QuestVoteEnforcer` followed by the three framework caveats; on a delegation or relay, `QuestVoteEnforcer` alone or followed by `TimestampEnforcer`.
-- **There is no default expiry:** a delegation lasts until it is revoked.
+- **Every delegation and relay the app signs ends a year after it is signed:** 365 days on the chain's clock, the one `TimestampEnforcer` reads. The manager link has no end, so the owner's own votes never stop. When the app signs a link again for a delegate's new delegation account, or for the owner's new browser key, the copy keeps the end of the link it replaces.
 
 <Callout type="info">
-  The delegation services support the expiry and the chain reader honors it. The
-  delegation plan records the expiry input in the app's screens as not built.
+  The app offers no other end, and no date to pick. A link signed without an
+  end, before this rule or by other means, lasts until it is revoked.
 </Callout>
 
 There is one enforcer contract, not two: the manager link uses the same `QuestVoteEnforcer` as delegations and relays, with a `manager` in its terms. A separate contract for the manager link was considered and rejected, to keep every rule in one reviewed place.
@@ -383,4 +383,4 @@ Revocation is the framework's own: the delegator calls `disableDelegation`, and 
 
 Changing a delegation means revoking it and signing a new one; a signed delegation cannot be edited. A disabled hash stays disabled, which is why each new delegation gets a fresh salt.
 
-Sources: `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md`; `spec/plan/quest-delegation.md`; `spec/plan/delegation-account.md` ("Chains", "QuestVoteEnforcer checks"); `spec/plan/graph-domains.md`; ADRs 0001, 0004, 0005, 0008, 0012, 0013, 0031, 0033, 0039, 0047, 0052, 0073, 0110, 0121, 0128, 0129, 0130, 0132, 0134, 0150, 0151, 0153, 0154, 0155, 0159, 0167, 0168, 0169, 0186, 0192, 0193, 0195, 0196, 0197; `packages/core/src/delegation/delegations.ts`, `manager-link.ts`, `delegation-domain.ts`, `signing.ts`, `chain-verification.ts`, `counter-stake.ts`, `revocation.ts`, `active-manager.ts`, `quest-vote-enforcer.ts`.
+Sources: `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md`; `spec/plan/quest-delegation.md`; `spec/plan/delegation-account.md` ("Chains", "QuestVoteEnforcer checks"); `spec/plan/graph-domains.md`; ADRs 0001, 0004, 0005, 0008, 0012, 0013, 0031, 0033, 0039, 0047, 0052, 0073, 0110, 0121, 0128, 0129, 0130, 0132, 0134, 0150, 0151, 0153, 0154, 0155, 0159, 0167, 0168, 0169, 0186, 0192, 0193, 0195, 0196, 0197, 0205; `packages/core/src/delegation/delegations.ts`, `manager-link.ts`, `delegation-domain.ts`, `signing.ts`, `chain-verification.ts`, `counter-stake.ts`, `revocation.ts`, `active-manager.ts`, `quest-vote-enforcer.ts`.
