@@ -697,6 +697,26 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
     expect(dialog.queryByRole("region", { name: "Go to" })).toBeNull();
   });
 
+  it("opens a modal that holds only its danger zone on its close button, never on “Revoke everything” (ADR 0209)", async () => {
+    render_({ ready: false, recovery: "not-set-up", revocable: true });
+    const dialog = manage("Delegation account");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        dialog.getByRole("button", { name: "Close" }),
+      ),
+    );
+  });
+
+  it("opens a modal on its first control when one stands before its danger zone", async () => {
+    render_();
+    const dialog = manage("Delegation account");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        section(dialog, "Details").getByRole("link", { name: new RegExp(DA) }),
+      ),
+    );
+  });
+
   it("is the place the setup links to (ADR 0208)", () => {
     render_({ ready: false, recovery: "not-set-up", revocable: true });
     expect(document.getElementById("delegation-account")).toBe(

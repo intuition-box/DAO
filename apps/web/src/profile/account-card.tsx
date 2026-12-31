@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { AccountAvatar } from "@intuition-box/ui/account-avatar";
+import { DANGER_ZONE_SLOT } from "@intuition-box/ui/modal-layout";
 import { Badge } from "@waveso/ui/badge";
 import { Button } from "@waveso/ui/button";
 import {
@@ -26,6 +27,26 @@ const FRAME: Record<CardState, string> = {
   attention: "border-warning/40 bg-surface",
   "coming-soon": "border-dashed border-edge bg-transparent",
 };
+
+/** The controls the Tab key reaches, in the page's order. */
+const TABBABLE =
+  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Where a card's modal puts the focus as it opens (ADR 0209): on its first
+ * control outside the danger zone, its close button when the danger zone is
+ * all it holds, so a key pressed on opening never lands on what cannot be
+ * undone. On a touchscreen Base UI decides: it focuses the popup, and the
+ * keyboard waits for a tap.
+ */
+function firstFocus(popup: HTMLElement | null, openType: string) {
+  if (openType === "touch" || !popup) return true;
+  return (
+    Array.from(popup.querySelectorAll<HTMLElement>(TABBABLE)).find(
+      (control) => !control.closest(`[data-slot="${DANGER_ZONE_SLOT}"]`),
+    ) ?? true
+  );
+}
 
 export interface FigureProps {
   value: ReactNode;
@@ -128,6 +149,7 @@ export function AccountCard({
 }: AccountCardProps) {
   const titleId = useId();
   const frame = usePoint<HTMLElement>(onPoint);
+  const popup = useRef<HTMLDivElement>(null);
   // the modal closed and the button that opened it went with what it managed: focus goes to the card
   const hasButton = !loading && !!(action ?? children);
   const wasOpen = useRef(false);
@@ -219,7 +241,11 @@ export function AccountCard({
       {children && !loading && (
         <Dialog open={!!open} onOpenChange={(next) => !next && onToggle?.()}>
           {/* the title, then the note right under it (ADR 0087); without the note, the settings' own alert describes the dialog */}
-          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogContent
+            ref={popup}
+            initialFocus={(openType) => firstFocus(popup.current, openType)}
+            className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+          >
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
               {noteInModal && (
