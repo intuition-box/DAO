@@ -101,4 +101,6 @@ on 2026-12-31 (ADRs 0206 to 0212).
 - "Revoke everything" disables every live link the app finds for the wallet, those it accepts and
   those of an earlier version, in one operation, with service, hook and component tests, then a
   testnet check on 13579 with a test wallet whose link was signed for an earlier version (ADRs
-  0197, 0206).
+  0197, 0206). Checked on 13579 on 2026-12-31: a test wallet's two live links, one with the
+  earlier version's terms, disabled in one operation, with one signature and one transaction
+  (`0xe5531a4e5a237d1467c04957a27e5ad6f7e2cb2ad7d16b849e089fe9cda30f56`).
