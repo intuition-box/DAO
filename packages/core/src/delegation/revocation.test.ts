@@ -3,7 +3,10 @@ import {
   ROOT_AUTHORITY,
   type Delegation,
 } from "@metamask/smart-accounts-kit";
-import { toDelegationStruct } from "@metamask/smart-accounts-kit/utils";
+import {
+  getDelegationHashOffchain,
+  toDelegationStruct,
+} from "@metamask/smart-accounts-kit/utils";
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import {
@@ -50,10 +53,12 @@ import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
 import {
   buildRevocationUserOp,
   buildRevokeRelayCall,
+  DISABLE_CALL_GAS,
   isDisabled,
   preflightRevocation,
   revokeDelegation,
   revokeManagerLink,
+  revokeManagerLinks,
 } from "./revocation";
 import { signDelegation, type SignedDelegation } from "./signing";
 import {
@@ -571,13 +576,23 @@ const lower = (d: Delegation) => {
   };
 };
 
-/** The chain at the network boundary: account reads, and the preflight eth_call. */
-function chain({ revert }: { revert?: Hex } = {}) {
+/** The chain at the network boundary: account reads, the DelegationManager's disabled hashes, and the preflight eth_call. */
+function chain({
+  revert,
+  disabled = [],
+}: { revert?: Hex; disabled?: Hex[] } = {}) {
   const readContract = vi.fn<
-    (call: { functionName: string }) => Promise<unknown>
-  >(async ({ functionName }) => {
+    (call: {
+      functionName: string;
+      args?: readonly unknown[];
+    }) => Promise<unknown>
+  >(async ({ functionName, args }) => {
     if (functionName === "getNonce") return 4n;
     if (functionName === "getPackedUserOperationTypedDataHash") return DIGEST;
+    if (functionName === "disabledDelegations")
+      return disabled.some(
+        (hash) => hash.toLowerCase() === String(args?.[0]).toLowerCase(),
+      );
     throw new Error(`unexpected read ${functionName}`);
   });
   const call = vi.fn<() => Promise<{ data: Hex }>>(async () => {
@@ -837,6 +852,230 @@ describe("revokeManagerLink: revoke everything, the VA disables the manager link
       }),
     ).rejects.toThrow(/not a manager link/);
     expect(readContract).not.toHaveBeenCalled();
+  });
+});
+
+describe("revokeManagerLinks: revoke everything in one operation of the voting account (ADR 0206)", () => {
+  /** A link signed for an earlier version of the app, QuestVoteEnforcer alone, live beside the accepted one (ADR 0197). */
+  const earlierLink: Delegation = {
+    ...managerLink,
+    caveats: [managerLink.caveats[0]],
+    salt: "0x02",
+  };
+  const hashOf = (link: Delegation) => getDelegationHashOffchain(link);
+  /** The call gas an operation asks: the low half of `accountGasLimits`. */
+  const callGasOf = (op: PackedUserOp) =>
+    BigInt(op.accountGasLimits) & ((1n << 128n) - 1n);
+  const sentOp = (send: ReturnType<typeof submitter>["send"]) => {
+    const [{ data }] = send.mock.calls[0]! as unknown as [{ data: Hex }]; // the handleOps call
+    return opOf(data);
+  };
+
+  it("disables every link in one operation: a batch of the voting account’s own disableDelegation, the wallet signing once and sending once", async () => {
+    const { client } = chain();
+    const { submitter: sub, send } = submitter(A.address);
+    const wallet = walletOf(A);
+    const signs = vi.spyOn(wallet, "signTypedData");
+    const result = await revokeManagerLinks(client, {
+      chainId: CHAIN,
+      links: [managerLink, earlierLink],
+      wallet,
+      submitter: sub,
+    });
+    expect(result).toEqual({
+      ok: true,
+      hash: `0x${"77".repeat(32)}`,
+      revoked: [hashOf(managerLink), hashOf(earlierLink)],
+    });
+    // two wallet windows whatever the number of links: the signature, then the transaction
+    expect(signs).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    const op = sentOp(send);
+    expect(op.sender).toBe(vaA);
+    const outer = decodeFunctionData({ abi: accountAbi, data: op.callData });
+    expect(outer.functionName).toBe("execute");
+    // all or nothing: one call that reverts reverts the batch, none is tried alone
+    expect(outer.args[0]).toBe(ExecutionMode.BatchDefault);
+    const calls = decodeBatch(outer.args[1]);
+    expect(calls.map(([target, value]) => [target, value])).toEqual([
+      [vaA, 0n],
+      [vaA, 0n],
+    ]);
+    expect(
+      calls.map(([, , callData]) => {
+        const inner = decodeFunctionData({ abi: coreAbi, data: callData });
+        return [inner.functionName, inner.args[0]];
+      }),
+    ).toEqual([
+      ["disableDelegation", lower(managerLink)],
+      ["disableDelegation", lower(earlierLink)],
+    ]);
+    const { signature, ...fields } = op;
+    const signer = await recoverTypedDataAddress({
+      domain: {
+        name: "HybridDeleGator",
+        version: "1",
+        chainId: CHAIN,
+        verifyingContract: vaA,
+      },
+      types: userOpTypes,
+      primaryType: "PackedUserOperation",
+      message: { ...fields, entryPoint: FRAMEWORK.entryPoint },
+      signature,
+    });
+    expect(signer).toBe(A.address);
+  });
+
+  it("gives each link past the first more call gas", async () => {
+    const one = submitter(A.address);
+    await revokeManagerLinks(chain().client, {
+      chainId: CHAIN,
+      links: [managerLink],
+      wallet: walletOf(A),
+      submitter: one.submitter,
+    });
+    const two = submitter(A.address);
+    await revokeManagerLinks(chain().client, {
+      chainId: CHAIN,
+      links: [managerLink, earlierLink],
+      wallet: walletOf(A),
+      submitter: two.submitter,
+    });
+    expect(callGasOf(sentOp(two.send))).toBeGreaterThan(
+      callGasOf(sentOp(one.send)),
+    );
+  });
+
+  it("sends one live link as revokeManagerLink does: the voting account’s own disableDelegation, at the same call gas", async () => {
+    const batch = submitter(A.address);
+    await revokeManagerLinks(chain().client, {
+      chainId: CHAIN,
+      links: [managerLink],
+      wallet: walletOf(A),
+      submitter: batch.submitter,
+    });
+    const single = submitter(A.address);
+    await revokeManagerLink(chain().client, {
+      chainId: CHAIN,
+      link: managerLink,
+      wallet: walletOf(A),
+      submitter: single.submitter,
+    });
+    expect(sentOp(batch.send)).toEqual(sentOp(single.send));
+    expect(callGasOf(sentOp(batch.send))).toBe(DISABLE_CALL_GAS);
+  });
+
+  it("leaves out a link already disabled before the batch is built: it would revert the batch whole", async () => {
+    const { client, call } = chain({ disabled: [hashOf(earlierLink)] });
+    const { submitter: sub, send } = submitter(A.address);
+    const result = await revokeManagerLinks(client, {
+      chainId: CHAIN,
+      links: [managerLink, earlierLink],
+      wallet: walletOf(A),
+      submitter: sub,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      revoked: [hashOf(managerLink)],
+    });
+    const inner = decodeFunctionData({
+      abi: coreAbi,
+      data: sentOp(send).callData,
+    });
+    expect(inner.args[0]).toEqual(lower(managerLink));
+    // the disabled link is not simulated either
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("signs and sends nothing when every link is already disabled", async () => {
+    const { client, call } = chain({
+      disabled: [hashOf(managerLink), hashOf(earlierLink)],
+    });
+    const { submitter: sub, send } = submitter(A.address);
+    const wallet = walletOf(A);
+    const signs = vi.spyOn(wallet, "signTypedData");
+    const result = await revokeManagerLinks(client, {
+      chainId: CHAIN,
+      links: [managerLink, earlierLink],
+      wallet,
+      submitter: sub,
+    });
+    expect(result).toEqual({ ok: true, hash: null, revoked: [] });
+    expect(call).not.toHaveBeenCalled();
+    expect(signs).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("stops before signing when the preflight reverts, with its reason", async () => {
+    const revert = encodeErrorResult({
+      abi: parseAbi(["error AlreadyDisabled()"]),
+      errorName: "AlreadyDisabled",
+    });
+    const { submitter: sub, send } = submitter(A.address);
+    const wallet = walletOf(A);
+    const signs = vi.spyOn(wallet, "signTypedData");
+    const result = await revokeManagerLinks(chain({ revert }).client, {
+      chainId: CHAIN,
+      links: [managerLink, earlierLink],
+      wallet,
+      submitter: sub,
+    });
+    expect(result).toEqual({
+      ok: false,
+      reason: "AlreadyDisabled",
+      message: "This delegation is already revoked.",
+    });
+    expect(signs).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the reason when the batch reverts on chain: no link is disabled", async () => {
+    const reason = encodeErrorResult({
+      abi: parseAbi(["error AlreadyDisabled()"]),
+      errorName: "AlreadyDisabled",
+    });
+    const { submitter: sub } = submitter(A.address, { success: false, reason });
+    const result = await revokeManagerLinks(chain().client, {
+      chainId: CHAIN,
+      links: [managerLink, earlierLink],
+      wallet: walletOf(A),
+      submitter: sub,
+    });
+    expect(result).toEqual({
+      ok: false,
+      reason: "AlreadyDisabled",
+      message: "This delegation is already revoked.",
+      hash: `0x${"77".repeat(32)}`,
+    });
+  });
+
+  it("refuses what the voting account cannot disable in one batch, before any read", async () => {
+    const { client, readContract, call } = chain();
+    const { submitter: sub } = submitter(A.address);
+    const refused = (links: Delegation[]) =>
+      revokeManagerLinks(client, {
+        chainId: CHAIN,
+        links,
+        wallet: walletOf(A),
+        submitter: sub,
+      });
+    await expect(refused([])).rejects.toThrow(/Nothing to revoke/);
+    await expect(refused([managerLink, dmDelegation])).rejects.toThrow(
+      /not the delegator/,
+    );
+    await expect(
+      refused([
+        managerLink,
+        { ...earlierLink, authority: `0x${"aa".repeat(32)}` },
+      ]),
+    ).rejects.toThrow(/not a manager link/);
+    // a second disable of one hash reverts AlreadyDisabled, and the whole batch with it
+    await expect(refused([managerLink, { ...managerLink }])).rejects.toThrow(
+      /twice/,
+    );
+    expect(readContract).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
   });
 });
 

@@ -708,7 +708,7 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
 
   describe("“Revoke everything” keeps its place while the modal is open (ADR 0197)", () => {
     const REVOKED =
-      "Revoked: your delegations and the voices entrusted to you no longer count.";
+      "Revoked: your delegations and the voices entrusted to you no longer count. To delegate again, set up again.";
 
     /** “Revoke everything” held until the test settles it, as the hook is between its sends. */
     const held = () => {

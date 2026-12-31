@@ -99,7 +99,8 @@ wallet sends budget and float to the key in one transfer, the key forwarding the
 - Revoking one delegation: the DA's `disableDelegation`, a user operation the key signs and sends.
 - Revoke everything: the VA disables the manager link (wallet signs), which kills every chain
   through that DA. It disables every live link the wallet signed from the VA, whatever its terms,
-  so a link signed for an earlier version of the app goes with it (ADR 0197).
+  so a link signed for an earlier version of the app goes with it (ADR 0197), all in one user
+  operation: one signature, one transaction (ADR 0206).
   "Lost or copied key": the wallet replaces the key in the same DA and keeps the
   manager link; the new key re-signs, popup-free, what the old one signed (ADR 0051). If the key took the DA over (removed the wallet), the wallet disables
   the manager link and moves to DA v`n+1`; delegators whose delegation names the old DA see

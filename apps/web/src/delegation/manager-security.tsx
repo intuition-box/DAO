@@ -53,7 +53,7 @@ const STEP_STATUS = {
   waiting: "to do",
 } as const;
 
-/** "Revoke everything" (ADR 0039), the delegation account's danger zone (ADR 0087): says what stops before the wallet signs and sends, once for each live link (ADR 0197). */
+/** "Revoke everything" (ADR 0039), the delegation account's danger zone (ADR 0087): says what stops before the wallet signs and sends, once for every live link the app finds (ADRs 0197, 0206, 0211). */
 function RevokeEverythingButton({
   security,
   onRevoked,
@@ -77,9 +77,9 @@ function RevokeEverythingButton({
       explanation={
         hasNoAccount ? (
           <>
-            Revokes every live manager link your wallet signed: every delegation
-            you gave and the voices entrusted to you stop. Your wallet signs,
-            then sends a transaction, for each link.
+            Revokes every live manager link the app finds for your wallet: every
+            delegation you gave and the voices entrusted to you stop. Your
+            wallet signs, then sends one transaction.
           </>
         ) : (
           <>
@@ -90,7 +90,7 @@ function RevokeEverythingButton({
             is answered by “Declare lost”. Your wallet signs, then sends the
             transaction.
             {security.data?.hasEarlierLink &&
-              " Any link signed for an earlier version of the app is revoked too: your wallet signs, then sends a transaction, for each one."}
+              " Any link the app finds that you signed for an earlier version of the app is revoked too, in the same transaction."}
           </>
         )
       }
@@ -460,7 +460,7 @@ export function RevokeEverything({ security }: { security: SecurityHook }) {
         className="text-sm text-contrast focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden"
       >
         Revoked: your delegations and the voices entrusted to you no longer
-        count.
+        count. To delegate again, set up again.
       </p>
     );
   }
