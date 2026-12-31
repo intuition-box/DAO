@@ -212,8 +212,8 @@ Safe's place (ADR 0203).
    - if the user chooses it when the batch is prepared, `pause()` on the v2 proxy
      (`LAUNCH_PAUSE_V2` in the rehearsal).
 4. **The manifest** names the new proxy, Timelock and implementation, and `isDomainOfId`.
-5. **The app goes live** from `main`, with #100 and #110 to #113 merged: it signs the 224-byte
-   terms from its first signature.
+5. **The app goes live** from `main`, once #111 is merged into #100 and #100 into `dev`: it signs
+   the 224-byte terms from its first signature.
 6. **Before the opening:** a live own vote through a manager link with the 224-byte terms, and a
    delegated vote simulated on the live proxy, whose witnesses name the Safe (ADR 0161). Before
    the Safe schedules the quest it stops at one of three errors, and only these:
