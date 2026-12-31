@@ -65,6 +65,7 @@ const securityHook = (
   kind: string,
   agentSigns = false,
   revocable = kind !== "not-set-up",
+  hasEarlierLink = false,
 ) =>
   ({
     data: {
@@ -97,6 +98,7 @@ const securityHook = (
                 : []),
             ],
       revocable,
+      hasEarlierLink,
     },
     isLoading: false,
     error: null,
@@ -191,6 +193,7 @@ const tree = ({
   agent = "none" as "none" | "set-up" | "active",
   agentSigns = false,
   revocable = undefined as boolean | undefined,
+  hasEarlierLink = false,
 } = {}) => (
   <MemoryRouter initialEntries={["/profile"]}>
     <ControlDashboard
@@ -215,7 +218,7 @@ const tree = ({
               data: undefined,
               isLoading: loading,
             } as unknown as Props["security"])
-          : securityHook(recovery, agentSigns, revocable)
+          : securityHook(recovery, agentSigns, revocable, hasEarlierLink)
       }
       agent={
         failed
@@ -715,6 +718,18 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
         section(dialog, "Details").getByRole("link", { name: new RegExp(DA) }),
       ),
     );
+  });
+
+  it("asks for attention when a link signed for an earlier version is live beside the one the app accepts, and says why (ADR 0210)", () => {
+    render_({ hasEarlierLink: true });
+    const note = within(card("Delegation account")).getByText(
+      "A manager link you signed for an earlier version of the app is still live, and its delegates can still vote with your budget. Revoke everything, then set up again.",
+    );
+    expect(note.className).toContain("warning");
+    // the account the app reads is still shown
+    expect(
+      within(card("Delegation account")).getByText(DA, { exact: false }),
+    ).toBeTruthy();
   });
 
   it("is the place the setup links to (ADR 0208)", () => {

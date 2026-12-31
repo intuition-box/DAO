@@ -193,8 +193,12 @@ export function ControlDashboard({
       : "live";
   // a live link, and no delegation account the app reads: one signed for an earlier version of the app, two accepted at once, or one whose delegation account is not deployed (ADR 0197)
   const hasLinkWithoutAccount = !manager && !!security.data?.revocable;
+  // a link signed for an earlier version of the app, live beside the one the app accepts: its delegates still vote with the budget (ADR 0210)
+  const hasEarlierLinkBeside = !!manager && !!security.data?.hasEarlierLink;
   const managerState: CardState =
-    recovery?.kind === "taken-over" || hasLinkWithoutAccount
+    recovery?.kind === "taken-over" ||
+    hasLinkWithoutAccount ||
+    hasEarlierLinkBeside
       ? "attention"
       : manager
         ? "live"
@@ -617,9 +621,11 @@ export function ControlDashboard({
             note={
               hasLinkWithoutAccount
                 ? "A manager link of your wallet is still live. Revoke everything, then set up again."
-                : managerState === "attention"
+                : recovery?.kind === "taken-over"
                   ? "Your wallet no longer signs for this delegation account: a browser key removed it. Revoke everything, then set up again."
-                  : "Signs your delegations and relays, and casts your own votes, under the link from your voting account."
+                  : hasEarlierLinkBeside
+                    ? "A manager link you signed for an earlier version of the app is still live, and its delegates can still vote with your budget. Revoke everything, then set up again."
+                    : "Signs your delegations and relays, and casts your own votes, under the link from your voting account."
             }
             {...managerUnread}
             figures={
