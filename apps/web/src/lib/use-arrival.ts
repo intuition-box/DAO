@@ -10,6 +10,12 @@ const movedOn = new Set<string>();
  * Brings the section the address names into sight, and keeps it there while
  * what stands above it loads and grows, until the reader moves. The router
  * looks for it once, before the page has it.
+ *
+ * The section also takes the focus (ADR 0214), so the next Tab goes on from
+ * it: one the Tab key does not reach takes it from a script only, its
+ * tabindex set to -1. The focus moves after the current task, once a menu or
+ * a dialog closed by the link has given the focus back to its button, and
+ * scrolls nothing: the hold does.
  */
 export function useArrival(content: RefObject<HTMLElement | null>) {
   // a new key with each press of a link, to the same section too
@@ -18,10 +24,19 @@ export function useArrival(content: RefObject<HTMLElement | null>) {
     if (!hash || movedOn.has(key) || !content.current) return;
     const target = document.getElementById(hash.slice(1));
     if (!target) return;
-    return holdInSight(
+    if (target.tabIndex < 0 && !target.hasAttribute("tabindex"))
+      target.tabIndex = -1;
+    const focusing = window.setTimeout(() =>
+      target.focus({ preventScroll: true }),
+    );
+    const release = holdInSight(
       content.current,
       () => target.scrollIntoView(),
       () => movedOn.add(key),
     );
+    return () => {
+      window.clearTimeout(focusing);
+      release();
+    };
   }, [hash, key, content]);
 }

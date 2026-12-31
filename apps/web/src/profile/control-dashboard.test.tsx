@@ -763,6 +763,19 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
     );
   });
 
+  it("rings the card a link leads to once the keyboard brings the focus there, the cards the addresses name taking it from a script (ADR 0214)", () => {
+    render_();
+    for (const [title, id] of [
+      ["Voting account", "voting-account"],
+      ["Delegation account", "delegation-account"],
+    ]) {
+      const named = card(title);
+      expect(named.id).toBe(id);
+      expect(named.tabIndex).toBe(-1);
+      expect(named.className).toContain("focus-visible:ring-3");
+    }
+  });
+
   it("offers “Revoke everything” when two live manager links name the wallet, as the setup asks", () => {
     render_({ ready: false, recovery: "ambiguous-manager-link" });
     expect(
