@@ -24,10 +24,15 @@
  * publish, as the app does. Each wallet transaction is signed by OWS without
  * being broadcast, its signer recovered and compared with the wallet, and
  * only then sent.
+ *
+ * A dry run sends and pins nothing, and signs no link: each save reads in
+ * their place the links the steps before it would publish, built by the app's
+ * code, and checks the end of each link it builds.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
+  formatEther,
   hexToString,
   isAddressEqual,
   maxUint256,
@@ -53,7 +58,9 @@ import { activeManager } from "../src/delegation/active-manager";
 import {
   liveRelaysThroughManager,
   readCarriedVoicesThroughManager,
+  type CarriedVoice,
 } from "../src/delegation/carried-voices";
+import { delegationHash } from "../src/delegation/chain-verification";
 import { findCycle } from "../src/delegation/cycles";
 import type { CurrentDelegation } from "../src/delegation/delegate-split";
 import {
@@ -76,8 +83,10 @@ import {
 } from "../src/delegation/manager-key-store";
 import {
   buildManagerLink,
+  delegateLinkOf,
   requireReadableTerms,
   signManagerLink,
+  type DelegateLink,
 } from "../src/delegation/manager-link";
 import {
   accountLinkTriples,
@@ -95,12 +104,17 @@ import {
   listPublishedThroughManager,
 } from "../src/delegation/published-delegations";
 import { askPublisher } from "../src/delegation/publisher-client";
-import { planSave } from "../src/delegation/relay-plan";
+import {
+  planSave,
+  type RelayableVoice,
+  type SavePlan,
+} from "../src/delegation/relay-plan";
 import { isDisabled } from "../src/delegation/revocation";
 import {
   delegationTypedData,
   type SignedDelegation,
 } from "../src/delegation/signing";
+import { chainCap } from "../src/delegation/vote";
 import type { WalletCall } from "../src/delegation/voting-account";
 import { multivaultV2Abi } from "../src/intuition/abi";
 import {
@@ -441,23 +455,110 @@ function publishPlan(publication: ManagerPublication): Promise<PublishPlan> {
 
 // ----------------------------------------------------------------------- reads
 
+/** A wallet's side of a save: its manager link, its DA, its delegate link. */
+type Side = {
+  link: SignedDelegation;
+  manager: Address;
+  delegateLink: DelegateLink;
+};
+
+/**
+ * A dry run signs and publishes nothing, so a save reads in their place what
+ * the steps before it would publish: each wallet's manager link as its setup
+ * would sign it, and wallet 6's delegation as E4 would sign it. Each is built
+ * by the app's code, never signed, and kept in memory only.
+ */
+const wouldBeSides = new Map<number, Side>();
+const wouldBeSigned = new Map<string, SignedDelegation>();
+
 /**
  * The wallet's live v3 manager link, and the delegate link the delegations to
  * it name.
  */
-async function linkedSide(n: number) {
+async function linkedSide(n: number): Promise<Side> {
   const m = M(n);
   const active = await activeManager({ config, client, links }, m.wallet);
-  if (active.kind !== "linked") {
-    const why = `wallet ${n} has no live v3 manager link (${active.kind})`;
-    // a dry run signs no manager link, so the saves after the setup stop here
-    throw DRY ? new DrySkip(`${why}: the setup signs it`) : new Error(why);
-  }
-  return {
-    link: active.link,
+  if (active.kind === "linked")
+    return {
+      link: active.link,
+      manager: active.manager.address,
+      delegateLink: active.delegateLink,
+    };
+  const why = `wallet ${n} has no live v3 manager link (${active.kind})`;
+  if (!DRY || active.kind !== "default") throw new Error(why);
+  const known = wouldBeSides.get(n);
+  if (known) return known;
+  const link = await buildManagerLink({
+    config,
+    wallet: m.wallet,
+    capPerQuest: MANAGER_LINK_CAP,
+    manager: active.manager,
+  });
+  const shape = await delegateLinkOf(config, m.wallet, link);
+  if (!shape.ok) throw new Error(`${why}, nor a readable one: ${shape.reason}`);
+  note(`${why}: the save reads the one its setup would sign (dry run)`);
+  const side = {
+    link: { ...link, hash: shape.delegateLink },
     manager: active.manager.address,
-    delegateLink: active.delegateLink,
+    delegateLink: shape.delegateLink,
   };
+  wouldBeSides.set(n, side);
+  return side;
+}
+
+/**
+ * Wallet 6's voice to wallet 7 as E4 would publish it, read as the indexer's
+ * are (`readCarriedVoicesThroughManager`): null when E4 built none.
+ */
+async function wouldBeVoice(): Promise<CarriedVoice | null> {
+  const leaf = wouldBeSigned.get(`${OWNER}-${CARRIER}`);
+  if (!leaf) return null;
+  const root = (await linkedSide(OWNER)).link;
+  const terms = delegationTerms(leaf, config);
+  const cap = chainCap([leaf, root], config);
+  if (!terms || cap === null) return null;
+  return {
+    hash: leaf.hash,
+    owner: M(OWNER).wallet,
+    chain: [M(OWNER).wallet, M(CARRIER).wallet],
+    domainId: terms.domainId,
+    cap,
+    publishedAt: new Date().toISOString(),
+    budget: await client.getBalance({ address: root.delegator }),
+    leaf,
+  };
+}
+
+/** What a save's plan signs and revokes, in words. */
+function describePlan(
+  plan: Extract<SavePlan, { kind: "ok" }>,
+  voices: readonly RelayableVoice[],
+): string {
+  const who = (a: Address) => {
+    const m = [...members.values()].find((x) => isAddressEqual(x.wallet, a));
+    return m ? `wallet ${m.n}` : a;
+  };
+  const on = (domainId: Hex) =>
+    domainId.toLowerCase() === config.collectionId.toLowerCase()
+      ? "every quest"
+      : domainId;
+  const ownerOf = (parent: Hex) => {
+    const voice = voices.find(
+      (v) => v.hash.toLowerCase() === parent.toLowerCase(),
+    );
+    return voice ? `${who(voice.owner)}'s voice` : `the voice ${short(parent)}`;
+  };
+  const signs = [
+    ...plan.sign.map(
+      (d) =>
+        `a delegation to ${who(d.delegate)}, ${formatEther(d.cap)} TRUST per quest on ${on(d.domainId)}`,
+    ),
+    ...plan.signRelays.map(
+      (r) =>
+        `a relay of ${ownerOf(r.parent)} to ${who(r.delegate)}, ${formatEther(r.cap)} TRUST per quest on ${on(r.domainId)}`,
+    ),
+  ];
+  return `it signs ${signs.join(" and ") || "nothing"}; it revokes ${plan.revoke.length + plan.revokeRelays.length} and leaves out ${plan.skipped.length} carried voices`;
 }
 
 /** The wallet's live delegations, as "My delegates" reads them. */
@@ -481,7 +582,10 @@ const nowOnChain = async () => (await client.getBlock()).timestamp;
 
 // ----------------------------------------------------------------------- steps
 
-/** Signs one link with the save's end, records it, then publishes it. */
+/**
+ * Signs one link with the save's end, records it, then publishes it. A dry
+ * run checks the end of the link it built and keeps it for the next save.
+ */
 async function signAndPublish(
   label: string,
   m: Member,
@@ -489,20 +593,24 @@ async function signAndPublish(
   kind: Signed["kind"],
   unsigned: Parameters<typeof signDelegationWithKey>[1],
   signedAt: bigint,
-): Promise<Signed> {
-  const done = state.signed[label];
-  if (done?.tripleId) {
+): Promise<void> {
+  if (state.signed[label]?.tripleId) {
     note(`${label}: signed and published in an earlier run`);
-    return done;
+    return;
   }
-  if (DRY) throw new DrySkip(`${label}: wallet ${m.n}'s key signs it`);
-  const delegation = await signDelegationWithKey(m.key, unsigned, CHAIN_ID);
+  const delegation = DRY
+    ? { ...unsigned, hash: delegationHash(unsigned) }
+    : await signDelegationWithKey(m.key, unsigned, CHAIN_ID);
   const end = expiryOf(delegation);
   assert(
-    `${label}: signed to end on ${end === null ? "no day" : `${iso(end)} (${day(end)})`}, a year after the block the save read (${iso(signedAt)})`,
+    `${label}: ${DRY ? "built" : "signed"} to end on ${end === null ? "no day" : `${iso(end)} (${day(end)})`}, a year after the block the save read (${iso(signedAt)})`,
     end !== null && end === delegationEndsAt(signedAt),
     `${end}`,
   );
+  if (DRY) {
+    wouldBeSigned.set(label, delegation);
+    return;
+  }
   const signed: Signed = {
     kind,
     by: m.n,
@@ -529,7 +637,6 @@ async function signAndPublish(
   signed.publishedBy = out.by;
   save();
   note(`${label}: ${short(delegation.hash)}, triple ${out.tripleId}`);
-  return signed;
 }
 
 async function setUp(n: number): Promise<void> {
@@ -836,32 +943,38 @@ await step(
       (await client.getBalance({ address: side.link.delegator })) > 0n,
     );
     const now = await nowOnChain();
+    const voices = await readCarriedVoicesThroughManager(
+      published,
+      client,
+      m.wallet,
+      now,
+    );
     const plan = planSave({
       total,
       rows: [rowFor(to.wallet)],
       current: await givenBy(m.wallet),
-      voices: await readCarriedVoicesThroughManager(
-        published,
-        client,
-        m.wallet,
-        now,
-      ),
+      voices,
       relays: [],
       levels: config,
     });
     if (plan.kind === "invalid") throw new Error(plan.reason);
+    note(`the plan: ${describePlan(plan, voices)}`);
     const edges = await delegationEdgesThroughManager(published);
+    const loop = findCycle(edges, { from: m.wallet, to: to.wallet });
     assert(
-      `no loop through wallet ${CARRIER}`,
-      !findCycle(edges, { from: m.wallet, to: to.wallet }).cycle,
+      `no loop through wallet ${CARRIER}, among the ${edges.length} live delegations and relays published`,
+      !loop.cycle,
+      loop.cycle ? loop.path.join(" > ") : "",
     );
     const label = `${OWNER}-${CARRIER}`;
     const done = Boolean(state.signed[label]?.tripleId);
     const s = plan.sign.find((d) => isAddressEqual(d.delegate, to.wallet));
+    const signsOne =
+      (done || (plan.sign.length === 1 && !!s)) && plan.signRelays.length === 0;
     assert(
       `the save signs one delegation, to wallet ${CARRIER}, and no relay${done ? " (signed in an earlier run)" : ""}`,
-      (done || (plan.sign.length === 1 && !!s)) && plan.signRelays.length === 0,
-      json(plan),
+      signsOne,
+      signsOne ? "" : json(plan),
     );
     if (s && !done) {
       // every link a save signs ends a year after the block it reads
@@ -885,8 +998,11 @@ await step(
         signedAt,
       );
     }
-    const hash =
-      state.signed[`${OWNER}-${CARRIER}`].delegation.hash.toLowerCase();
+    if (DRY)
+      throw new DrySkip(
+        `${label}: wallet ${OWNER}'s key signs it, then it is published`,
+      );
+    const hash = state.signed[label].delegation.hash.toLowerCase();
     await waitUntil(
       `wallet ${CARRIER} carries wallet ${OWNER}'s voice`,
       async () =>
@@ -922,15 +1038,23 @@ await step(
       m.wallet,
       now,
     );
-    const parent = state.signed[`${OWNER}-${CARRIER}`];
-    const voice = voices.find(
-      (v) =>
-        parent && v.hash.toLowerCase() === parent.delegation.hash.toLowerCase(),
-    );
-    if (!voice)
-      throw new Error(
-        `Wallet ${CARRIER} does not carry wallet ${OWNER}'s voice`,
+    const given = `${OWNER}-${CARRIER}`;
+    const standIn =
+      DRY && !state.signed[given]?.tripleId ? await wouldBeVoice() : null;
+    if (standIn) {
+      note(
+        `wallet ${CARRIER} carries wallet ${OWNER}'s voice ${short(standIn.hash)} as E4 would publish it (dry run)`,
       );
+      voices.push(standIn);
+    }
+    const parent = standIn?.leaf ?? state.signed[given]?.delegation;
+    const voice = voices.find(
+      (v) => parent && v.hash.toLowerCase() === parent.hash.toLowerCase(),
+    );
+    if (!voice) {
+      const why = `Wallet ${CARRIER} does not carry wallet ${OWNER}'s voice`;
+      throw DRY ? new DrySkip(`${why}: E4 publishes it`) : new Error(why);
+    }
     const plan = planSave({
       total,
       rows: [rowFor(to.wallet)],
@@ -944,10 +1068,16 @@ await step(
       levels: config,
     });
     if (plan.kind === "invalid") throw new Error(plan.reason);
+    note(`the plan: ${describePlan(plan, voices)}`);
     const edges = await delegationEdgesThroughManager(published);
+    const read = edges.length;
+    // a dry run counts the delegation E4 would publish
+    if (standIn) edges.push({ from: standIn.owner, to: m.wallet });
+    const loop = findCycle(edges, { from: m.wallet, to: to.wallet });
     assert(
-      `no loop through wallet ${NEXT}`,
-      !findCycle(edges, { from: m.wallet, to: to.wallet }).cycle,
+      `no loop through wallet ${NEXT}, among the ${read} live delegations and relays published${standIn ? ` and wallet ${OWNER}'s to wallet ${CARRIER}` : ""}`,
+      !loop.cycle,
+      loop.cycle ? loop.path.join(" > ") : "",
     );
     const ownLabel = `${CARRIER}-${NEXT}`;
     const relayLabel = `relay-${CARRIER}-${NEXT}`;
@@ -959,50 +1089,52 @@ await step(
         r.parent.toLowerCase() === voice.hash.toLowerCase() &&
         isAddressEqual(r.delegate, to.wallet),
     );
+    const signsBoth =
+      (ownDone || (plan.sign.length === 1 && !!own)) &&
+      (relayDone || (plan.signRelays.length === 1 && !!relay));
     assert(
       `the save signs one delegation to wallet ${NEXT} and one relay of wallet ${OWNER}'s voice to it${ownDone || relayDone ? " (part signed in an earlier run)" : ""}`,
-      (ownDone || (plan.sign.length === 1 && !!own)) &&
-        (relayDone || (plan.signRelays.length === 1 && !!relay)),
-      json(plan),
+      signsBoth,
+      signsBoth ? "" : json(plan),
     );
     // one end for every link this save signs, a year after the block it reads
     const signedAt = await nowOnChain();
     const expiresAt = delegationEndsAt(signedAt);
     const next = await linkedSide(NEXT);
-    if (own && !ownDone)
-      await signAndPublish(
-        ownLabel,
-        m,
-        to,
-        "delegation",
-        buildDelegation({
-          config,
-          managerLink: side.link,
-          delegateManager: next.manager,
-          delegateLink: next.delegateLink,
-          domainId: own.domainId,
-          capPerQuest: own.cap,
-          expiresAt,
-        }),
-        signedAt,
-      );
-    if (relay && !relayDone)
-      await signAndPublish(
-        relayLabel,
-        m,
-        to,
-        "relay",
-        buildRelay({
-          config,
-          parent: voice.leaf,
-          carrierManager: side.manager,
-          nextManager: next.manager,
-          delegateLink: next.delegateLink,
-          domainId: relay.domainId,
-          capPerQuest: relay.cap,
-          expiresAt,
-        }),
-        signedAt,
+    // both built before either is signed: a link that does not build stops
+    // the save before it sends anything
+    const ownLink =
+      own && !ownDone
+        ? buildDelegation({
+            config,
+            managerLink: side.link,
+            delegateManager: next.manager,
+            delegateLink: next.delegateLink,
+            domainId: own.domainId,
+            capPerQuest: own.cap,
+            expiresAt,
+          })
+        : null;
+    const relayLink =
+      relay && !relayDone
+        ? buildRelay({
+            config,
+            parent: voice.leaf,
+            carrierManager: side.manager,
+            nextManager: next.manager,
+            delegateLink: next.delegateLink,
+            domainId: relay.domainId,
+            capPerQuest: relay.cap,
+            expiresAt,
+          })
+        : null;
+    if (ownLink)
+      await signAndPublish(ownLabel, m, to, "delegation", ownLink, signedAt);
+    if (relayLink)
+      await signAndPublish(relayLabel, m, to, "relay", relayLink, signedAt);
+    if (DRY)
+      throw new DrySkip(
+        `${ownLabel} and ${relayLabel}: wallet ${CARRIER}'s key signs them, then they are published`,
       );
     const wanted = [ownLabel, relayLabel].map((l) =>
       state.signed[l].delegation.hash.toLowerCase(),
