@@ -258,6 +258,10 @@ export function useAccountSetup() {
         throw new Error(
           `Your manager link could not be pinned: ${plan.reason}`,
         );
+      let last: Hex | undefined;
+      for (const call of plan.calls) last = (await send(call, on)).hash;
+      // read once the link's calls landed: they may have created the wallet's
+      // atom, and the vault refuses an atom it holds
       const votingAccount = (
         await deriveVotingAccount(DELEGATION_CHAIN_ID, owner)
       ).address;
@@ -270,9 +274,7 @@ export function useAccountSetup() {
           votingAccount,
         }),
       });
-      let last: Hex | undefined;
-      for (const call of [...plan.calls, ...accountCalls])
-        last = (await send(call, on)).hash;
+      for (const call of accountCalls) last = (await send(call, on)).hash;
       await markKeptManagerLinkPublished(DELEGATION_CHAIN_ID, owner, keys);
       return last;
     },
