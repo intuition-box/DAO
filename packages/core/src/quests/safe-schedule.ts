@@ -14,6 +14,14 @@ import {
 import { multivaultV2Abi } from "../intuition/abi";
 import type { DateSchedulePlan } from "./schedule";
 
+/**
+ * A link of the quest's path for the Safe: `missing` before anyone creates
+ * it; `created` while the Safe holds no shares on it on the default curve;
+ * `held` once it does, as the enforcer on the domain tree requires of every
+ * link (`LinkNotHeld`).
+ */
+export type LinkStatus = "missing" | "created" | "held";
+
 /** What the Safe's schedule batch is built from: a plan of `planDateSchedule` and the vault's reads. */
 export interface SafeScheduleInput {
   multivault: Address;
@@ -30,20 +38,40 @@ export interface SafeScheduleInput {
   tripleCost: bigint;
   /** the Safe's shares on each earlier schedule triple the plan redeems */
   redeemShares: ReadonlyArray<{ termId: Hex; shares: bigint }>;
-  /** the quest's `(quest, is subdomain of, Intuition.box Quest)` claim, when it is missing */
-  claim: { id: Hex; subdomainOfId: Hex; collectionId: Hex } | null;
+  /** the quest's `(quest, is subdomain of, Intuition.box Quest)` claim, the hop from the quest up to the quests (ADRs 0134, 0154) */
+  claim: {
+    id: Hex;
+    subdomainOfId: Hex;
+    collectionId: Hex;
+    status: LinkStatus;
+  };
+  /** the link `(Intuition.box Quest, is domain of, DAO)`, the hop from the quests up to the DAO (ADR 0154); absent on an enforcer that predates the domain tree and reads none */
+  daoLink?: {
+    id: Hex;
+    isDomainOfId: Hex;
+    daoId: Hex;
+    status: LinkStatus;
+  };
 }
 
 const sameId = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 
+/** "a", "a and b", "a, b and c". */
+const listed = (items: readonly string[]) =>
+  items.length < 2
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
 /**
  * The calls the DAO's Safe batches to schedule a quest, the enforcer's only
  * admin (ADRs 0002, 0011, 0134, 0139): the timestamp atoms and schedule
- * triples the plan finds missing, with the quest's claim when it is missing
- * too, then the vault's minimum FOR deposit on each schedule triple the Safe
- * does not hold, then the redemption of its earlier schedule of the quest, so
- * one stays. The deposits and the redemption take no slippage bound: each moves
- * the vault's minimum deposit, or what it bought.
+ * triples the plan finds missing, with each link of the quest's path nobody
+ * created, then the vault's minimum FOR deposit on each schedule triple and
+ * each link of the path the Safe does not hold (ADRs 0154, 0189), then the
+ * redemption of its earlier schedule of the quest, so one stays. The path is
+ * the quest's claim, then the link from the quests to the DAO on an enforcer
+ * that reads it. The deposits and the redemption take no slippage bound: each
+ * moves the vault's minimum deposit, or what it bought.
  */
 export function safeScheduleCalls(
   input: SafeScheduleInput,
@@ -85,21 +113,44 @@ export function safeScheduleCalls(
       label: `(quest, ${isStart ? "starts_on" : "ends_on"}, ${textOf(t.objectId)})`,
     };
   });
-  const claim = input.claim;
-  const links = [
-    ...schedules.map((s) => s.link),
-    ...(claim
-      ? [[questId, claim.subdomainOfId, claim.collectionId] as const]
+  const { claim, daoLink } = input;
+  // from the quest up, the order the enforcer climbs
+  const path = [
+    {
+      id: claim.id,
+      link: [questId, claim.subdomainOfId, claim.collectionId] as const,
+      label: "the claim (quest, is subdomain of, Intuition.box Quest)",
+      status: claim.status,
+    },
+    ...(daoLink
+      ? [
+          {
+            id: daoLink.id,
+            link: [
+              claim.collectionId,
+              daoLink.isDomainOfId,
+              daoLink.daoId,
+            ] as const,
+            label: "the link (Intuition.box Quest, is domain of, DAO)",
+            status: daoLink.status,
+          },
+        ]
       : []),
   ];
+  const missing = path.filter((hop) => hop.status === "missing");
+  const links = [
+    ...schedules.map((s) => s.link),
+    ...missing.map((hop) => hop.link),
+  ];
   if (links.length) {
-    const claimLabel =
-      "the claim (quest, is subdomain of, Intuition.box Quest)";
-    const what = schedules.length
-      ? `create the schedule triples ${schedules.map((s) => s.label).join(", ")}${claim ? ` and ${claimLabel}` : ""}`
-      : `create ${claimLabel}`;
+    const created = [
+      ...(schedules.length
+        ? [`the schedule triples ${schedules.map((s) => s.label).join(", ")}`]
+        : []),
+      ...missing.map((hop) => hop.label),
+    ];
     calls.push({
-      what,
+      what: `create ${listed(created)}`,
       to,
       value: input.tripleCost * BigInt(links.length),
       data: encodeFunctionData({
@@ -112,28 +163,39 @@ export function safeScheduleCalls(
           links.map(() => input.tripleCost),
         ],
       }),
-      creates: [...schedules.map((s) => s.id), ...(claim ? [claim.id] : [])],
+      creates: [...schedules.map((s) => s.id), ...missing.map((hop) => hop.id)],
     });
   }
 
-  if (plan.stakes.length)
+  const unheld = path.filter((hop) => hop.status !== "held");
+  const stakes = [...plan.stakes, ...unheld.map((hop) => hop.id)];
+  if (stakes.length) {
+    const backed = [
+      ...(plan.stakes.length
+        ? [
+            `${plan.stakes.length} schedule triple${plan.stakes.length === 1 ? "" : "s"}`,
+          ]
+        : []),
+      ...unheld.map((hop) => hop.label),
+    ];
     calls.push({
-      what: `deposit the vault's minimum FOR on ${plan.stakes.length} schedule triple${plan.stakes.length === 1 ? "" : "s"}, for the Safe`,
+      what: `deposit the vault's minimum FOR on ${listed(backed)}, for the Safe`,
       to,
-      value: plan.stake * BigInt(plan.stakes.length),
+      value: plan.stake * BigInt(stakes.length),
       data: encodeFunctionData({
         abi: multivaultV2Abi,
         functionName: "depositBatch",
         args: [
           safe,
-          plan.stakes,
-          plan.stakes.map(() => curveId),
-          plan.stakes.map(() => plan.stake),
-          plan.stakes.map(() => 0n),
+          stakes,
+          stakes.map(() => curveId),
+          stakes.map(() => plan.stake),
+          stakes.map(() => 0n),
         ],
       }),
       creates: [],
     });
+  }
 
   if (plan.redeem.length) {
     const shares = plan.redeem.map((termId) => {
