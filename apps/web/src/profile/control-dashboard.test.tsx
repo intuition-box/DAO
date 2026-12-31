@@ -742,6 +742,20 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
     ).toBeTruthy();
   });
 
+  it("keeps the taken-over account’s note first, an earlier live link beside it or not (ADR 0210)", () => {
+    render_({ recovery: "taken-over", hasEarlierLink: true });
+    expect(
+      within(card("Delegation account")).getByText(
+        "Your wallet no longer signs for this delegation account: a browser key removed it. Revoke everything, then set up again.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(card("Delegation account")).queryByText(
+        /signed for an earlier version of the app/,
+      ),
+    ).toBeNull();
+  });
+
   it("is the place the setup links to (ADR 0208)", () => {
     render_({ ready: false, recovery: "not-set-up", revocable: true });
     expect(document.getElementById("delegation-account")).toBe(

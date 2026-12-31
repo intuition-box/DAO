@@ -353,6 +353,30 @@ describe("useAccountSetup: the one-time setup in one guided sequence (ADRs 0042,
     ).toBe(true);
   });
 
+  it("does not block a wallet whose own link counts: beside an earlier live link, a run that signs no link funds the voting account again (ADR 0207)", async () => {
+    const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
+    if (deployment.kind !== "deployed")
+      throw new Error("the 13579 manifest is the fixture");
+    const { result } = await loaded();
+    await act(() => result.current.run({ amounts: AMOUNTS }));
+    // the wallet's link is signed and shared; one signed for an earlier
+    // version is live beside it, and the budget is gone
+    const earlier = await earlierManagerLink(deployment.config, OWNER, dm);
+    net.managerLinkRows.push({
+      creator: OWNER.address,
+      description: encodeManagerPublication({
+        chainId: CHAIN,
+        kind: "manager-link",
+        from: OWNER.address,
+        to: OWNER.address,
+        delegation: earlier,
+      }).description,
+    });
+    net.balances[va] = 0n;
+    await act(() => result.current.run({ amounts: AMOUNTS }));
+    expect(net.balances[va]).toBe(AMOUNTS.budget);
+  });
+
   it("tops up the key from the wallet: one transfer", async () => {
     const { result } = await loaded();
     await act(() => result.current.run({ amounts: AMOUNTS }));
