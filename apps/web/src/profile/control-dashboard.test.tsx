@@ -834,12 +834,13 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
       expect(document.activeElement).toBe(said);
     });
 
-    it("keeps the failure in view when a link of an earlier version fails after the accepted one was revoked", async () => {
+    it("keeps the failure in view when the view, read again while revoking, holds only a link of an earlier version", async () => {
       vi.spyOn(console, "error").mockImplementationOnce(() => {});
       const revocation = held();
       const { rerender } = render_();
       const dialog = await revokeInTheModal();
-      // the accepted link is revoked and the view read again: the earlier one is left
+      // the view read again holds only a link of an earlier version: the app
+      // reads no delegation account
       rerender(tree({ ready: false, recovery: "not-set-up", revocable: true }));
       await act(async () =>
         revocation.fail(new Error("Revoking failed: the node did not answer")),
@@ -852,7 +853,7 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
       ).toBeTruthy();
     });
 
-    it("keeps the failure in view when the second of two accepted links fails", async () => {
+    it("keeps the failure in view when the view, read again while revoking, holds one of the two accepted links", async () => {
       vi.spyOn(console, "error").mockImplementationOnce(() => {});
       const revocation = held();
       const { rerender } = render_({
@@ -860,7 +861,8 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
         recovery: "ambiguous-manager-link",
       });
       const dialog = await revokeInTheModal();
-      // one of the two is revoked and the view read again: the app reads the other's delegation account
+      // the view read again holds one accepted link: the app reads its
+      // delegation account
       rerender(tree());
       await act(async () =>
         revocation.fail(new Error("Revoking failed: the node did not answer")),
