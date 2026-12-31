@@ -410,7 +410,7 @@ async function publish(
   assert(
     `${what}: no Quest publisher answers${APP_URL ? ` at ${APP_URL}` : ""}, so wallet ${m.n} publishes it, as the app does`,
     !NEEDS_PUBLISHER,
-    "--publisher: the Quest publisher must publish it",
+    NEEDS_PUBLISHER ? "--publisher: the Quest publisher must publish it" : "",
   );
   const isLink = publication.kind === "manager-link";
   const plan = await publishPlan(publication);
