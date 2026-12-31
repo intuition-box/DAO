@@ -1,6 +1,6 @@
 import type { DelegationLink } from "@intuition-box/core/delegation/published-delegations";
 import type { Address, Hex } from "viem";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   byGiver,
@@ -11,6 +11,14 @@ import {
   sinceDayOf,
   wordsOf,
 } from "./delegation-view";
+
+// the days these tests expect are UTC days, whatever the machine's time zone
+beforeAll(() => {
+  vi.stubEnv("TZ", "UTC");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const address = (byte: string): Address => `0x${byte.repeat(20)}`;
 const ZET = address("aa");

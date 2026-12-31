@@ -2,7 +2,16 @@ import type { ChangeEvent, ReactNode } from "react";
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Hex } from "viem";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { MyDelegates } from "./my-delegates";
 
@@ -52,6 +61,14 @@ vi.mock("./use-delegate-reputation", () => ({
 vi.mock("./use-delegate-signals", () => ({
   useDelegateSignals: () => ({ signals: {}, isLoading: false, error: null }),
 }));
+
+// the days these tests expect are UTC days, whatever the machine's time zone
+beforeAll(() => {
+  vi.stubEnv("TZ", "UTC");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const COLLECTION: Hex = `0x${"c0".repeat(32)}`;
 const QUEST: Hex = `0x${"0a".repeat(32)}`;

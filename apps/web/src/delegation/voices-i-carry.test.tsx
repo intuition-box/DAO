@@ -14,7 +14,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { Address, Hex } from "viem";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { VoicesICarry } from "./voices-i-carry";
 
@@ -29,6 +37,14 @@ vi.mock("@/lib/use-auth", () => ({
 vi.mock("@/members/use-account-names", () => ({
   useAccountNames: () => ({ nameOf: (a: string) => a, hasName: () => false }),
 }));
+
+// the days these tests expect are UTC days, whatever the machine's time zone
+beforeAll(() => {
+  vi.stubEnv("TZ", "UTC");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const ME: Address = "0x0000000000000000000000000000000000000e0e";
 const A6: Address = "0x0000000000000000000000000000000000000006";
