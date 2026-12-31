@@ -297,7 +297,9 @@ export function useAccountSetup() {
             : "Two live manager links name your wallet: revoke everything, then set up again",
         );
       }
-      // read again here, whatever the view said: a live link the app no longer reads still lets its delegates vote, and no other is signed beside it (ADR 0207)
+      // read again here, whatever the view said: a live link the app no longer
+      // reads still lets its delegates vote, and no other is signed beside it
+      // (ADR 0207)
       if (
         plan.steps.some((step) => step.id === "sign-manager-link") &&
         (

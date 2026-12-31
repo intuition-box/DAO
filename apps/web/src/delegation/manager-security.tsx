@@ -53,7 +53,11 @@ const STEP_STATUS = {
   waiting: "to do",
 } as const;
 
-/** "Revoke everything" (ADR 0039), the delegation account's danger zone (ADR 0087): says what stops before the wallet signs and sends, once for every live link the app finds (ADRs 0197, 0206, 0211). */
+/**
+ * "Revoke everything" (ADR 0039), the delegation account's danger zone
+ * (ADR 0087): says what stops before the wallet signs and sends, once for every
+ * live link the app finds (ADRs 0197, 0206, 0211).
+ */
 function RevokeEverythingButton({
   security,
   onRevoked,

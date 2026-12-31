@@ -576,7 +576,10 @@ const lower = (d: Delegation) => {
   };
 };
 
-/** The chain at the network boundary: account reads, the DelegationManager's disabled hashes, and the preflight eth_call. */
+/**
+ * The chain at the network boundary: account reads, the DelegationManager's
+ * disabled hashes, and the preflight eth_call.
+ */
 function chain({
   revert,
   disabled = [],
@@ -856,7 +859,10 @@ describe("revokeManagerLink: the VA disables one manager link, the wallet signin
 });
 
 describe("revokeManagerLinks: revoke everything in one operation of the voting account (ADR 0206)", () => {
-  /** A link signed for an earlier version of the app, QuestVoteEnforcer alone, live beside the accepted one (ADR 0197). */
+  /**
+   * A link signed for an earlier version of the app, QuestVoteEnforcer alone,
+   * live beside the accepted one (ADR 0197).
+   */
   const earlierLink: Delegation = {
     ...managerLink,
     caveats: [managerLink.caveats[0]],
@@ -896,7 +902,8 @@ describe("revokeManagerLinks: revoke everything in one operation of the voting a
     expect(op.sender).toBe(vaA);
     const outer = decodeFunctionData({ abi: accountAbi, data: op.callData });
     expect(outer.functionName).toBe("execute");
-    // all or nothing: one call that reverts reverts the batch, none is tried alone
+    // all or nothing: one call that reverts reverts the batch, none is tried
+    // alone
     expect(outer.args[0]).toBe(ExecutionMode.BatchDefault);
     const calls = decodeBatch(outer.args[1]);
     expect(calls.map(([target, value]) => [target, value])).toEqual([
@@ -1071,7 +1078,8 @@ describe("revokeManagerLinks: revoke everything in one operation of the voting a
         { ...earlierLink, authority: `0x${"aa".repeat(32)}` },
       ]),
     ).rejects.toThrow(/not a manager link/);
-    // a second disable of one hash reverts AlreadyDisabled, and the whole batch with it
+    // a second disable of one hash reverts AlreadyDisabled, and the whole batch
+    // with it
     await expect(refused([managerLink, { ...managerLink }])).rejects.toThrow(
       /twice/,
     );

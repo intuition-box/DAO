@@ -57,7 +57,9 @@ export function Detail({
   );
 }
 
-/** What marks a danger zone, for a modal's first focus to pass it by (ADR 0209). */
+/**
+ * What marks a danger zone, for a modal's first focus to pass it by (ADR 0209).
+ */
 export const DANGER_ZONE_SLOT = "danger-zone";
 
 /** The last part of a card's modal, for an action that cannot be undone: what it does, then the red action. */

@@ -277,7 +277,9 @@ export function AccountSetup({
       </p>
     );
   }
-  // a link the app no longer reads still lets its delegates vote: no other is signed until it is revoked (ADRs 0197, 0207); a wallet whose own link counts is not told to set up again
+  // a link the app no longer reads still lets its delegates vote: no other is
+  // signed until it is revoked (ADRs 0197, 0207); a wallet whose own link
+  // counts is not told to set up again
   if (security.data?.hasEarlierLink && state.managerLink === "missing") {
     return (
       <p role="alert" className="text-sm text-warning">

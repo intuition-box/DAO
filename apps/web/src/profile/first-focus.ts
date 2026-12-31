@@ -1,6 +1,9 @@
 import { DANGER_ZONE_SLOT } from "@intuition-box/ui/modal-layout";
 
-/** The controls a selector can name: the Tab key reaches those of them it is not told to pass by. */
+/**
+ * The controls a selector can name: the Tab key reaches those of them it is not
+ * told to pass by.
+ */
 const CONTROLS =
   'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]';
 

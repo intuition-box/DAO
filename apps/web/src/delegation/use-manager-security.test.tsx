@@ -105,7 +105,10 @@ const OTHER_DEVICE = privateKeyToAccount(
   "0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e",
 ).address;
 
-/** `DeleGatorCore.execute(ModeCode, bytes)`: the batch an account runs (ADR 0206). */
+/**
+ * `DeleGatorCore.execute(ModeCode, bytes)`: the batch an account runs
+ * (ADR 0206).
+ */
 const executeAbi = parseAbi([
   "function execute(bytes32 mode, bytes executionCalldata)",
 ]);
@@ -581,7 +584,10 @@ describe("useManagerSecurity: declare another device’s key lost (ADR 0081)", (
 describe("useManagerSecurity: a manager link signed for an earlier version of the app (ADR 0197)", () => {
   let earlier: SignedDelegation;
 
-  /** What the voting account's operations sent so far call, in order: a batch's calls one by one (ADR 0206). */
+  /**
+   * What the voting account's operations sent so far call, in order: a batch's
+   * calls one by one (ADR 0206).
+   */
   const sentCalls = () =>
     net.sent.flatMap((tx) => {
       if (!tx.data || !isAddressEqual(tx.to, FRAMEWORK.entryPoint)) return [];

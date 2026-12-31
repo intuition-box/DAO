@@ -192,11 +192,11 @@ export function useManagerSecurity() {
 
   /**
    * "Revoke everything" (ADRs 0039, 0060, 0197, 0206): the voting account
-   * disables every live manager link the app finds for the wallet (ADR 0211)
-   * in one operation, the wallet signing, then sending, whatever their number. Every delegation the
-   * wallet gave and every voice entrusted to it stop, those under a link
-   * signed for an earlier version of the app too. The operation is all or
-   * nothing: when it fails, every link is still live.
+   * disables every live manager link the app finds for the wallet (ADR 0211) in
+   * one operation, the wallet signing, then sending, whatever their number.
+   * Every delegation the wallet gave and every voice entrusted to it stop,
+   * those under a link signed for an earlier version of the app too. The
+   * operation is all or nothing: when it fails, every link is still live.
    */
   const revokeEverything = useCallback(async () => {
     const { wallet: owner, client: c, walletClient } = await ready();
@@ -214,7 +214,8 @@ export function useManagerSecurity() {
       submitter: await walletSubmitter(),
     });
     if (!result.ok) throw new Error(`Revoking failed: ${result.message}`);
-    // every link is disabled already, so the readers drop the kept one: failing to forget it changes nothing on chain
+    // every link is disabled already, so the readers drop the kept one: failing
+    // to forget it changes nothing on chain
     await forgetKeptManagerLink(DELEGATION_CHAIN_ID, owner, keys).catch(
       (error: unknown) =>
         logger("Forgetting the revoked manager link failed", error),

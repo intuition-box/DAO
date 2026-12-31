@@ -37,7 +37,10 @@ function Address() {
   return <output>{pathname + hash}</output>;
 }
 
-/** The profile's voting account card, as the page brings it in: the menu's way there. */
+/**
+ * The profile's voting account card, as the page brings it in: the menu's way
+ * there.
+ */
 function VotingAccountCard() {
   const content = useRef<HTMLDivElement>(null);
   useArrival(content);

@@ -215,11 +215,17 @@ export async function revokeManagerLink(
   });
 }
 
-/** How "revoke everything" ended: the links its one operation disabled, or why it disabled none. */
+/**
+ * How "revoke everything" ended: the links its one operation disabled, or why
+ * it disabled none.
+ */
 export type ManagerLinksRevocation =
   | {
       ok: true;
-      /** The hashes the operation disabled; empty when each link was disabled already. */
+      /**
+       * The hashes the operation disabled; empty when each link was disabled
+       * already.
+       */
       revoked: Hex[];
       /** The `handleOps` transaction; null when nothing was left to send. */
       hash: Hex | null;

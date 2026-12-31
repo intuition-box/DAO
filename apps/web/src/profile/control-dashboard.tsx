@@ -48,7 +48,10 @@ import type { AgentHandoff } from "./use-agent-handoff";
 /** The voting account card's element id: the header's low-balance badge links here. */
 export const VOTING_ACCOUNT_ID = "voting-account";
 
-/** The delegation account card's element id: the setup links here while a link it no longer reads is live (ADR 0208). */
+/**
+ * The delegation account card's element id: the setup links here while a link
+ * it no longer reads is live (ADR 0208).
+ */
 export const DELEGATION_ACCOUNT_ID = "delegation-account";
 
 type CardId =
@@ -193,7 +196,8 @@ export function ControlDashboard({
       : "live";
   // a live link, and no delegation account the app reads: one signed for an earlier version of the app, two accepted at once, or one whose delegation account is not deployed (ADR 0197)
   const hasLinkWithoutAccount = !manager && !!security.data?.revocable;
-  // a link signed for an earlier version of the app, live beside the one the app accepts: its delegates still vote with the budget (ADR 0210)
+  // a link signed for an earlier version of the app, live beside the one the
+  // app accepts: its delegates still vote with the budget (ADR 0210)
   const hasEarlierLinkBeside = !!manager && !!security.data?.hasEarlierLink;
   const managerState: CardState =
     recovery?.kind === "taken-over" ||
