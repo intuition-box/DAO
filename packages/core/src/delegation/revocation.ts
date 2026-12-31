@@ -51,7 +51,8 @@ import { deriveVotingAccount, type WalletCall } from "./voting-account";
  *   wallet signs and sends. Every chain through the link stops, and every
  *   delegation naming it as `delegateLink` (ADR 0039).
  * - `revokeManagerLinks` ("revoke everything"): the voting account disables
- *   every live link it gave in one operation (ADR 0206).
+ *   the live links it is given, those the app finds for the wallet (ADR
+ *   0211), in one operation (ADR 0206).
  *
  * `buildRevokeRelayCall` and `buildRevocationUserOp` serve the pre-manager
  * model (spec/plan/quest-delegation.md, ADRs 0004, 0012) until the hooks
@@ -171,10 +172,11 @@ export async function revokeDelegation(
 }
 
 /**
- * "Revoke everything": the wallet's voting account disables its manager link,
- * the wallet signing on the HybridDeleGator domain. Every chain through the
- * link stops, own votes included, and every delegation naming it as
- * `delegateLink` (ADR 0039). The browser key cannot sign it (ADR 0033).
+ * One manager link: the wallet's voting account disables it, the wallet
+ * signing on the HybridDeleGator domain. Every chain through the link stops,
+ * own votes included, and every delegation naming it as `delegateLink` (ADR
+ * 0039). The browser key cannot sign it (ADR 0033). "Revoke everything" sends
+ * this operation when one live link is left (`revokeManagerLinks`, ADR 0206).
  * @returns the operation's outcome and `handleOps` hash, or the preflight's refusal.
  */
 export async function revokeManagerLink(

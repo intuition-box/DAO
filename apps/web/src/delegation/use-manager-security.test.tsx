@@ -739,7 +739,7 @@ describe("useManagerSecurity: a manager link signed for an earlier version of th
       message: /^Revoking failed: /,
     },
   ])(
-    "reads nothing again when the first revocation fails: $failure",
+    "reads nothing again when the revocation fails: $failure",
     async ({ fail, message }) => {
       const { result } = await loaded();
       // every read of the security view asks the node for each key's balance

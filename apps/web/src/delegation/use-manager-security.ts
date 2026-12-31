@@ -192,8 +192,8 @@ export function useManagerSecurity() {
 
   /**
    * "Revoke everything" (ADRs 0039, 0060, 0197, 0206): the voting account
-   * disables every live link the wallet signed from it in one operation, the
-   * wallet signing, then sending, whatever their number. Every delegation the
+   * disables every live manager link the app finds for the wallet (ADR 0211)
+   * in one operation, the wallet signing, then sending, whatever their number. Every delegation the
    * wallet gave and every voice entrusted to it stop, those under a link
    * signed for an earlier version of the app too. The operation is all or
    * nothing: when it fails, every link is still live.

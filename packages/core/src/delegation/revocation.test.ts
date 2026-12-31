@@ -776,7 +776,7 @@ describe("revokeDelegation: a DA disables its delegation or relay, the browser k
   });
 });
 
-describe("revokeManagerLink: revoke everything, the VA disables the manager link, the wallet signing", () => {
+describe("revokeManagerLink: the VA disables one manager link, the wallet signing", () => {
   it("sends the VA’s user operation calling disableDelegation(link), signed on the HybridDeleGator domain, submitted by the wallet", async () => {
     const { client } = chain();
     const { submitter: sub, send } = submitter(A.address);
@@ -887,7 +887,8 @@ describe("revokeManagerLinks: revoke everything in one operation of the voting a
       hash: `0x${"77".repeat(32)}`,
       revoked: [hashOf(managerLink), hashOf(earlierLink)],
     });
-    // two wallet windows whatever the number of links: the signature, then the transaction
+    // two wallet popups whatever the number of links: the signature, then
+    // the transaction
     expect(signs).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledTimes(1);
 
@@ -927,23 +928,23 @@ describe("revokeManagerLinks: revoke everything in one operation of the voting a
     expect(signer).toBe(A.address);
   });
 
-  it("gives each link past the first more call gas", async () => {
-    const one = submitter(A.address);
-    await revokeManagerLinks(chain().client, {
-      chainId: CHAIN,
-      links: [managerLink],
-      wallet: walletOf(A),
-      submitter: one.submitter,
-    });
-    const two = submitter(A.address);
-    await revokeManagerLinks(chain().client, {
-      chainId: CHAIN,
-      links: [managerLink, earlierLink],
-      wallet: walletOf(A),
-      submitter: two.submitter,
-    });
-    expect(callGasOf(sentOp(two.send))).toBeGreaterThan(
-      callGasOf(sentOp(one.send)),
+  it("gives the first link 300,000 call gas and each link past it 100,000 more: 400,000 for two, as the batch ran on 13579", async () => {
+    const thirdLink: Delegation = { ...earlierLink, salt: "0x03" };
+    const callGasFor = async (links: Delegation[]) => {
+      const { submitter: sub, send } = submitter(A.address);
+      await revokeManagerLinks(chain().client, {
+        chainId: CHAIN,
+        links,
+        wallet: walletOf(A),
+        submitter: sub,
+      });
+      return callGasOf(sentOp(send));
+    };
+    expect(await callGasFor([managerLink, earlierLink])).toBe(
+      DISABLE_CALL_GAS + 100_000n,
+    );
+    expect(await callGasFor([managerLink, earlierLink, thirdLink])).toBe(
+      DISABLE_CALL_GAS + 200_000n,
     );
   });
 
