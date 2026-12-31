@@ -33,9 +33,9 @@ the first control after the link, often back at the top of the page.
   - the headings of the docs.
 
   A control keeps its own tabindex.
-- **The focus moves after the current task.** A menu or a dialog that closes as its link is
-  followed gives the focus back to its button first, as the account menu does after "Low delegation
-  budget", and the section then takes it.
+- **The focus moves after the current task,** so a menu or a dialog the link closes cannot take it
+  back: one that unmounts at once gives it back to its button first, one that unmounts after its
+  animation finds it moved. The account menu's "Low delegation budget" is such a link.
 - **The cards a link leads to show a ring:** `focus-visible:ring-3 focus-visible:ring-focus/50`, as
   the profile's tabs show, for every account card. It shows where the browser matches
   `:focus-visible`, as the app's other rings do.
@@ -46,8 +46,8 @@ the first control after the link, often back at the top of the page.
 
 - **`tabIndex={-1}` written on each section and heading:** the docs' headings are Fumadocs', and
   each new section would have to know that an address can name it.
-- **The focus at once, in the effect:** the account menu, closing in the same click, takes it back
-  for its button.
+- **The focus at once, in the effect:** a menu that unmounts at once, closing in the same click,
+  takes it back for its button.
 - **Leave the focus on the link (ADR 0208):** the next Tab starts again from the link.
 
 ## Consequences
