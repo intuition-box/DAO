@@ -13,6 +13,13 @@ describe("loadQuestVoteEnforcer", () => {
     });
   });
 
+  it("ships no mainnet manifest until the enforcer v3 is deployed there, so delegation stays off on 1155 (ADR 0163)", () => {
+    expect(ENFORCER_MANIFESTS[1155]).toBeUndefined();
+    expect(
+      loadQuestVoteEnforcer(1155, "0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e"),
+    ).toEqual({ kind: "not-deployed", chainId: 1155 });
+  });
+
   it("loads the testnet deployment from packages/core/deployments/13579.json", () => {
     const d = loadQuestVoteEnforcer(13579, VAULT);
     expect(d.kind).toBe("deployed");
@@ -34,6 +41,12 @@ describe("loadQuestVoteEnforcer", () => {
       hasDelegationManagerId:
         "0xbc43dff9e1f9a03ac5a2d97fe35794c6178ccc68e240f11645b24a71ba507a87",
     });
+  });
+
+  it("has no DAO level, Timelock or pauser on testnet: its enforcer predates them (ADR 0111)", () => {
+    const d = loadQuestVoteEnforcer(13579, VAULT);
+    if (d.kind !== "deployed") throw new Error(`testnet manifest: ${d.kind}`);
+    expect([d.config.daoId, d.timelock, d.pauser]).toEqual([null, null, null]);
   });
 
   it("refuses the testnet manifest against another vault", () => {

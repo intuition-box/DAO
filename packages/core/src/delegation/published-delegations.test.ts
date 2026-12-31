@@ -116,7 +116,7 @@ describe("readers of chains through the delegation account (ADRs 0041, 0047)", (
         }),
         description: null,
       }));
-      // `(a, has delegation manager, junk)`: anyone can create it, newer than a's real manager link
+      // `(a, has delegation account, junk)`: anyone can create it, newer than a's real manager link
       const junkLinks = Array.from({ length: 300 }, () => ({
         ...world.row(world.publication("manager-link", a, a, a.link), {
           creator: c.wallet,
@@ -361,7 +361,7 @@ describe("readers of chains through the delegation account (ADRs 0041, 0047)", (
       expect(await reader.managerLinksOf(b.wallet)).toEqual([]);
     });
 
-    it("reads only (wallet, has delegation manager, L) of the wallet itself: not delegates to, not another subject (ADR 0053)", async () => {
+    it("reads only (wallet, has delegation account, L) of the wallet itself: not delegates to, not another subject (ADR 0053)", async () => {
       const underDelegatesTo = world.row(
         world.publication("manager-link", a, a, a.link),
         { predicate: world.PREDICATE },
@@ -377,7 +377,7 @@ describe("readers of chains through the delegation account (ADRs 0041, 0047)", (
       expect(await reader.managerLinksOf(b.wallet)).toEqual([]);
     });
 
-    it("reads no manager link where the manifest names no has delegation manager predicate", async () => {
+    it("reads no manager link where the manifest names no has delegation account predicate", async () => {
       const ctx = { ...managerCtx(links()), managerPredicateId: null };
       expect(await managerLinkReader(ctx).managerLinksOf(a.wallet)).toEqual([]);
       const r = world.row(world.publication("delegation", a, b, aToB));

@@ -976,7 +976,7 @@ async function setUp(p: PartyName): Promise<void> {
           capPerQuest: LINK_CAP,
           manager: st.manager,
         });
-        link = await signManagerLink(w, unsigned, CHAIN_ID);
+        link = await signManagerLink(w, unsigned, config);
         popups++;
         break;
       }
@@ -1081,7 +1081,7 @@ async function publishLink(p: PartyName): Promise<void> {
     verdict.ok ? "" : json(verdict.fault),
   );
   if (!predicates.hasDelegationManagerId)
-    throw new Error("The manifest names no has delegation manager predicate");
+    throw new Error("The manifest names no has delegation account predicate");
   const plan = await prepareManagerLinkPublication({
     client,
     pin,
@@ -1277,7 +1277,7 @@ async function setUpFresh(n: number): Promise<void> {
           capPerQuest: LINK_CAP,
           manager: st.manager,
         });
-        link = await signManagerLink(w, unsigned, CHAIN_ID);
+        link = await signManagerLink(w, unsigned, config);
         popups++;
         break;
       }
@@ -2030,7 +2030,7 @@ async function main(): Promise<void> {
             capPerQuest: LINK_CAP,
             manager: v2,
           }),
-          CHAIN_ID,
+          config,
         );
         state.parties.B = {
           ...b,

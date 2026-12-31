@@ -45,7 +45,7 @@ import {
 import { deriveDelegationAccount } from "./delegation-account";
 import { buildDelegation, buildRelay } from "./delegations";
 import { FRAMEWORK } from "./framework";
-import { buildManagerLink } from "./manager-link";
+import { buildManagerLink, frameworkCaveats } from "./manager-link";
 import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
 import {
   buildRevocationUserOp,
@@ -69,6 +69,7 @@ const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
   multivault: "0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91",
   enforcer: "0x5555555555555555555555555555555555555555",
+  daoId: null,
   collectionId: `0x${"c0".repeat(32)}`,
   bestOfId: `0x${"b0".repeat(32)}`,
   startsOnId: `0x${"51".repeat(32)}`,
@@ -546,12 +547,14 @@ const dmDelegation: Delegation = {
   salt: "0x0b",
   signature: `0x${"22".repeat(65)}`,
 };
+/** QuestVoteEnforcer then the framework's three (ADR 0130): disableDelegation takes them all, the hash covers each. */
 const managerLink: Delegation = {
   delegate: DM_A,
   delegator: vaA,
   authority: ROOT_AUTHORITY,
   caveats: [
     { enforcer: CONFIG.enforcer, terms: `0x${"02".repeat(128)}`, args: "0x" },
+    ...frameworkCaveats(CONFIG, A.address),
   ],
   salt: "0x01",
   signature: `0x${"33".repeat(65)}`,

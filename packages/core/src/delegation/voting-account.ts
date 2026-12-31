@@ -33,7 +33,8 @@ export type WalletCall = { to: Address; data?: Hex; value: bigint };
 /**
  * MultiVault v1.1.0 approval type DEPOSIT (NONE 0, DEPOSIT 1, REDEMPTION 2,
  * BOTH 3): the account deposits for the wallet and cannot redeem its shares
- * (`MultiVault_RedeemerNotApproved`), ADR 0012.
+ * (`MultiVault_RedeemerNotApproved`), ADR 0012. The vault takes every type
+ * from 0 to 7; the app asks for 0 and 1 only.
  */
 export const APPROVAL_DEPOSIT = 1;
 /** No approval: the MultiVault refuses the account as sender (`MultiVault_SenderNotApproved`). */
@@ -206,16 +207,76 @@ export async function readVotingAccountState(
       toBlock: "latest",
     }),
   ]);
-  const latest = [...logs]
-    .sort((a, b) =>
-      a.blockNumber === b.blockNumber
-        ? (a.logIndex ?? 0) - (b.logIndex ?? 0)
-        : Number((a.blockNumber ?? 0n) - (b.blockNumber ?? 0n)),
-    )
-    .at(-1);
+  const latest = inChainOrder(logs).at(-1);
   return {
     deployed: !!code && code !== "0x",
     balance,
-    approval: APPROVAL_NAMES[latest?.args.approvalType ?? 0] ?? "none",
+    approval: approvalNamed(latest?.args.approvalType),
   };
+}
+
+/** Logs by their place in the chain, the earliest first. */
+const inChainOrder = <
+  T extends { blockNumber: bigint | null; logIndex: number | null },
+>(
+  logs: readonly T[],
+): T[] =>
+  [...logs].sort((a, b) =>
+    a.blockNumber === b.blockNumber
+      ? (a.logIndex ?? 0) - (b.logIndex ?? 0)
+      : Number((a.blockNumber ?? 0n) - (b.blockNumber ?? 0n)),
+  );
+
+const approvalNamed = (approvalType: number | undefined): Approval =>
+  APPROVAL_NAMES[approvalType ?? 0] ?? "none";
+
+/**
+ * A type as the script names it to a person: the app's word for the four it
+ * knows, the number for the others the vault takes.
+ */
+export const approvalLabel = (approvalType: number): string =>
+  APPROVAL_NAMES[approvalType] ?? `type ${approvalType}`;
+
+/**
+ * An account a receiver named in an approval on the MultiVault, with the type
+ * in force as the vault recorded it: 0 once taken back, and any other value an
+ * approval, whether or not the app has a word for it.
+ */
+export interface VaultApproval {
+  sender: Address;
+  approvalType: number;
+}
+
+/**
+ * Every account `receiver` ever named in an approval on the MultiVault, in the
+ * order it first named them, each with the type in force: the pair's last
+ * `ApprovalTypeUpdated`, since the vault has no getter.
+ *
+ * Scanned from the chain's first block: unlike a voting account's, such an
+ * approval may be older than the enforcer, and counts whatever its age
+ * (ADR 0198). The type is kept as a number and never read through the app's
+ * four names, which would read types 4 to 7 as no approval (ADR 0201). A log
+ * that does not decode is refused, since it could be the approval looked for.
+ */
+export async function readApprovals(
+  client: PublicClient,
+  { receiver, multivault }: { receiver: Address; multivault: Address },
+): Promise<VaultApproval[]> {
+  const logs = await client.getLogs({
+    address: multivault,
+    event: APPROVAL_EVENT,
+    args: { receiver },
+    fromBlock: 0n,
+    toBlock: "latest",
+  });
+  const inForce = new Map<string, VaultApproval>();
+  for (const { args, blockNumber, logIndex } of inChainOrder(logs)) {
+    const { sender, approvalType } = args;
+    if (sender === undefined || approvalType === undefined)
+      throw new Error(
+        `The approval log ${logIndex} of block ${blockNumber} could not be read`,
+      );
+    inForce.set(sender.toLowerCase(), { sender, approvalType });
+  }
+  return [...inForce.values()];
 }

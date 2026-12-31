@@ -54,13 +54,14 @@ export const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
   multivault: "0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91",
   enforcer: "0x5555555555555555555555555555555555555555",
+  daoId: null,
   collectionId: `0x${"c0".repeat(32)}`,
   bestOfId: `0x${"b0".repeat(32)}`,
   startsOnId: `0x${"51".repeat(32)}`,
   endsOnId: `0x${"e0".repeat(32)}`,
 };
 export const PREDICATE: Hex = `0x${"d7".repeat(32)}`;
-/** The `has delegation manager` predicate a manager link is published under (ADR 0053). */
+/** The `has delegation account` predicate a manager link is published under (ADR 0053). */
 export const MANAGER_PREDICATE: Hex = `0x${"a2".repeat(32)}`;
 /** The Quest publisher (ADR 0027): a wallet with no delegation of its own. */
 export const PUBLISHER = getAddress(
@@ -117,7 +118,7 @@ export async function member(index: number): Promise<Member> {
     capPerQuest: parseEther("5"),
     manager,
   });
-  const link = await signManagerLink(walletOf(owner), unsigned, CHAIN);
+  const link = await signManagerLink(walletOf(owner), unsigned, CONFIG);
   const shape = await delegateLinkOf(CONFIG, owner.address, link);
   if (!shape.ok)
     throw new Error(`fixture manager link refused: ${shape.reason}`);
@@ -191,7 +192,7 @@ export const atomOf = (wallet: Address) =>
 
 /**
  * One published triple as the indexer holds it: `(payload, delegates to,
- * account)` for a delegation or relay, `(account, has delegation manager,
+ * account)` for a delegation or relay, `(account, has delegation account,
  * payload)` for a manager link (ADR 0053).
  */
 export type Row = {
@@ -199,7 +200,7 @@ export type Row = {
   createdAt: string;
   creator: Address;
   predicate: Hex;
-  /** The account atom's wallet, the object under `delegates to`, the subject under `has delegation manager`. */
+  /** The account atom's wallet, the object under `delegates to`, the subject under `has delegation account`. */
   account: Address;
   description: string | null;
   /** Wallets holding a position on the triple. */

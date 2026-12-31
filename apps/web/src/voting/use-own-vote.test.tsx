@@ -103,7 +103,7 @@ async function setUp() {
       capPerQuest: MANAGER_LINK_CAP,
       manager,
     }),
-    CHAIN,
+    config,
   );
   await keepManagerLink(CHAIN, OWNER.address, link, memoryKeyStorage());
 }

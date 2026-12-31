@@ -16,6 +16,10 @@ const CANONICAL = {
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
   /** `cast code` on 13579 and 1155 shows the v1.3.0 TimestampEnforcer, 2026-12-06. */
   timestamp: "0x1046bb45C8d673d4ea75321280DB34899413c069",
+  /** The manager link's three after QuestVoteEnforcer (ADR 0130): `cast code` returns the same code at each on 13579 and 1155, 2026-12-22. */
+  allowedTargets: "0x7F20f61b1f09b08D970938F6fa563634d65c4EeB",
+  allowedMethods: "0x2c21fD0Cb9DC8445CB3fb0DC5E7Bb0Aca01842B5",
+  allowedCalldata: "0xc2b0d624c1c4319760C96503BA27C347F3260f55",
 };
 
 describe("framework", () => {
@@ -31,6 +35,12 @@ describe("framework", () => {
 
   it("names the TimestampEnforcer an expiry uses at its canonical address (ADR 0012)", () => {
     expect(FRAMEWORK.enforcers.timestamp).toBe(CANONICAL.timestamp);
+  });
+
+  it("names the three enforcers the manager link carries at their canonical addresses (ADR 0130)", () => {
+    expect(FRAMEWORK.enforcers.allowedTargets).toBe(CANONICAL.allowedTargets);
+    expect(FRAMEWORK.enforcers.allowedMethods).toBe(CANONICAL.allowedMethods);
+    expect(FRAMEWORK.enforcers.allowedCalldata).toBe(CANONICAL.allowedCalldata);
   });
 
   it.each([13579, 1155])(

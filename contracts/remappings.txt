@@ -5,6 +5,7 @@
 @delegation-framework/=dependencies/delegation-framework-1.3.0/src/
 @erc7579/=dependencies/delegation-framework-1.3.0/lib/erc7579-implementation/src/
 @openzeppelin/contracts/=dependencies/delegation-framework-1.3.0/lib/openzeppelin-contracts/contracts/
+@openzeppelin/contracts-upgradeable/=dependencies/@openzeppelin-contracts-upgradeable-5.0.2/
 @solidity-stringutils/=dependencies/delegation-framework-1.3.0/lib/solidity-stringutils/src/
 FreshCryptoLib/=dependencies/delegation-framework-1.3.0/lib/FreshCryptoLib/solidity/src/
 forge-std/=dependencies/forge-std-1.11.0/src/

@@ -165,7 +165,7 @@ beforeEach(async () => {
       capPerQuest: 2n ** 256n - 1n,
       manager,
     }),
-    CHAIN,
+    config,
   );
   await keepManagerLink(CHAIN, OWNER.address, link, memoryKeyStorage());
   await saveManagerKey(CHAIN, OWNER.address, OLD_KEY, memoryKeyStorage());
@@ -184,7 +184,7 @@ beforeEach(async () => {
       capPerQuest: 2n ** 256n - 1n,
       manager: delegateManager,
     }),
-    CHAIN,
+    config,
   );
   const shape = await delegateLinkOf(config, DELEGATE.address, delegateLink);
   if (!shape.ok) throw new Error(shape.reason);

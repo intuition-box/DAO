@@ -5,27 +5,38 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  concat,
   createWalletClient,
   custom,
+  encodeAbiParameters,
+  hashTypedData,
+  hexToBigInt,
+  keccak256,
+  parseAbiParameters,
   parseEther,
   recoverTypedDataAddress,
+  toHex,
+  type Address,
   type Hex,
   type PublicClient,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { deriveDelegationAccount } from "./delegation-account";
+import { expiryCaveat } from "./delegations";
 import { FRAMEWORK } from "./framework";
 import {
   buildManagerLink,
   delegateLinkOf,
+  frameworkCaveats,
   isManagerLinkLive,
   managerLinkHash,
   signManagerLink,
 } from "./manager-link";
 import {
   decodeEnforcerTerms,
+  encodeManagerLinkTerms,
   encodeQuestVoteTerms,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -38,18 +49,38 @@ const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
   multivault: "0xF76d6976DeBFbB012ebc53e925BC4AEFCaA7C6c6",
   enforcer: "0xEF4bf8cD70729BD1121011D25b58830fD52328C6",
+  daoId: null,
   collectionId:
     "0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659",
   bestOfId: `0x${"b0".repeat(32)}`,
   startsOnId: `0x${"51".repeat(32)}`,
   endsOnId: `0x${"e0".repeat(32)}`,
 };
+/** A placeholder DAO level, for a deployment that has one (ADR 0112). */
+const DAO: Hex = `0x${"da".repeat(32)}`;
+
+/**
+ * The three caveats ADR 0130 puts on the manager link after
+ * `QuestVoteEnforcer`, as the ADR writes them: the framework v1.3.0
+ * enforcers at their canonical addresses, and the selectors of `deposit` and
+ * `depositBatch`.
+ */
+const ADR_0130 = {
+  allowedTargets: "0x7F20f61b1f09b08D970938F6fa563634d65c4EeB",
+  allowedMethods: "0x2c21fD0Cb9DC8445CB3fb0DC5E7Bb0Aca01842B5",
+  allowedCalldata: "0xc2b0d624c1c4319760C96503BA27C347F3260f55",
+  methods: "0x2fb1d270dea9423a",
+} as const;
+
+/** `AllowedCalldataEnforcer`'s terms: the start, 4, as a 32-byte word, then the wallet as a 32-byte word. */
+const receiverTerms = (wallet: Address): Hex =>
+  `0x${"00".repeat(31)}04${"00".repeat(12)}${wallet.slice(2).toLowerCase()}`;
 
 /**
  * The manager link of trust-testing-account1 the stress test signed on 13579
- * (scratchpad st-state.json, user 1). Its hash is `getDelegationHash` read
- * from the DelegationManager on 13579, and it is not disabled
- * (`disabledDelegations`), 2026-12-08.
+ * (scratchpad st-state.json, user 1), with `QuestVoteEnforcer` alone, before
+ * ADR 0130. Its hash is `getDelegationHash` read from the DelegationManager on
+ * 13579, and it is not disabled (`disabledDelegations`), 2026-12-08.
  */
 const REFERENCE = {
   wallet: "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74",
@@ -62,6 +93,89 @@ const REFERENCE = {
   hash: "0xf3c6d55e0aa50436c6c4d7c9a944315b88a81b92204e23a43d68d8985379ffd2",
 } as const;
 
+/** The reference link as it was signed: its one caveat, written out. */
+const referenceLink: Delegation = {
+  delegate: REFERENCE.manager,
+  delegator: REFERENCE.votingAccount,
+  authority: ROOT_AUTHORITY,
+  caveats: [
+    {
+      enforcer: CONFIG.enforcer,
+      terms: encodeManagerLinkTerms({
+        wallet: REFERENCE.wallet,
+        domainId: CONFIG.collectionId,
+        capPerQuest: REFERENCE.capPerQuest,
+        manager: REFERENCE.manager,
+      }),
+      args: "0x",
+    },
+  ],
+  salt: REFERENCE.salt,
+  signature: "0x",
+};
+
+/** The framework v1.3.0's typehashes (`utils/Constants.sol`). */
+const CAVEAT_TYPEHASH = keccak256(
+  toHex("Caveat(address enforcer,bytes terms)"),
+);
+const DELEGATION_TYPEHASH = keccak256(
+  toHex(
+    "Delegation(address delegate,address delegator,bytes32 authority,Caveat[] caveats,uint256 salt)Caveat(address enforcer,bytes terms)",
+  ),
+);
+const EIP712_DOMAIN_TYPEHASH = keccak256(
+  toHex(
+    "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
+  ),
+);
+
+/** `EncoderLib._getDelegationHash` of the framework v1.3.0, written out: the hash the DelegationManager disables and chains name. */
+const frameworkHash = (delegation: Delegation): Hex => {
+  const caveatHashes = delegation.caveats.map((caveat) =>
+    keccak256(
+      encodeAbiParameters(parseAbiParameters("bytes32, address, bytes32"), [
+        CAVEAT_TYPEHASH,
+        caveat.enforcer,
+        keccak256(caveat.terms),
+      ]),
+    ),
+  );
+  return keccak256(
+    encodeAbiParameters(
+      parseAbiParameters(
+        "bytes32, address, address, bytes32, bytes32, uint256",
+      ),
+      [
+        DELEGATION_TYPEHASH,
+        delegation.delegate,
+        delegation.delegator,
+        delegation.authority,
+        keccak256(concat(caveatHashes)),
+        hexToBigInt(delegation.salt),
+      ],
+    ),
+  );
+};
+
+/** The digest the DelegationManager checks a signature against (`getDelegationHash` on its EIP-712 domain). */
+const frameworkDigest = (delegation: Delegation): Hex => {
+  const domainSeparator = keccak256(
+    encodeAbiParameters(
+      parseAbiParameters("bytes32, bytes32, bytes32, uint256, address"),
+      [
+        EIP712_DOMAIN_TYPEHASH,
+        keccak256(toHex("DelegationManager")),
+        keccak256(toHex("1")),
+        BigInt(CHAIN),
+        FRAMEWORK.delegationManager,
+      ],
+    ),
+  );
+  return keccak256(
+    concat(["0x1901", domainSeparator, frameworkHash(delegation)]),
+  );
+};
+
 // Throwaway key, used only to sign typed data offline in this test.
 const OWNER = privateKeyToAccount(
   "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
@@ -69,6 +183,8 @@ const OWNER = privateKeyToAccount(
 const OTHER = privateKeyToAccount(
   "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a",
 );
+/** A MultiVault the chain's configuration does not name. */
+const OTHER_VAULT: Address = "0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91";
 
 const walletOf = (account: typeof OWNER) =>
   createWalletClient({
@@ -90,6 +206,90 @@ async function ownerLink(salt?: Hex): Promise<Delegation> {
   });
 }
 
+/**
+ * The owner's manager link with the caveats after `QuestVoteEnforcer` other
+ * than the framework's three for its wallet and the chain's MultiVault, in
+ * their order (ADR 0130), by what is wrong.
+ */
+function withoutTheBounds(link: Delegation): [string, Delegation][] {
+  const [questVote, targets, methods, calldata] = link.caveats;
+  const expiry = expiryCaveat(1_900_000_000n);
+  const variants: Record<string, Delegation["caveats"]> = {
+    "QuestVoteEnforcer alone, as signed before ADR 0130": [questVote],
+    "no AllowedTargets": [questVote, methods, calldata],
+    "no AllowedMethods": [questVote, targets, calldata],
+    "no AllowedCalldata": [questVote, targets, methods],
+    "out of order": [questVote, methods, targets, calldata],
+    "an expiry in place of AllowedCalldata": [
+      questVote,
+      targets,
+      methods,
+      expiry,
+    ],
+    "another MultiVault": [
+      questVote,
+      { ...targets, terms: OTHER_VAULT.toLowerCase() as Hex }, // an address's 20 bytes, as hex
+      methods,
+      calldata,
+    ],
+    "a second target": [
+      questVote,
+      { ...targets, terms: concat([targets.terms, OTHER_VAULT]) },
+      methods,
+      calldata,
+    ],
+    "deposit alone": [
+      questVote,
+      targets,
+      { ...methods, terms: "0x2fb1d270" },
+      calldata,
+    ],
+    "depositBatch then deposit": [
+      questVote,
+      targets,
+      { ...methods, terms: "0xdea9423a2fb1d270" },
+      calldata,
+    ],
+    // `redeem(address,bytes32,uint256,uint256,uint256)`
+    "redeem allowed too": [
+      questVote,
+      targets,
+      { ...methods, terms: concat([methods.terms, "0xa814c1fe"]) },
+      calldata,
+    ],
+    "another receiver": [
+      questVote,
+      targets,
+      methods,
+      { ...calldata, terms: receiverTerms(OTHER.address) },
+    ],
+    "the receiver read at another offset": [
+      questVote,
+      targets,
+      methods,
+      {
+        ...calldata,
+        terms: encodeAbiParameters(parseAbiParameters("uint256, address"), [
+          36n,
+          OWNER.address,
+        ]),
+      },
+    ],
+    "AllowedTargets at another address": [
+      questVote,
+      { ...targets, enforcer: FRAMEWORK.enforcers.redeemer },
+      methods,
+      calldata,
+    ],
+    "an extra caveat": [questVote, targets, methods, calldata, expiry],
+    "AllowedCalldata twice": [questVote, targets, methods, calldata, calldata],
+  };
+  return Object.entries(variants).map(([label, caveats]) => [
+    label,
+    { ...link, caveats },
+  ]);
+}
+
 describe("buildManagerLink", () => {
   it("goes from the wallet’s voting account to its DA, the DA named by the terms (ADR 0033)", async () => {
     const dm = await deriveDelegationAccount(CHAIN, OWNER.address);
@@ -100,7 +300,6 @@ describe("buildManagerLink", () => {
     expect(link.delegate).toBe(dm.address);
     expect(link.authority).toBe(ROOT_AUTHORITY);
     expect(link.signature).toBe("0x");
-    expect(link.caveats).toHaveLength(1);
     const [caveat] = link.caveats;
     expect(caveat.enforcer).toBe(CONFIG.enforcer);
     expect(caveat.args).toBe("0x");
@@ -116,6 +315,47 @@ describe("buildManagerLink", () => {
     expect(terms?.kind === "manager-link" && terms.manager).toBe(link.delegate);
   });
 
+  it("carries, after QuestVoteEnforcer, the framework’s three caveats that bound every vote: the MultiVault, deposit and depositBatch, the wallet as receiver (ADR 0130)", async () => {
+    const link = await ownerLink();
+    expect(link.caveats.map((c) => c.enforcer)).toEqual([
+      CONFIG.enforcer,
+      ADR_0130.allowedTargets,
+      ADR_0130.allowedMethods,
+      ADR_0130.allowedCalldata,
+    ]);
+    const [, targets, methods, calldata] = link.caveats;
+    expect(targets.terms).toBe(CONFIG.multivault.toLowerCase());
+    expect(methods.terms).toBe(ADR_0130.methods);
+    expect(calldata.terms).toBe(receiverTerms(OWNER.address));
+    expect(link.caveats.map((c) => c.args)).toEqual(["0x", "0x", "0x", "0x"]);
+  });
+
+  it("names the chain’s MultiVault and the link’s wallet in the three: they are frameworkCaveats", async () => {
+    const link = await ownerLink();
+    expect(link.caveats.slice(1)).toEqual(
+      frameworkCaveats(CONFIG, OWNER.address),
+    );
+    expect(
+      frameworkCaveats({ multivault: OTHER_VAULT }, OTHER.address),
+    ).toEqual([
+      {
+        enforcer: ADR_0130.allowedTargets,
+        terms: OTHER_VAULT.toLowerCase(),
+        args: "0x",
+      },
+      {
+        enforcer: ADR_0130.allowedMethods,
+        terms: ADR_0130.methods,
+        args: "0x",
+      },
+      {
+        enforcer: ADR_0130.allowedCalldata,
+        terms: receiverTerms(OTHER.address),
+        args: "0x",
+      },
+    ]);
+  });
+
   it("names a DA of a later version the same way (ADR 0036)", async () => {
     const v2 = await deriveDelegationAccount(CHAIN, OWNER.address, 2);
     const link = await buildManagerLink({
@@ -129,17 +369,22 @@ describe("buildManagerLink", () => {
     expect(terms?.kind === "manager-link" && terms.manager).toBe(v2.address);
   });
 
-  it("rebuilds the reference link of 13579 to the hash the DelegationManager computes", async () => {
+  it("names the DAO where the deployment has a DAO level, so the member’s own votes reach every domain (ADR 0152)", async () => {
     const link = await buildManagerLink({
-      config: CONFIG,
-      wallet: REFERENCE.wallet,
-      capPerQuest: REFERENCE.capPerQuest,
-      manager: await deriveDelegationAccount(CHAIN, REFERENCE.wallet),
-      salt: REFERENCE.salt,
+      config: { ...CONFIG, daoId: DAO },
+      wallet: OWNER.address,
+      capPerQuest: 1n,
+      manager: await deriveDelegationAccount(CHAIN, OWNER.address),
     });
-    expect(link.delegator).toBe(REFERENCE.votingAccount);
-    expect(link.delegate).toBe(REFERENCE.manager);
-    expect(managerLinkHash(link)).toBe(REFERENCE.hash);
+    const terms = decodeEnforcerTerms(link.caveats[0].terms);
+    expect(terms?.kind === "manager-link" && terms.domainId).toBe(DAO);
+  });
+
+  it("names the collection where the deployment has no DAO level (ADR 0152)", async () => {
+    const terms = decodeEnforcerTerms((await ownerLink()).caveats[0].terms);
+    expect(terms?.kind === "manager-link" && terms.domainId).toBe(
+      CONFIG.collectionId,
+    );
   });
 
   it("draws a fresh salt for each link when none is given", async () => {
@@ -173,16 +418,33 @@ describe("buildManagerLink", () => {
 describe("managerLinkHash", () => {
   it("is the SDK’s off-chain delegation hash, signed or not", async () => {
     const link = await ownerLink();
-    const signed = await signManagerLink(walletOf(OWNER), link, CHAIN);
+    const signed = await signManagerLink(walletOf(OWNER), link, CONFIG);
     expect(managerLinkHash(link)).toBe(getDelegationHashOffchain(link));
     expect(managerLinkHash(signed)).toBe(managerLinkHash(link));
+  });
+
+  it("is the hash the DelegationManager computed for the reference link of 13579", () => {
+    expect(managerLinkHash(referenceLink)).toBe(REFERENCE.hash);
+    expect(frameworkHash(referenceLink)).toBe(REFERENCE.hash);
+  });
+
+  it("hashes the four caveats in their order, as the framework’s EncoderLib does (ADR 0130)", async () => {
+    const link = await ownerLink(`0x${"5a".repeat(32)}`);
+    expect(managerLinkHash(link)).toBe(frameworkHash(link));
+    const [questVote, targets, methods, calldata] = link.caveats;
+    expect(
+      managerLinkHash({
+        ...link,
+        caveats: [questVote, methods, targets, calldata],
+      }),
+    ).not.toBe(managerLinkHash(link));
   });
 });
 
 describe("signManagerLink", () => {
   it("signs the DelegationManager’s EIP-712 payload with the wallet, which the VA checks by ERC-1271", async () => {
     const link = await ownerLink();
-    const signed = await signManagerLink(walletOf(OWNER), link, CHAIN);
+    const signed = await signManagerLink(walletOf(OWNER), link, CONFIG);
     expect(signed.hash).toBe(managerLinkHash(link));
     const signer = await recoverTypedDataAddress({
       ...delegationTypedData(link, CHAIN),
@@ -191,16 +453,16 @@ describe("signManagerLink", () => {
     expect(signer).toBe(OWNER.address);
   });
 
+  it("signs, for the four caveats, the digest the DelegationManager checks (ADR 0130)", async () => {
+    const link = await ownerLink();
+    expect(hashTypedData(delegationTypedData(link, CHAIN))).toBe(
+      frameworkDigest(link),
+    );
+  });
+
   it("produces the payload the reference link was signed over on 13579", async () => {
-    const link = await buildManagerLink({
-      config: CONFIG,
-      wallet: REFERENCE.wallet,
-      capPerQuest: REFERENCE.capPerQuest,
-      manager: await deriveDelegationAccount(CHAIN, REFERENCE.wallet),
-      salt: REFERENCE.salt,
-    });
     const signer = await recoverTypedDataAddress({
-      ...delegationTypedData(link, CHAIN),
+      ...delegationTypedData(referenceLink, CHAIN),
       signature: REFERENCE.signature,
     });
     expect(signer).toBe(REFERENCE.wallet);
@@ -208,21 +470,83 @@ describe("signManagerLink", () => {
 
   it("refuses a wallet other than the one the terms name", async () => {
     const link = await ownerLink();
-    await expect(signManagerLink(walletOf(OTHER), link, CHAIN)).rejects.toThrow(
-      /wallet/,
-    );
+    await expect(
+      signManagerLink(walletOf(OTHER), link, CONFIG),
+    ).rejects.toThrow(/wallet/);
+  });
+
+  it("refuses a link whose first caveat is not this deployment’s QuestVoteEnforcer with manager-link terms", async () => {
+    const link = await ownerLink();
+    const [questVote, ...bounds] = link.caveats;
+    const forged: Delegation[] = [
+      { ...link, caveats: [] },
+      {
+        ...link,
+        caveats: [
+          {
+            ...questVote,
+            enforcer: "0x6666666666666666666666666666666666666666",
+          },
+          ...bounds,
+        ],
+      },
+      {
+        ...link,
+        caveats: [
+          {
+            ...questVote,
+            terms: encodeQuestVoteTerms({
+              wallet: OWNER.address,
+              domainId: CONFIG.collectionId,
+              capPerQuest: 1n,
+            }),
+          },
+          ...bounds,
+        ],
+      },
+      { ...link, caveats: [...bounds, questVote] },
+    ];
+    for (const candidate of forged) {
+      await expect(
+        signManagerLink(walletOf(OWNER), candidate, CONFIG),
+      ).rejects.toThrow(/Only a manager link/);
+    }
+  });
+
+  it("refuses a link without exactly the framework’s three caveats after QuestVoteEnforcer (ADR 0130)", async () => {
+    for (const [label, candidate] of withoutTheBounds(await ownerLink())) {
+      await expect(
+        signManagerLink(walletOf(OWNER), candidate, CONFIG),
+        label,
+      ).rejects.toThrow(/framework’s three caveats/);
+    }
+  });
+
+  it("refuses a link built for another MultiVault than the chain’s", async () => {
+    const elsewhere = await buildManagerLink({
+      config: { ...CONFIG, multivault: OTHER_VAULT },
+      wallet: OWNER.address,
+      capPerQuest: 1n,
+      manager: await deriveDelegationAccount(CHAIN, OWNER.address),
+    });
+    await expect(
+      signManagerLink(walletOf(OWNER), elsewhere, CONFIG),
+    ).rejects.toThrow(/framework’s three caveats/);
   });
 });
 
 describe("delegateLinkOf", () => {
+  let link: Delegation;
+  beforeAll(async () => {
+    link = await ownerLink();
+  });
+
   it("brands the hash of a delegate’s full manager link", async () => {
-    const link = await ownerLink();
     const result = await delegateLinkOf(CONFIG, OWNER.address, link);
     expect(result).toEqual({ ok: true, delegateLink: managerLinkHash(link) });
   });
 
   it("rejects a link whose delegator is not the wallet’s voting account", async () => {
-    const link = await ownerLink();
     const dm = await deriveDelegationAccount(CHAIN, OWNER.address);
     const other = await deriveVotingAccount(CHAIN, OTHER.address);
     for (const delegator of [dm.address, other.address]) {
@@ -235,7 +559,6 @@ describe("delegateLinkOf", () => {
   });
 
   it("rejects a link whose delegate is not the delegation account its terms name", async () => {
-    const link = await ownerLink();
     const elsewhere = await deriveDelegationAccount(CHAIN, OWNER.address, 2);
     const result = await delegateLinkOf(CONFIG, OWNER.address, {
       ...link,
@@ -245,14 +568,12 @@ describe("delegateLinkOf", () => {
   });
 
   it("rejects a link of another wallet", async () => {
-    const link = await ownerLink();
     const result = await delegateLinkOf(CONFIG, OTHER.address, link);
     expect(result).toEqual({ ok: false, reason: "wrong-wallet" });
   });
 
   it("rejects what is not a manager link", async () => {
-    const link = await ownerLink();
-    const [caveat] = link.caveats;
+    const [questVote, ...bounds] = link.caveats;
     const delegationTerms = encodeQuestVoteTerms({
       wallet: OWNER.address,
       domainId: CONFIG.collectionId,
@@ -261,12 +582,18 @@ describe("delegateLinkOf", () => {
     const forged: Delegation[] = [
       { ...link, authority: `0x${"01".repeat(32)}` },
       { ...link, caveats: [] },
-      { ...link, caveats: [caveat, caveat] },
       {
         ...link,
-        caveats: [{ ...caveat, enforcer: FRAMEWORK.enforcers.timestamp }],
+        caveats: [
+          { ...questVote, enforcer: FRAMEWORK.enforcers.timestamp },
+          ...bounds,
+        ],
       },
-      { ...link, caveats: [{ ...caveat, terms: delegationTerms }] },
+      {
+        ...link,
+        caveats: [{ ...questVote, terms: delegationTerms }, ...bounds],
+      },
+      { ...link, caveats: [...bounds, questVote] },
     ];
     for (const candidate of forged) {
       expect(await delegateLinkOf(CONFIG, OWNER.address, candidate)).toEqual({
@@ -274,6 +601,37 @@ describe("delegateLinkOf", () => {
         reason: "not-a-manager-link",
       });
     }
+  });
+
+  it("rejects a manager link without exactly the framework’s three caveats after QuestVoteEnforcer (ADR 0130)", async () => {
+    for (const [label, candidate] of withoutTheBounds(link)) {
+      expect(
+        await delegateLinkOf(CONFIG, OWNER.address, candidate),
+        label,
+      ).toEqual({ ok: false, reason: "framework-caveats" });
+    }
+  });
+
+  it("rejects the reference link of 13579, signed with QuestVoteEnforcer alone before ADR 0130", async () => {
+    expect(
+      await delegateLinkOf(CONFIG, REFERENCE.wallet, {
+        ...referenceLink,
+        signature: REFERENCE.signature,
+      }),
+    ).toEqual({ ok: false, reason: "framework-caveats" });
+  });
+
+  it("rejects a manager link the chain’s MultiVault is not named in", async () => {
+    const elsewhere = await buildManagerLink({
+      config: { ...CONFIG, multivault: OTHER_VAULT },
+      wallet: OWNER.address,
+      capPerQuest: 1n,
+      manager: await deriveDelegationAccount(CHAIN, OWNER.address),
+    });
+    expect(await delegateLinkOf(CONFIG, OWNER.address, elsewhere)).toEqual({
+      ok: false,
+      reason: "framework-caveats",
+    });
   });
 });
 

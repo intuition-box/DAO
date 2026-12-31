@@ -17,6 +17,7 @@ import {
   type CounterStake,
   type Side,
 } from "./counter-stake";
+import { coversQuest } from "./delegation-domain";
 import { windowStatus, type DelegationWindow } from "./delegation-window";
 import { expiryOf, validAfterOf } from "./delegations";
 import { FRAMEWORK } from "./framework";
@@ -211,20 +212,17 @@ function delegateLinksOf(
 }
 
 /**
- * Whether `questId` is in the link's domain: the collection (depth 0) or the
- * quest itself (depth 1). No other domain passes, as in the enforcer: anyone
- * can create `(quest, best of, domain)` (spec ADR 0031).
+ * Whether `questId` is in the link's domain: the DAO, the collection or the
+ * quest itself (`coversQuest`). No other domain passes, as in the enforcer:
+ * anyone can create `(quest, best of, domain)` (spec ADRs 0031, 0112).
  */
 function inDomain(
   config: QuestVoteEnforcerConfig,
   questId: Hex,
   link: Delegation,
 ): boolean {
-  const domainId = linkTerms(link, config)?.domainId.toLowerCase();
-  return (
-    domainId === config.collectionId.toLowerCase() ||
-    domainId === questId.toLowerCase()
-  );
+  const domainId = linkTerms(link, config)?.domainId;
+  return domainId !== undefined && coversQuest(config, domainId, questId);
 }
 
 /** The first reason a chain cannot be used on the quest now, from chain state; null when it can. */

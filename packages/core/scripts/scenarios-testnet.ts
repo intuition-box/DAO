@@ -1035,7 +1035,7 @@ const linksWithState = {
 };
 
 /**
- * Publishes `link` as `(wallet, has delegation manager, L)` from the wallet
+ * Publishes `link` as `(wallet, has delegation account, L)` from the wallet
  * (ADR 0053), with `(wallet, has voting account, VA)`, after the Quest
  * publisher's checks, and waits for the indexer to serve it.
  */
@@ -1063,7 +1063,7 @@ async function publishManagerLink(
     verdict.ok ? "" : json(verdict.fault),
   );
   if (!predicates.hasDelegationManagerId)
-    throw new Error("The manifest names no has delegation manager predicate");
+    throw new Error("The manifest names no has delegation account predicate");
   if (DRY) throw new DrySkip(`wallet ${m.n}: pin and publish its manager link`);
   const prepared = await prepareManagerLinkPublication({
     client,
@@ -1203,7 +1203,7 @@ async function setUp(
             capPerQuest: linkCap,
             manager: st.manager,
           }),
-          CHAIN_ID,
+          config,
         );
         break;
       case "forward-budget":
@@ -3345,7 +3345,7 @@ async function main(): Promise<void> {
             capPerQuest: LINK_CAP,
             manager: v3,
           }),
-          CHAIN_ID,
+          config,
         );
         m = await relink(2, linkV3);
       }
@@ -3421,7 +3421,7 @@ async function main(): Promise<void> {
               capPerQuest: LINK_CAP,
               manager: v2,
             }),
-            CHAIN_ID,
+            config,
           ),
         );
       if (!(await isDisabled(client, hashOf(second)))) {
