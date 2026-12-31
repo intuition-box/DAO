@@ -53,7 +53,9 @@ describe("LowBalanceBadge", () => {
 
   it("gives the focus to the voting account card it leads to (ADR 0214)", async () => {
     show();
-    fireEvent.click(screen.getByRole("link", { name: "Low delegation budget" }));
+    fireEvent.click(
+      screen.getByRole("link", { name: "Low delegation budget" }),
+    );
     const card = screen.getByRole("region", { name: "Voting account" });
     await waitFor(() => expect(document.activeElement).toBe(card));
   });

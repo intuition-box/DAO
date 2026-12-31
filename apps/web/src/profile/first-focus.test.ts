@@ -29,9 +29,7 @@ describe("firstFocus: where a card's modal puts the focus as it opens (ADR 0209)
     const popup = popupWith(
       `${dangerZone("<button>Revoke everything</button>")}<button>Close</button>`,
     );
-    expect(firstFocus(popup)).toBe(
-      popup.querySelector("section + button"),
-    );
+    expect(firstFocus(popup)).toBe(popup.querySelector("section + button"));
   });
 
   it("is the popup itself when nothing outside the danger zone takes the focus, never the danger zone's action", () => {
@@ -43,7 +41,9 @@ describe("firstFocus: where a card's modal puts the focus as it opens (ADR 0209)
     const popup = popupWith(
       `<a href="/docs" tabindex="-1">Docs</a><div hidden><button>Hidden</button></div><div inert><button>Inert</button></div><button disabled>Disabled</button><button>Close</button>`,
     );
-    expect(firstFocus(popup)?.textContent).toBe("Close");
+    const close = popup.lastElementChild;
+    expect(close?.textContent).toBe("Close");
+    expect(firstFocus(popup)).toBe(close);
   });
 
   it("counts a summary, which the Tab key reaches", () => {
