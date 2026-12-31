@@ -19,6 +19,7 @@ import {
   type SetupState,
   type SetupStepId,
 } from "@intuition-box/core/delegation/account-setup";
+import { liveLinksOf } from "@intuition-box/core/delegation/active-manager";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import {
   buildManagerLink,
@@ -152,6 +153,7 @@ export function useAccountSetup() {
     scanFrom,
     keys,
     managerLinks,
+    everyManagerLink,
     ready,
     send,
     runAccountOp,
@@ -295,6 +297,23 @@ export function useAccountSetup() {
             : "Two live manager links name your wallet: revoke everything, then set up again",
         );
       }
+      // read again here, whatever the view said: a live link the app no longer reads still lets its delegates vote, and no other is signed beside it (ADR 0207)
+      if (
+        plan.steps.some((step) => step.id === "sign-manager-link") &&
+        (
+          await liveLinksOf(
+            {
+              config: ctx.config,
+              client: ctx.client,
+              links: await everyManagerLink(),
+            },
+            owner,
+          )
+        ).length > 0
+      )
+        throw new Error(
+          "A manager link you signed for an earlier version of the app is still live: revoke everything on your profile’s delegation account card, then set up again",
+        );
       const steps = sequenceOf(
         plan,
         await loadKeptManagerLink(DELEGATION_CHAIN_ID, owner, keys),
@@ -444,6 +463,7 @@ export function useAccountSetup() {
     [
       ready,
       context,
+      everyManagerLink,
       keys,
       refresh,
       keySubmitter,

@@ -48,6 +48,9 @@ import type { AgentHandoff } from "./use-agent-handoff";
 /** The voting account card's element id: the header's low-balance badge links here. */
 export const VOTING_ACCOUNT_ID = "voting-account";
 
+/** The delegation account card's element id: the setup links here while a link it no longer reads is live (ADR 0208). */
+export const DELEGATION_ACCOUNT_ID = "delegation-account";
+
 type CardId =
   | "wallet"
   | "browser"
@@ -602,6 +605,7 @@ export function ControlDashboard({
           </span>
 
           <AccountCard
+            id={DELEGATION_ACCOUNT_ID}
             title="Delegation account"
             emphasis={emphasis("manager")}
             onPoint={point("manager")}

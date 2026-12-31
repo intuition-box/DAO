@@ -697,6 +697,13 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
     expect(dialog.queryByRole("region", { name: "Go to" })).toBeNull();
   });
 
+  it("is the place the setup links to (ADR 0208)", () => {
+    render_({ ready: false, recovery: "not-set-up", revocable: true });
+    expect(document.getElementById("delegation-account")).toBe(
+      card("Delegation account"),
+    );
+  });
+
   it("offers “Revoke everything” when two live manager links name the wallet, as the setup asks", () => {
     render_({ ready: false, recovery: "ambiguous-manager-link" });
     expect(

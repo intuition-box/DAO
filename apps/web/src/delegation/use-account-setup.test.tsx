@@ -1,7 +1,9 @@
 import { deriveDelegationAccount } from "@intuition-box/core/delegation/delegation-account";
+import { loadQuestVoteEnforcer } from "@intuition-box/core/delegation/deployments";
 import { FRAMEWORK } from "@intuition-box/core/delegation/framework";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import { loadKeptManagerLink } from "@intuition-box/core/delegation/manager-link-store";
+import { encodeManagerPublication } from "@intuition-box/core/delegation/publication";
 import {
   decodeEnforcerTerms,
   TREE_TERMS_LENGTH,
@@ -17,6 +19,7 @@ import {
   resetNet,
   type Sent,
 } from "@intuition-box/core/test/fake-network";
+import { earlierManagerLink } from "@intuition-box/core/test/older-terms";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import {
   decodeFunctionData,
@@ -301,6 +304,53 @@ describe("useAccountSetup: the one-time setup in one guided sequence (ADRs 0042,
       );
     });
     expect(net.sent).toHaveLength(sent);
+  });
+
+  it("signs no new manager link while one signed for an earlier version is live: the run stops before its first step (ADR 0207)", async () => {
+    const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
+    if (deployment.kind !== "deployed")
+      throw new Error("the 13579 manifest is the fixture");
+    const earlier = await earlierManagerLink(deployment.config, OWNER, dm);
+    net.managerLinkRows.push({
+      creator: OWNER.address,
+      description: encodeManagerPublication({
+        chainId: CHAIN,
+        kind: "manager-link",
+        from: OWNER.address,
+        to: OWNER.address,
+        delegation: earlier,
+      }).description,
+    });
+    const { result } = await loaded();
+    await expect(result.current.run({ amounts: AMOUNTS })).rejects.toThrow(
+      "A manager link you signed for an earlier version of the app is still live: revoke everything on your profile’s delegation account card, then set up again",
+    );
+    expect(net.sent).toEqual([]);
+    expect(await storedKey()).toBeNull();
+  });
+
+  it("runs once that earlier link is revoked", async () => {
+    const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
+    if (deployment.kind !== "deployed")
+      throw new Error("the 13579 manifest is the fixture");
+    const earlier = await earlierManagerLink(deployment.config, OWNER, dm);
+    net.managerLinkRows.push({
+      creator: OWNER.address,
+      description: encodeManagerPublication({
+        chainId: CHAIN,
+        kind: "manager-link",
+        from: OWNER.address,
+        to: OWNER.address,
+        delegation: earlier,
+      }).description,
+    });
+    net.disabled.add(earlier.hash.toLowerCase());
+    const { result } = await loaded();
+    await act(() => result.current.run({ amounts: AMOUNTS }));
+    expect(
+      (await loadKeptManagerLink(CHAIN, OWNER.address, memoryKeyStorage()))
+        ?.published,
+    ).toBe(true);
   });
 
   it("tops up the key from the wallet: one transfer", async () => {
