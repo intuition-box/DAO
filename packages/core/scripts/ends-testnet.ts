@@ -106,6 +106,7 @@ import { multivaultV2Abi } from "../src/intuition/abi";
 import {
   CHAIN_ID,
   DrySkip,
+  appFetch,
   assertTestnet,
   cliFlags,
   client,
@@ -359,25 +360,6 @@ async function owsSignsAs(
 }
 
 /**
- * The browser's `fetch` of the app's routes, sent to `--app` with the wallet
- * cookie the app sets on connect.
- */
-function appFetch(wallet: Address): typeof fetch {
-  const base = APP_URL;
-  if (!base) throw new Error("--app is required to ask the Quest publisher");
-  const call = (input: RequestInfo | URL, init?: RequestInit) =>
-    fetch(new URL(input instanceof Request ? input.url : input, base), {
-      ...init,
-      headers: {
-        ...Object.fromEntries(new Headers(init?.headers)),
-        cookie: `bp-wallet=${wallet}`,
-      },
-    });
-  // the publisher client only calls it, never `fetch.preconnect`
-  return call as typeof fetch;
-}
-
-/**
  * The hooks' order (ADR 0027): the publisher's own check, then the Quest
  * publisher, then the signer's wallet when the publisher is not available.
  */
@@ -394,7 +376,7 @@ async function publish(
   );
   if (DRY) throw new DrySkip(`${what}: its publication`);
   const asked = APP_URL
-    ? await askPublisher(publication, appFetch(m.wallet))
+    ? await askPublisher(publication, appFetch(APP_URL, m.wallet))
     : ({ kind: "unavailable" } as const);
   if (asked.kind === "refused")
     throw new Error(
@@ -805,7 +787,7 @@ await step(
     if (APP_URL) {
       // an unreadable payload is refused before any chain read: 400 with a
       // publisher, 503 without one
-      const res = await appFetch(M(OWNER).wallet)(
+      const res = await appFetch(APP_URL, M(OWNER).wallet)(
         "/resources/publish-delegation",
         {
           method: "POST",
