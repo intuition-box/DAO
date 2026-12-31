@@ -41,15 +41,22 @@ import { freshSalt } from "./signing";
  * `maxDepthFor` gives and a zero snapshot root (ADR 0159). The standard
  * `TimestampEnforcer` is its expiry: the app ends every delegation and relay
  * it signs a year after the signature (`delegationEndsAt`, ADR 0205), and a
- * link signed with none lasts until it is revoked. A redemption runs every caveat
- * of every link, so a relay can narrow what its parent allows, never widen it.
+ * link signed with none lasts until it is revoked. A redemption runs every
+ * caveat of every link, so a relay can narrow what its parent allows, never
+ * widen it.
  * Each link is signed by its delegator's browser key (`signDelegationWithKey`).
  */
 
-/** How long a delegation or a relay the app signs lasts: a year, in seconds (ADR 0205). */
+/**
+ * How long a delegation or a relay the app signs lasts: a year, in seconds
+ * (ADR 0205).
+ */
 export const DELEGATION_LIFETIME = 365n * 86_400n;
 
-/** The second a delegation or a relay signed at `signedAt` ends, on the chain's clock, as `TimestampEnforcer` reads it (ADR 0205). */
+/**
+ * The second a delegation or a relay signed at `signedAt` ends, on the
+ * chain's clock, as `TimestampEnforcer` reads it (ADR 0205).
+ */
 export const delegationEndsAt = (signedAt: bigint): bigint =>
   signedAt + DELEGATION_LIFETIME;
 
@@ -92,7 +99,10 @@ export function expiryOf(delegation: Delegation): bigint | null {
   return before === 0n ? null : before;
 }
 
-/** Whether `delegation` has ended at `now`: `TimestampEnforcer` allows it while `now < expiresAt`, and one without an end never ends. */
+/**
+ * Whether `delegation` has ended at `now`: `TimestampEnforcer` allows it while
+ * `now < expiresAt`, and one without an end never ends.
+ */
 export function hasEnded(delegation: Delegation, now: bigint): boolean {
   const end = expiryOf(delegation);
   return end !== null && now >= end;
@@ -162,7 +172,10 @@ function caveatsOf(
 type ExpiryAndCap = {
   /** The most TRUST, in wei, one vote through it deposits on a quest. */
   capPerQuest: bigint;
-  /** Unix seconds: the app gives `delegationEndsAt` (ADR 0205); none signs no expiry, as the follow keeps for a link that had none. */
+  /**
+   * Unix seconds: the app gives `delegationEndsAt` (ADR 0205). None signs no
+   * expiry, as the follow keeps for a link that had none.
+   */
   expiresAt?: bigint;
 };
 
@@ -238,7 +251,10 @@ type RelayNarrowing = {
   domainId?: Hex;
   /** Defaults to the parent's; never above it. */
   capPerQuest?: bigint;
-  /** Unix seconds: the app gives `delegationEndsAt` (ADR 0205); none signs no expiry, as the follow keeps for a link that had none. */
+  /**
+   * Unix seconds: the app gives `delegationEndsAt` (ADR 0205). None signs no
+   * expiry, as the follow keeps for a link that had none.
+   */
   expiresAt?: bigint;
 };
 

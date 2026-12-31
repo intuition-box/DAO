@@ -72,7 +72,10 @@ const config: QuestVoteEnforcerConfig = deployment.config;
 const DAO_LEVEL = config.daoId;
 if (!DAO_LEVEL) throw new Error("the testnet manifest names its DAO level");
 const QUEST = `0x${"0a".repeat(32)}` as const;
-/** A year, in seconds: how long a delegation or a relay the app signs lasts (ADR 0205). */
+/**
+ * How long a delegation or a relay the app signs lasts, in seconds
+ * (ADR 0205).
+ */
 const YEAR = 31_536_000n;
 
 /** The Quest publisher's answer to each request; unset, it is unreachable and the wallet publishes. */

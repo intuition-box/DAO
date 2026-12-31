@@ -203,6 +203,7 @@ export function resetNet(wallet: Address | undefined) {
     callError: null,
     sent: [],
     pinned: [],
+    block: 1_800_000_000n,
     stored: new Map<string, string>(),
     signers: {},
     managerLinkRows: [],

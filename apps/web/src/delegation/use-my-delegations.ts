@@ -137,7 +137,7 @@ export type RelayLine = {
 
 export type GivenDelegation = CurrentDelegation & {
   delegation: SignedDelegation;
-  /** When it ends, in unix seconds (ADR 0205); null for one signed without an end. */
+  /** When it ends, in unix seconds (ADR 0205); null for one with no end. */
   expiresAt: bigint | null;
   relays: RelayLine[];
   /** Its published claim: the Quest publisher withdraws from it once revoked (ADR 0027). */
@@ -198,7 +198,10 @@ function chainClock(client: PublicClient): () => Promise<bigint> {
   return () => (read ??= client.getBlock().then((block) => block.timestamp));
 }
 
-/** The publications that still count: past its end a link of a chain makes `TimestampEnforcer` refuse it (ADR 0205). */
+/**
+ * The publications that still count: past its end, a link of a chain makes
+ * `TimestampEnforcer` refuse it (ADR 0205).
+ */
 async function inForce(
   published: ManagerPublishedDelegation[],
   now: () => Promise<bigint>,
@@ -742,7 +745,8 @@ export function useMyDelegations() {
       )
         throw new Error("Nothing changed.");
       await requireFloat(side, plan.revoke.length + plan.revokeRelays.length);
-      // every delegation and relay this save signs ends a year later, on the chain's clock (ADR 0205)
+      // every delegation and relay this save signs ends a year later, on the
+      // chain's clock (ADR 0205)
       const expiresAt = delegationEndsAt(
         (await side.client.getBlock()).timestamp,
       );
@@ -858,7 +862,8 @@ export function useMyDelegations() {
         await requireReadableTerms(side.client, ctx.config, side.link);
       await requireFloat(side, plan.revoke.length);
       const voices = query.data?.kind === "found" ? query.data.voices : [];
-      // each relay ends a year after it is signed, on the chain's clock (ADR 0205)
+      // each relay ends a year after it is signed, on the chain's clock
+      // (ADR 0205)
       const expiresAt = delegationEndsAt(
         (await side.client.getBlock()).timestamp,
       );

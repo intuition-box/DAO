@@ -188,6 +188,7 @@ describe("MyDelegates: when a delegation ends (ADR 0205)", () => {
 
   it("lists the day it ends among the rules of each delegation the save signs", async () => {
     const save = vi.fn<() => Promise<unknown>>(() => new Promise(() => {}));
+    // the empty hook with a save that never settles: same shape, another mock
     render(<MyDelegates hook={{ ...hook, save } as typeof hook} {...props} />);
     add(B);
     fireEvent.change(screen.getByLabelText(/Total per quest/), {
