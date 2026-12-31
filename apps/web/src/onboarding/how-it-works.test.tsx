@@ -66,12 +66,49 @@ describe("the explanation, while it plays", () => {
       expect(title()).not.toBe(now);
     }
   }, 15_000);
-
   it("stays where it is once paused", () => {
     open();
     const first = title();
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     wait(120);
+    expect(title()).toBe(first);
+  });
+
+  it("resumes the last screen without restarting when paused", () => {
+    open();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /The quest: The last word is yours/i,
+      }),
+    );
+
+    const last = title();
+    expect(last).toBe("The last word is yours, within limits you set");
+
+    wait(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+
+    expect(title()).toBe(last);
+  });
+  it("restarts from the beginning after the final screen finishes", () => {
+    open();
+    const first = title();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /The quest: The last word is yours/i,
+      }),
+    );
+
+    expect(title()).toBe("The last word is yours, within limits you set");
+
+    wait(60);
+
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+
     expect(title()).toBe(first);
   });
 });
