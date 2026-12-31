@@ -68,7 +68,11 @@ type Ows = {
   ): {
     id: string;
     name: string;
-    accounts: Array<{ chainId: string; address: string }>;
+    accounts: Array<{
+      chainId: string;
+      address: string;
+      derivationPath: string;
+    }>;
   };
   signAndSend(
     wallet: string,
@@ -121,7 +125,19 @@ type Signer = {
   token: string | null;
   vaultPath: string | null;
   address: Address;
+  /** The HD index of the wallet's EVM account, which OWS signs at. */
+  index: number;
 };
+
+/**
+ * The last segment of an EVM derivation path, null when it is no plain index.
+ * Wallets can share one seed and OWS signs at index 0 unless told, so a wallet
+ * at another index would sign as another address.
+ */
+function hdIndex(derivationPath: string): number | null {
+  const last = derivationPath.split("/").pop() ?? "";
+  return /^\d+$/.test(last) ? Number(last) : null;
+}
 
 /** The OWS wallet the server signs with: configured, and the one the manifest names. */
 function signer(publisher: Address): Signer {
@@ -157,11 +173,23 @@ function signer(publisher: Address): Signer {
       503,
     );
   }
+  const index = hdIndex(account.derivationPath);
+  if (index === null) {
+    console.error(
+      "[publisher] the OWS wallet’s EVM derivation path ends in no index",
+      account.derivationPath,
+    );
+    throw new PublisherError(
+      "The Quest publisher’s wallet is unavailable.",
+      503,
+    );
+  }
   return {
     wallet,
     token: process.env.QUEST_PUBLISHER_OWS_TOKEN || null,
     vaultPath,
     address: getAddress(account.address),
+    index,
   };
 }
 
@@ -201,7 +229,7 @@ function send(s: Signer, call: Call): Promise<Hex> {
       caip2(),
       tx,
       s.token,
-      null,
+      s.index,
       rpc,
       s.vaultPath,
     );

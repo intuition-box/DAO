@@ -57,6 +57,10 @@ const state = vi.hoisted(() => ({
   sent: [] as string[],
   pinned: [] as string[],
   owsAddress: "0x0bCA5Bd498d089e4585c6e2D02dD73AAaE28A234",
+  /** The derivation path the OWS vault gives the wallet's EVM account. */
+  owsPath: "m/44'/60'/0'/0/0",
+  /** The HD index each `signAndSend` was given, in order. */
+  signedAt: [] as (number | null | undefined)[],
   /** The publisher's shares per triple id (lowercase). */
   shares: {} as Record<string, bigint>,
 }));
@@ -96,10 +100,23 @@ vi.mock("node:module", () => ({
     getWallet: () => ({
       id: "w",
       name: "publisher",
-      accounts: [{ chainId: "eip155:13579", address: state.owsAddress }],
+      accounts: [
+        {
+          chainId: "eip155:13579",
+          address: state.owsAddress,
+          derivationPath: state.owsPath,
+        },
+      ],
     }),
-    signAndSend: (_wallet: string, _chain: string, txHex: string) => {
+    signAndSend: (
+      _wallet: string,
+      _chain: string,
+      txHex: string,
+      _passphrase?: string | null,
+      index?: number | null,
+    ) => {
       state.sent.push(txHex);
+      state.signedAt.push(index);
       return { txHash: keccak256(txHex as Hex) }; // the serialized transaction is hex
     },
   }),
@@ -255,6 +272,8 @@ beforeEach(() => {
   state.sent = [];
   state.pinned = [];
   state.owsAddress = world.PUBLISHER;
+  state.owsPath = "m/44'/60'/0'/0/0";
+  state.signedAt = [];
   state.shares = {};
 });
 afterEach(() => {
@@ -528,6 +547,28 @@ describe("publishThroughManager: unavailable is not a refusal (ADR 0027)", () =>
     await expect(
       publishThroughManager(payload(linkOf(a)), a.wallet),
     ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("throws a 503 PublisherError, and sends nothing, when the wallet’s derivation path ends in no index", async () => {
+    setup();
+    state.owsPath = "";
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(
+      publishThroughManager(payload(linkOf(a)), a.wallet),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(state.sent).toEqual([]);
+  });
+});
+
+describe("publishThroughManager: the OWS wallet signs at its own HD index", () => {
+  // wallets can share one seed, and OWS signs at index 0 unless told
+  it("passes the last segment of its EVM derivation path to every transaction", async () => {
+    setup();
+    state.owsPath = "m/44'/60'/0'/0/10";
+    const outcome = await publishThroughManager(payload(linkOf(a)), a.wallet);
+    if (!outcome.ok) throw new Error(outcome.message);
+    expect(state.sent.length).toBeGreaterThan(0);
+    expect(state.signedAt).toEqual(state.sent.map(() => 10));
   });
 });
 

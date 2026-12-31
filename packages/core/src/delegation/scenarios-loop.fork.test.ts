@@ -9,7 +9,7 @@ import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
  * DelegationAccount, EntryPoint and DeleGators. Every call is built by the
  * app's services; nothing here hand-builds calldata.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8573 --fork-block-number 9950000
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8573 --fork-block-number 10630000
  *   FORK_RPC_URL=http://127.0.0.1:8573 bunx vitest run scenarios-loop.fork
  *
  * The fork's clock is set inside the quests' delegation windows first, so the
@@ -42,6 +42,7 @@ import { INTUITION_NETWORKS, intuitionTestnet } from "../intuition/network";
 import { matchDelegatedCasts } from "../quests/resolution";
 import { readDelegationEvents } from "../quests/resolution-reads";
 import type { ScheduleCandidate } from "../quests/schedule";
+import { scheduleOnFork } from "../test/fork-schedule";
 import {
   buildAddSignerUserOp,
   buildSetupCall,
@@ -124,6 +125,9 @@ type Quest = {
  * Quests of the collection and two entries each, `(entry, best of, quest)`
  * term ids and schedule timestamps from 13579's indexer on 2026-12-08
  * (scratchpad q-entries-out.json). E2E, Y and Z share one schedule; W has its own.
+ * The admin 0x0478…0F74 withdrew E2E's, Y's and Z's at block 9953419, and
+ * filed none of them under the quests: the suite schedules and files them on
+ * its fork.
  */
 const QUESTS = {
   E2E: {
@@ -239,7 +243,6 @@ describe.skipIf(!RPC)(
     let client: PublicClient;
     let anvil: ReturnType<typeof createTestClient>;
     let config: QuestVoteEnforcerConfig;
-    let deployBlock: bigint;
     let startBlock: bigint;
     let curveId: bigint;
     const windows = new Map<Hex, DelegationWindow & { kind: "scheduled" }>();
@@ -300,7 +303,6 @@ describe.skipIf(!RPC)(
       client,
       keys,
       links,
-      fromBlock: deployBlock,
     });
 
     /** A fresh wallet through `planSetup`'s steps, as the app runs them. */
@@ -727,7 +729,15 @@ describe.skipIf(!RPC)(
       if (deployment.kind !== "deployed")
         throw new Error(`No QuestVoteEnforcer on 13579: ${deployment.kind}`);
       config = deployment.config;
-      deployBlock = deployment.deployBlock;
+      for (const quest of Object.values(QUESTS))
+        await scheduleOnFork(client, anvil, {
+          transport: transport(),
+          config,
+          admin: SCHEDULE_ADMINS[0],
+          questId: quest.id,
+          startsOn: quest.startsOn,
+          endsOn: quest.endsOn,
+        });
       startBlock = await client.getBlockNumber();
       ({ defaultCurveId: curveId } = await client.readContract({
         address: config.multivault,

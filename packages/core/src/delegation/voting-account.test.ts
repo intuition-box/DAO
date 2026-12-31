@@ -34,8 +34,10 @@ const OTHER: Address = "0x2222222222222222222222222222222222222222";
 const MULTIVAULT: Address = "0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91";
 const CHAIN = 13579;
 const VA: Address = "0x3333333333333333333333333333333333333333";
-/** A scan start block (the first enforcer's deployment): no voting account of ours was approved before it. */
-const START = 9_564_199n;
+/** `deployments/13579.json`'s `deployBlock`: v3's deployment. */
+const ENFORCER_DEPLOYED = 10_620_761n;
+/** The latest block of the mocked chain, where a scan that names no first block starts. */
+const LATEST = 10_638_018n;
 
 describe("deriveVotingAccount", () => {
   it("gives each wallet one deterministic address", async () => {
@@ -169,24 +171,34 @@ describe("buildWithdrawBudgetUserOp", () => {
   });
 });
 
-/** A public client mocked at the network boundary: code, balance, logs. */
+/**
+ * A public client mocked at the network boundary: code, balance, logs. The
+ * approvals sit at `firstBlock` and the blocks after it, and a scan returns
+ * those in its range, from the latest block when it names no first block, as
+ * a node does.
+ */
 function mockClient({
   code,
   balance,
   approvals,
+  firstBlock = 1n,
 }: {
   code: `0x${string}` | undefined;
   balance: bigint;
   approvals: number[];
+  firstBlock?: bigint;
 }) {
-  const getLogs = vi.fn<() => Promise<unknown[]>>(async () =>
-    approvals.map((approvalType, i) => ({
-      blockNumber: BigInt(i + 1),
-      logIndex: 0,
-      data: encodeAbiParameters([{ type: "uint8" }], [approvalType]),
-      topics: [],
-      args: { approvalType },
-    })),
+  const getLogs = vi.fn<(scan: { fromBlock?: bigint }) => Promise<unknown[]>>(
+    async ({ fromBlock = LATEST }) =>
+      approvals
+        .map((approvalType, i) => ({
+          blockNumber: firstBlock + BigInt(i),
+          logIndex: 0,
+          data: encodeAbiParameters([{ type: "uint8" }], [approvalType]),
+          topics: [],
+          args: { approvalType },
+        }))
+        .filter(({ blockNumber }) => blockNumber >= fromBlock),
   );
   return {
     client: {
@@ -233,7 +245,6 @@ describe("readVotingAccountState", () => {
       wallet: WALLET,
       votingAccount: VA,
       multivault: MULTIVAULT,
-      fromBlock: START,
     });
     expect(state).toEqual({ deployed: false, balance: 0n, approval: "none" });
   });
@@ -248,7 +259,6 @@ describe("readVotingAccountState", () => {
       wallet: WALLET,
       votingAccount: VA,
       multivault: MULTIVAULT,
-      fromBlock: START,
     });
     expect(state).toEqual({
       deployed: true,
@@ -259,9 +269,26 @@ describe("readVotingAccountState", () => {
       expect.objectContaining({
         address: MULTIVAULT,
         args: { sender: VA, receiver: WALLET },
-        fromBlock: START,
+        fromBlock: 0n,
+        toBlock: "latest",
       }),
     );
+  });
+
+  it("counts an approval older than the enforcer's deployment", async () => {
+    const { client } = mockClient({
+      code: "0x60",
+      balance: parseEther("1"),
+      approvals: [1],
+      firstBlock: ENFORCER_DEPLOYED - 1n,
+    });
+    const state = await readVotingAccountState(client, {
+      wallet: WALLET,
+      votingAccount: VA,
+      multivault: MULTIVAULT,
+    });
+    expect(state.approval).toBe("deposit");
+    expect(setupStep(state)).toBe("ready");
   });
 
   it("treats the latest approval as the one in force, and names each type", async () => {
@@ -280,7 +307,6 @@ describe("readVotingAccountState", () => {
         wallet: WALLET,
         votingAccount: VA,
         multivault: MULTIVAULT,
-        fromBlock: START,
       });
       expect(state.approval).toBe(approval);
     }

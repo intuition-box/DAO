@@ -236,15 +236,15 @@ Each deployment is recorded in a manifest inside the app: `packages/core/deploym
 
 The app validates these fields and refuses a manifest that fails:
 
-| Field                                                | Meaning                                                                               |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `chainId`                                            | Must equal the chain in the file name.                                                |
-| `multivault`                                         | Must equal the app's MultiVault for that chain.                                       |
-| `questVoteEnforcer`                                  | The deployed enforcer.                                                                |
-| `collectionId`, `bestOfId`, `startsOnId`, `endsOnId` | Four of the ids the enforcer pins; it also pins `is subdomain of` and the DAO triple. |
-| `deployBlock`                                        | The block of the deployment. Log scans start there.                                   |
-| `publisher`                                          | Optional. The Quest publisher's wallet on that chain.                                 |
-| `admins`                                             | Optional. The admins listed at deployment. A vote's path is tried with them.          |
+| Field                                                | Meaning                                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `chainId`                                            | Must equal the chain in the file name.                                                            |
+| `multivault`                                         | Must equal the app's MultiVault for that chain.                                                   |
+| `questVoteEnforcer`                                  | The deployed enforcer.                                                                            |
+| `collectionId`, `bestOfId`, `startsOnId`, `endsOnId` | Four of the ids the enforcer pins; it also pins `is subdomain of` and the DAO triple.             |
+| `deployBlock`                                        | The block of the deployment. Log scans start there, except the MultiVault's approvals (ADR 0215). |
+| `publisher`                                          | Optional. The Quest publisher's wallet on that chain.                                             |
+| `admins`                                             | Optional. The admins listed at deployment. A vote's path is tried with them.                      |
 
 The file also records the owner, the deployment transaction, the window offsets in seconds, and the predicate atoms the delegation account uses (`hasVotingAccountId`, `hasDelegationManagerId`).
 

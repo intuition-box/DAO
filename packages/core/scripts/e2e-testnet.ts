@@ -931,7 +931,6 @@ async function setUp(p: PartyName): Promise<void> {
     client,
     keys,
     links,
-    fromBlock: deployBlock,
   };
   const plan = planSetup(
     await readSetupState(ctx, address),
@@ -1204,7 +1203,6 @@ async function setUpFresh(n: number): Promise<void> {
     client,
     keys,
     links,
-    fromBlock: deployBlock,
   };
   const plan = planSetup(
     await readSetupState(ctx, address),

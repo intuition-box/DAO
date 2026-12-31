@@ -143,10 +143,10 @@ They all sit under the key `DELEGATION_KEY`, so one call to `refresh()` refetche
 </Accordion>
 </Accordions>
 
-| Rule                                 | Detail                                                                                                                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Log scans never start at block 0     | They start at the enforcer's deployment block, the `deployBlock` field of the manifest in `packages/core/deployments` (ADR 0019).                                         |
-| Protocol values are never hard-coded | `readProtocolConfig` reads the atom cost, the triple cost, the default curve and the minimum deposit from the MultiVault. `useProtocolConfig` caches them for 10 minutes. |
+| Rule                                               | Detail                                                                                                                                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Log scans start at the enforcer's deployment block | The `deployBlock` field of the manifest in `packages/core/deployments` (ADR 0019). The MultiVault's approvals are read from block 0, since an approval outlives the enforcer it was given under (ADRs 0198, 0215). |
+| Protocol values are never hard-coded               | `readProtocolConfig` reads the atom cost, the triple cost, the default curve and the minimum deposit from the MultiVault. `useProtocolConfig` caches them for 10 minutes.                                          |
 
 ## Atlas attestations, on both networks
 
