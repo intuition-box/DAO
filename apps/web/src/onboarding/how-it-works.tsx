@@ -803,9 +803,18 @@ export function HowItWorks({ onDone }: { onDone: () => void }) {
   const go = (to: number, startInto = 0) =>
     setPlace((p) => ({ beat: to, into: startInto, seek: p.seek + 1 }));
   // a beat played to its end gives way to the next; the last one stops
-  const onEnd = () => (last ? setPlaying(false) : go(at + 1));
+  const onEnd = () => {
+    if (last) {
+      go(at, 1);
+      setPlaying(false);
+    } else {
+      go(at + 1);
+    }
+  };
+
   const onToggle = () => {
-    if (!playing && last) go(0);
+    // Restart only after the final beat has finished.
+    if (!playing && last && into === 1) go(0);
     setPlaying(!playing);
   };
   const next = () => go(screenStart(beat.screen + 1));
