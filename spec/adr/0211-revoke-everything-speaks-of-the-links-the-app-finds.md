@@ -2,7 +2,7 @@
 
 **Status:** Accepted (user, 2026-12-31): the danger zone says "every live manager link the app
 finds for your wallet", and the docs say which links the app does not find. The sentences are
-Claude's, reported to the user
+Claude's, approved by the user the same day
 **Date:** 2026-12-31
 **Supersedes in part:** 0197 (the danger zone says "every live manager link your wallet signed")
 **Follows:** 0197 (the candidates and the links it does not find), 0204 (13579 no longer reads the

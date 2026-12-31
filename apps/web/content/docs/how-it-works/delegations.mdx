@@ -376,7 +376,7 @@ Revocation is the framework's own: the delegator calls `disableDelegation`, and 
 
 - **Who signs:** the wallet, through the voting account: one signature and one transaction, whatever the number of live manager links.
 - **Effect:** every live manager link the app finds for the wallet is disabled, whatever its terms, a link signed for an earlier version of the app included, in one operation that disables them all or none. Every chain rooted at this owner stops, and every voice delegated to this owner stops too.
-- **Which links:** a delegation with no parent that the wallet signed from its voting account and that is not disabled, found among the manager links published for the wallet and the one this browser keeps. A link that only another browser keeps, or that another server published, is not found, nor on testnet one published under `has delegation manager` that this browser does not keep.
+- **Which links:** a delegation with no parent that the wallet signed from its voting account and that is not disabled, found among the manager links published for the wallet and the one this browser keeps. The app does not find a link that only another browser keeps, one signed outside the app and never published, one another server published, one the Quest publisher published and no longer holds a position on, nor on testnet one published under `has delegation manager` that this browser does not keep.
 
 </Tab>
 </Tabs>

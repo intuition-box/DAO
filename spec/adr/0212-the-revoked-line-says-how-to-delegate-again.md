@@ -1,7 +1,7 @@
 # 0212. The "Revoked" line says how to delegate again
 
 **Status:** Accepted (user, 2026-12-31): after "Revoked", one sentence names the next step. Its
-words are Claude's, reported to the user
+words are Claude's, approved by the user the same day
 **Date:** 2026-12-31
 **Supersedes in part:** 0197 (the "Revoked" line does not name the next step)
 **Follows:** 0197 (the line takes the focus of the button it replaced)

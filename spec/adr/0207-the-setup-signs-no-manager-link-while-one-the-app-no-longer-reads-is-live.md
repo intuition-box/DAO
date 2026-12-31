@@ -2,7 +2,8 @@
 
 **Status:** Accepted (user, 2026-12-31): the setup is blocked while a link signed for an earlier
 version of the app is still live. That the block stands where the setup would sign a new link, and
-that a run reads the live links again before its first step, are Claude's, reported to the user
+that a run reads the live links again before its first step, are Claude's, approved by the user the
+same day
 **Date:** 2026-12-31
 **Supersedes in part:** 0197 (the setup "stays open under that sentence" until the user answers
 whether it is blocked)
@@ -45,7 +46,7 @@ revokes everything, in one operation (ADR 0206), then sets up again.
 
 ## Consequences
 
-- A member with an earlier link revokes everything, two wallet windows, then sets up.
+- A member with an earlier link revokes everything, two wallet popups, then sets up.
 - A run that would sign a link reads the published links once more, as the security view reads
   them (ADR 0197), then checks each candidate's signature and reads its `disabledDelegations`.
 - The setup the vote's dialog shows says the same and leads to the profile.

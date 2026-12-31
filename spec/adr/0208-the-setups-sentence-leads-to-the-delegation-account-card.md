@@ -2,7 +2,7 @@
 
 **Status:** Accepted (user, 2026-12-31): "Revoke everything" stays on the profile's delegation
 account card, and the setup's sentence names that place, with a link. The words and the card's
-anchor are Claude's, reported to the user
+anchor are Claude's, approved by the user the same day
 **Date:** 2026-12-31
 **Supersedes in part:** 0197 ("the control sits on the delegation account card alone, and the
 sentence names no place")
@@ -29,8 +29,9 @@ modal, and the setup also shows in the vote's dialog, away from the profile.
 
 - **The control in the setup, under the sentence:** the danger zone in two places, and its text
   speaks of the card (ADR 0197).
-- **A link that also opens the card's modal:** a modal opened by an address, which no page of the
-  app does.
+- **A link that also opens the card's modal:** the profile's cards keep their modal's state in the
+  page, and the address opens none of them, as `?new=` opens the composer. The link would add that
+  address, and land the member one key from "Revoke everything" before the card's note says why.
 
 ## Consequences
 

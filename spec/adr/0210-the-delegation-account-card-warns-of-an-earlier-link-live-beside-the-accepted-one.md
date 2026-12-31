@@ -3,7 +3,7 @@
 **Status:** Accepted (user, 2026-12-31): the card warns a member who set up again while a link
 signed for an earlier version of the app is still live, with a sentence that says why. The user
 kept ADR 0197's note for an accepted link whose delegation account is not deployed. The sentence
-and its place among the card's notes are Claude's, reported to the user
+and its place among the card's notes are Claude's, approved by the user the same day
 **Date:** 2026-12-31
 **Supersedes in part:** 0197 (the card "does not" ask for attention, "and only the danger zone says
 so")

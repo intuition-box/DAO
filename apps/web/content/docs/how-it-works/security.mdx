@@ -269,12 +269,12 @@ The agent key is a plain key in the agent's wallet (OWS), on the member's comput
 
 ### How the owner stops it
 
-| The key has                                   | Answer                                                                              | Cost                                                                        |
-| --------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Agent links in force                          | "Stop the agent": the agent delegation account disables them                        | One wallet signature, one wallet transaction                                |
-| Ceilings                                      | "Remove the agent": the wallet disables each ceiling, and every link under it stops | One wallet transaction per ceiling                                          |
-| A gas refill                                  | Revoked with the skill, in a terminal. The profile does not show it.                | See the skill                                                               |
-| A seat among the delegation account's signers | "Remove my agent as a signer"; "Revoke everything" when the signers changed         | One wallet signature; two popups per live manager link to revoke everything |
+| The key has                                   | Answer                                                                              | Cost                                                          |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Agent links in force                          | "Stop the agent": the agent delegation account disables them                        | One wallet signature, one wallet transaction                  |
+| Ceilings                                      | "Remove the agent": the wallet disables each ceiling, and every link under it stops | One wallet transaction per ceiling                            |
+| A gas refill                                  | Revoked with the skill, in a terminal. The profile does not show it.                | See the skill                                                 |
+| A seat among the delegation account's signers | "Remove my agent as a signer"; "Revoke everything" when the signers changed         | One wallet signature; at most two popups to revoke everything |
 
 <Callout type="warn">
   Not proven on a live network: "Stop the agent", "Remove the agent" and the
