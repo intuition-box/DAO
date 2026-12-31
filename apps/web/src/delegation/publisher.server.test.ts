@@ -1,4 +1,9 @@
 import {
+  delegationEndsAt,
+  expiryOf,
+} from "@intuition-box/core/delegation/delegations";
+import {
+  decodeManagerPublication,
   encodeManagerPublication,
   type ManagerPublication,
 } from "@intuition-box/core/delegation/publication";
@@ -412,6 +417,40 @@ describe("publishThroughManager: a delegation or relay", () => {
       });
       expect(outcome.result.accountLinks).toEqual([]);
     }
+  });
+
+  it("publishes a delegation and a relay that each end a year after they are signed, and pins each end as signed (ADR 0205)", async () => {
+    const end = delegationEndsAt(1_800_000_000n);
+    const given = await world.delegate(a, b, { expiresAt: end });
+    setup({ rows: [linkRow(a)] });
+    const first = await publishThroughManager(
+      payload(world.publication("delegation", a, b, given)),
+      a.wallet,
+    );
+    if (!first.ok) throw new Error(first.message);
+    // signed an hour later, the relay ends an hour after the voice it passes on
+    const relayEnd = delegationEndsAt(1_800_003_600n);
+    const passed = await world.relay(b, given, c, { expiresAt: relayEnd });
+    setup({
+      rows: [
+        linkRow(a),
+        world.row(world.publication("delegation", a, b, given), {
+          creator: world.PUBLISHER,
+          holders: [world.PUBLISHER],
+        }),
+      ],
+    });
+    const second = await publishThroughManager(
+      payload(world.publication("relay", b, c, passed)),
+      b.wallet,
+    );
+    if (!second.ok) throw new Error(second.message);
+    expect(
+      state.pinned.map((description) => {
+        const pinned = decodeManagerPublication(description);
+        return pinned && expiryOf(pinned.delegation);
+      }),
+    ).toEqual([end, relayEnd]);
   });
 
   it("refuses a version-1 payload as unreadable (ADR 0047), and anything else that is not a v2 payload", async () => {
