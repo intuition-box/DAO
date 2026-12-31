@@ -405,7 +405,10 @@ export async function resolveDelegatesTo(
 
 const previewAbi = parseAbi([
   "function previewAtomCreate(bytes32 termId, uint256 assets) view returns (uint256 shares, uint256 assetsAfterFixedFees, uint256 assetsAfterFees)",
-  "function previewTripleCreate(bytes32 termId, uint256 assets) view returns (uint256 shares, uint256 assetsAfterFixedFees, uint256 assetsAfterFees)",
+  // The deployed MultiVault, on 1155 and on 13579, previews a triple from its
+  // three atoms: it has no (termId, assets) form, and a call to that form
+  // reverts with no data.
+  "function previewTripleCreate(bytes32 subjectId, bytes32 predicateId, bytes32 objectId, uint256 assets) view returns (uint256 shares, uint256 assetsAfterFixedFees, uint256 assetsAfterFees)",
 ]);
 
 /** What each publishing call creates, in the order of `calls`. */
@@ -552,7 +555,7 @@ async function prepareClaim(
     await client.readContract({
       ...preview,
       functionName: "previewTripleCreate",
-      args: [tripleId, tripleCost + stake],
+      args: [subjectId, predicateId, objectId, tripleCost + stake],
     });
   }
 
@@ -696,7 +699,12 @@ export async function prepareAccountLinks({
     await client.readContract({
       ...preview,
       functionName: "previewTripleCreate",
-      args: [tripleIds[i], tripleCost + stake],
+      args: [
+        idOf(triples[i].subject),
+        triples[i].predicateId,
+        idOf(triples[i].object),
+        tripleCost + stake,
+      ],
     });
   }
 

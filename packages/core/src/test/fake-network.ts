@@ -496,7 +496,11 @@ export const fakeClient = {
       case "getTripleCost":
         return 10n ** 15n;
       case "previewAtomCreate":
+        return [1n, 1n, 1n];
       case "previewTripleCreate":
+        // The deployed MultiVault takes the triple's three atoms and the
+        // assets, and reverts on the old (termId, assets) form.
+        if (args.length !== 4) throw new Error("execution reverted");
         return [1n, 1n, 1n];
       default:
         throw new Error(`unexpected read ${r.functionName}`);

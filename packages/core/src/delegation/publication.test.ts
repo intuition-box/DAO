@@ -141,7 +141,13 @@ const vaultReads = (existing: Hex[] = []) => {
         case "isTermCreated":
           return existing.includes(args[0] as Hex); // the term id
         case "previewAtomCreate":
+          previews.push({ functionName, args });
+          return [0n, 0n, 0n];
         case "previewTripleCreate":
+          // The deployed MultiVault previews a triple from its subject,
+          // predicate and object, then the assets, and reverts on the old
+          // (termId, assets) form.
+          if (args.length !== 4) throw new Error("execution reverted");
           previews.push({ functionName, args });
           return [0n, 0n, 0n];
         default:
@@ -570,6 +576,12 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
         "previewAtomCreate",
         "previewTripleCreate",
       ]);
+      expect(previews[2].args).toEqual([
+        walletAtom,
+        HAS_DM,
+        linkAtom,
+        TRIPLE_COST + 7n,
+      ]);
     });
 
     it("refuses a delegation or relay: they go under delegates to", async () => {
@@ -673,6 +685,12 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
       expect(previews.map((p) => p.functionName)).toEqual([
         "previewAtomCreate",
         "previewTripleCreate",
+      ]);
+      expect(previews[1].args).toEqual([
+        walletAtom,
+        HAS_VA,
+        vaAtom,
+        TRIPLE_COST + 3n,
       ]);
       const vaTriple = keccak256(concat([walletAtom, HAS_VA, vaAtom]));
       expect(
