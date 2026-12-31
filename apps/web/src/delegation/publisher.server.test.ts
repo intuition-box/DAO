@@ -152,7 +152,11 @@ function chain(
         case "isTermCreated":
           return existing.includes(args[0] as Hex); // the term id
         case "previewAtomCreate":
+          return [0n, 0n, 0n];
         case "previewTripleCreate":
+          // The deployed MultiVault takes the triple's three atoms and the
+          // assets, and reverts on the old (termId, assets) form.
+          if (args.length !== 4) throw new Error("execution reverted");
           return [0n, 0n, 0n];
         case "getShares":
           return state.shares[(args[1] as Hex).toLowerCase()] ?? 0n; // the term id
