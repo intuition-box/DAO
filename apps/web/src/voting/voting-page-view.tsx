@@ -33,6 +33,7 @@ import { CurrencyToggle } from "./currency-toggle";
 import type { VoteNoteKind, VotePlan } from "./plan-vote";
 import { RedeemStakeModal } from "./redeem-stake-modal";
 import { StakeSlider } from "./stake-slider";
+import { SubjectDescription } from "./subject-description";
 import {
   type ClaimHint,
   ClaimPosition,
@@ -599,12 +600,10 @@ function EntryHeading({
         {item.subject}
       </h3>
       {item.subjectDescription && (
-        <p
-          className="mt-1 line-clamp-2 max-w-prose text-sm leading-relaxed text-muted"
-          title={item.subjectDescription}
-        >
-          {item.subjectDescription}
-        </p>
+        <SubjectDescription
+          subject={item.subject}
+          description={item.subjectDescription}
+        />
       )}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         {item.subjectUrl && (
