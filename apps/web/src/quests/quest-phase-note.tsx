@@ -4,18 +4,12 @@ import {
   DELEGATE_OPENS,
 } from "@intuition-box/core/delegation/quest-vote-enforcer";
 
-import { LOCALE } from "@/lib/locale";
 import { useNow } from "@/lib/use-now";
 
+import { formatInstant } from "./quest-dates";
+
 const utcDate = (seconds: bigint) =>
-  new Date(Number(seconds) * 1000).toLocaleString(LOCALE, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "UTC",
-    timeZoneName: "short",
-  });
+  formatInstant(new Date(Number(seconds) * 1000), "UTC");
 
 /**
  * Which phase an ongoing quest is in (spec/plan/delegate-phase.md "Flow" 1),
@@ -38,6 +32,7 @@ export function QuestPhaseNote({ start, end }: { start: Date; end: Date }) {
     );
   if (phase === "delegates")
     return <>Delegates vote until {utcDate(quest.end - DELEGATE_CLOSES)}.</>;
-  if (phase === "last-day") return <>Last day: owners only.</>;
+  if (phase === "last-day")
+    return <>Last day: entries are still open, and only owners vote.</>;
   return null;
 }
