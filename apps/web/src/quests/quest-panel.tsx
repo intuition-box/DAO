@@ -14,18 +14,17 @@ import {
   SupportProperty,
 } from "@/components/item-properties";
 import { relativeTime } from "@/lib/relative-time";
+import { useHydrated } from "@/lib/use-hydrated";
 import { useNow } from "@/lib/use-now";
 import { useAccountNames } from "@/members/use-account-names";
 
 import { LaterDates } from "./later-dates";
 import { LeftStakes } from "./left-stakes";
-import { formatDays } from "./quest-dates";
+import { formatDays, formatInstant, timeLeft } from "./quest-dates";
 import { QuestPhaseNote } from "./quest-phase-note";
 import { formatReward, type QuestReward } from "./reward";
 import { useQuestSupport } from "./use-quest-support";
 import { questLaterDates } from "./use-quests";
-
-const DAY = 24 * 60 * 60 * 1000;
 
 export interface QuestPanelProps {
   quest: AtomWithTriples;
@@ -132,13 +131,12 @@ function Dates({
   timeZone?: "UTC";
 }) {
   const now = useNow(60_000);
-  const left = Math.max(1, Math.ceil((end.getTime() - now) / DAY));
   const caption =
     stage === "upcoming"
       ? `Opens ${relativeTime(new Date(now), start)}`
       : stage === "ended"
         ? `Ended ${relativeTime(new Date(now), end)}`
-        : `${left} ${left === 1 ? "day" : "days"} left`;
+        : timeLeft(end, now, timeZone);
   const progress = Math.round(
     ((now - start.getTime()) / (end.getTime() - start.getTime())) * 100,
   );
@@ -166,9 +164,30 @@ function Dates({
       <span className="mt-0.5 block text-muted">
         {caption}
         {/* the days above are UTC's, and may not be the reader's */}
-        {timeZone === "UTC" && " (UTC)"}
+        {timeZone === "UTC" && stage !== "live" && " (UTC)"}
       </span>
+      {timeZone === "UTC" && stage === "live" && <Closing end={end} />}
     </>
+  );
+}
+
+/** When a live quest closes, in UTC and on the reader's clock. */
+function Closing({ end }: { end: Date }) {
+  // the server doesn't know the reader's time zone
+  const isHydrated = useHydrated();
+  return (
+    <span className="block text-muted">
+      Entries and votes close on{" "}
+      <span className="whitespace-nowrap">{formatInstant(end, "UTC")}</span>
+      {isHydrated && end.getTimezoneOffset() !== 0 && (
+        <>
+          {" "}
+          <span className="whitespace-nowrap">
+            ({formatInstant(end)} your time)
+          </span>
+        </>
+      )}
+    </span>
   );
 }
 
