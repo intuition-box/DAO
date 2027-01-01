@@ -43,9 +43,10 @@ export function QuestProperties({ quest, proposer }: QuestPropertiesProps) {
       {reward && <span className="text-contrast">{reward}</span>}
       <span {...ROW_DATE} className="tabular-nums" title={dates}>
         {stage === "upcoming"
-          ? `Starts ${relativeTime(now, new Date(startDate))}`
+          ? // the row doesn't say UTC, so its start is on the reader's clock
+            `Starts ${relativeTime(now, new Date(startDate))}`
           : stage === "live"
-            ? `Ends ${relativeTime(now, new Date(endDate))}`
+            ? `Ends ${relativeTime(now, new Date(endDate), timeZone)}`
             : dates}
       </span>
     </>

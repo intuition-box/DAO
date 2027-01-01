@@ -107,6 +107,44 @@ describe("QuestProperties", () => {
     expect(screen.getByText("Ends in 8 days")).toBeTruthy();
   });
 
+  it.each([
+    // in Paris it ends on January 4, at 00:59: the last of its UTC days
+    ["live", "2027-01-03T12:00:00Z", "Ends today"],
+    // in Paris it is December 28, 00:30, and it opens at 1 AM
+    ["upcoming", "2026-12-27T23:30:00Z", "Starts today"],
+  ] as const)(
+    "counts to the end of a timestamp quest in UTC, to its start on the reader's clock: %s at %s",
+    (stage, now, words) => {
+      vi.useFakeTimers({ now: new Date(now) });
+      render(
+        <QuestProperties
+          proposer="zet.box"
+          quest={quest({
+            startDate: "2026-12-28T00:00:00.000Z",
+            endDate: "2027-01-03T23:59:59.999Z",
+            timeZone: "UTC",
+            stage,
+          })}
+        />,
+      );
+      expect(screen.getByText(words)).toBeTruthy();
+    },
+  );
+
+  it("counts the local days of an IPFS quest", () => {
+    // still January 2 in UTC
+    vi.useFakeTimers({ now: new Date(2027, 0, 3, 0, 30) });
+    const startDate = new Date(2026, 11, 28).toISOString();
+    const endDate = new Date(2027, 0, 4, 0, 0, 0, -1).toISOString();
+    render(
+      <QuestProperties
+        proposer="zet.box"
+        quest={quest({ startDate, endDate, stage: "live" })}
+      />,
+    );
+    expect(screen.getByText("Ends today")).toBeTruthy();
+  });
+
   it("shows what a proposal gathered, who proposed it, and no reward yet", () => {
     render(
       <QuestProperties

@@ -135,9 +135,9 @@ function Dates({
   const left = Math.max(1, Math.ceil((end.getTime() - now) / DAY));
   const caption =
     stage === "upcoming"
-      ? `Opens ${relativeTime(new Date(now), start)}`
+      ? `Opens ${relativeTime(new Date(now), start, timeZone)}`
       : stage === "ended"
-        ? `Ended ${relativeTime(new Date(now), end)}`
+        ? `Ended ${relativeTime(new Date(now), end, timeZone)}`
         : `${left} ${left === 1 ? "day" : "days"} left`;
   const progress = Math.round(
     ((now - start.getTime()) / (end.getTime() - start.getTime())) * 100,
