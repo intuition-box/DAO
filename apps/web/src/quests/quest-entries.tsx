@@ -144,6 +144,9 @@ export function QuestEntries({
       </span>
     );
   };
+  // an ended quest's cards say how the members voted: none while that can't be
+  // read. A running one's hold the vote being set, and stay
+  const isUnread = isClosed && perspective === "members" && !!members.error;
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 @xl:flex-row @xl:items-start @xl:justify-between">
@@ -156,9 +159,13 @@ export function QuestEntries({
           )}
           {perspective === "members" && members.isLoading
             ? "Reading the members’ votes…"
-            : perspective === "members" && isClosed && members.source === "live"
-              ? "The votes at the close couldn’t be read, so the entries stand by the members’ stakes as they are now."
-              : SAYS[isClosed ? "closed" : "open"][perspective]}
+            : perspective === "members" && members.error
+              ? "The members’ votes couldn’t be counted yet. The page keeps trying, and the Global perspective shows everyone’s meanwhile."
+              : perspective === "members" &&
+                  isClosed &&
+                  members.source === "live"
+                ? "The votes at the close couldn’t be read, so the entries stand by the members’ stakes as they are now."
+                : SAYS[isClosed ? "closed" : "open"][perspective]}
         </p>
         <PerspectiveSelect
           perspective={perspective}
@@ -168,11 +175,13 @@ export function QuestEntries({
       </div>
       <StakeDistribution
         questId={questId}
-        triplesData={entries}
+        triplesData={isUnread ? undefined : entries}
         userAddress={userAddress}
         ranking={ranking}
         closed={isClosed}
-        renderBeside={isClosed && !members.isLoading ? prizeOf : undefined}
+        renderBeside={
+          isClosed && !members.isLoading && !members.error ? prizeOf : undefined
+        }
         renderExtra={
           isClosed && perspective === "members" && !members.isLoading
             ? (tripleId) => (
