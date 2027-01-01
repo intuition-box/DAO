@@ -2,17 +2,23 @@ import { LOCALE } from "./locale";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-const midnightOf = (date: Date): number =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+/**
+ * When a day began, on the reader's clock. "UTC" is for a quest dated by
+ * timestamps: its days are UTC's, wherever it is read (ADR 0010).
+ */
+const midnightOf = (date: Date, timeZone?: "UTC"): number =>
+  timeZone === "UTC"
+    ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    : new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 /** How many days later `to` is, as people count them, by the midnights between: from 11 PM to 1 AM is one. */
-export const daysBetween = (from: Date, to: Date): number =>
+export const daysBetween = (from: Date, to: Date, timeZone?: "UTC"): number =>
   // rounded, since a day is an hour shorter or longer when the clocks change
-  Math.round((midnightOf(to) - midnightOf(from)) / DAY);
+  Math.round((midnightOf(to, timeZone) - midnightOf(from, timeZone)) / DAY);
 
 /** How far `to` is from `from`, in words: "tomorrow", "in 12 days", "3 weeks ago". */
-export function relativeTime(from: Date, to: Date): string {
-  const days = daysBetween(from, to);
+export function relativeTime(from: Date, to: Date, timeZone?: "UTC"): string {
+  const days = daysBetween(from, to, timeZone);
   const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
   const abs = Math.abs(days);
   if (abs >= 60) return rtf.format(Math.round(days / 30), "month");

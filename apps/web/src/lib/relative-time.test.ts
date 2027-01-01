@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { dayName, relativeTime, timeAgo } from "./relative-time";
 
@@ -54,6 +54,34 @@ describe("relativeTime", () => {
     const end = day(13, 23, 59);
     expect(relativeTime(new Date(NOW), end)).toBe("10 days ago");
     expect(timeAgo(end, NOW)).toBe("10 days ago");
+  });
+});
+
+describe("relativeTime, in a quest's UTC days (ADR 0010)", () => {
+  const TZ = process.env.TZ;
+  afterEach(() => {
+    // assigning undefined would leave the next tests in UTC
+    if (TZ === undefined) delete process.env.TZ;
+    else process.env.TZ = TZ;
+  });
+
+  const START = new Date("2026-12-28T00:00:00Z");
+  const END = new Date("2027-01-03T23:59:59.999Z");
+
+  it.each([
+    ["Europe/Paris", "2027-01-03T12:00:00Z", END, "today"],
+    ["Europe/Paris", "2027-01-04T12:00:00Z", END, "yesterday"],
+    ["America/New_York", "2026-12-27T15:00:00Z", START, "tomorrow"],
+  ])("counts UTC's midnights in %s, at %s", (zone, now, to, words) => {
+    process.env.TZ = zone;
+    expect(relativeTime(new Date(now), to, "UTC")).toBe(words);
+  });
+
+  it("counts the reader's own midnights without a zone", () => {
+    process.env.TZ = "Europe/Paris";
+    const noon = new Date("2027-01-03T12:00:00Z");
+    // it is 00:59 on January 4 there
+    expect(relativeTime(noon, END)).toBe("tomorrow");
   });
 });
 

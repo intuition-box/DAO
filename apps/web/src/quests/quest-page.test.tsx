@@ -14,6 +14,7 @@ import { QuestPage } from "./quest-page";
 const ID = `0x${"1c".repeat(32)}`;
 const DAY = 24 * 60 * 60 * 1000;
 const PROPOSER = "0x00000000000000000000000000000000000000Aa";
+const TZ = process.env.TZ;
 
 const read = vi.fn<(id: string, how?: { live?: boolean }) => object>();
 const schedule = vi.fn<() => object>();
@@ -178,6 +179,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  // assigning undefined would leave the next tests in UTC
+  if (TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = TZ;
 });
 
 describe("A quest in the peek", () => {
@@ -375,6 +379,29 @@ describe("A quest's page", () => {
     expect(headings()).toContain("Results");
     expect(screen.getByText(/Counted at block 9595542/)).toBeTruthy();
   });
+
+  it.each([
+    ["upcoming", "America/New_York", "2026-12-27T15:00:00Z", "Opens tomorrow"],
+    ["ended", "Europe/Paris", "2027-01-04T12:00:00Z", "Ended yesterday"],
+  ] as const)(
+    "counts the days of an %s one in UTC, as it shows them, in %s",
+    (stage, zone, now, words) => {
+      process.env.TZ = zone;
+      vi.useFakeTimers({ now: new Date(now) });
+      schedule.mockReturnValue({
+        stage,
+        start: new Date("2026-12-28T00:00:00Z"),
+        end: new Date("2027-01-03T23:59:59.999Z"),
+        timeZone: "UTC",
+      });
+      render(
+        <MemoryRouter initialEntries={[`/quests/${ID}`]}>
+          <QuestPage id={ID} />
+        </MemoryRouter>,
+      );
+      expect(panel().getByText(`${words} (UTC)`)).toBeTruthy();
+    },
+  );
 
   it("has its end in its activity, once it has ended", () => {
     const live = open("live");
