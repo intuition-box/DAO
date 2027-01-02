@@ -1,14 +1,15 @@
 /**
  * Runs every fork suite, `packages/core` and `contracts/`, each on its own fresh
- * anvil fork of Intuition testnet 13579, or of mainnet 1155 for a Solidity suite
- * that reads INTUITION_MAINNET_RPC. The nightly workflow runs this file.
+ * anvil fork of 13579 or 1155. The voting suites default to 13579. Solidity
+ * suites reading INTUITION_MAINNET_RPC use 1155. The nightly workflow runs this file.
  *
  *   cd packages/core && bun run test:fork [part of a suite's path]
  *
  * Needs anvil and forge on PATH, `bun install`, and `forge soldeer install` in
  * contracts/. No key: every suite writes only to its fork.
  * FORK_UPSTREAM_URL and FORK_MAINNET_UPSTREAM_URL fork another 13579 or 1155
- * RPC; FORK_LOG_DIR keeps the logs there.
+ * RPC; FORK_LOG_DIR keeps the logs there. FORK_CHAIN_ID=1155 runs the voting
+ * suites against v3 on 1155, built first with `forge build`.
  *
  * A suite that fails is reported as TEST or RPC. Anvil reaches the chain through
  * a local proxy that waits and retries when the public RPC throttles, and counts
@@ -35,29 +36,27 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
+import { voteForkSettings } from "../src/test/vote-fork-settings.ts";
+
 interface SuiteSetup {
   /** anvil flags beyond the fork itself, as the suite's header gives them. */
   flags?: string[];
-  /** The testnet block to fork, for a suite that reads state later removed. */
+  /** The block and chain of a voting suite. */
+  chainId?: number;
   block?: number;
 }
 
 const GAS_LIMIT = ["--gas-limit", "30000000"];
-/**
- * After the deployment of the enforcer `deployments/13579.json` names (block
- * 10620761). The suites' quests are no longer scheduled there: each suite
- * schedules them on its fork and sets the fork's clock into their windows.
- */
-const ENFORCER_DEPLOYED = 10_630_000;
+const voteFork = voteForkSettings(process.env);
 
 /** By file name. A suite not listed forks the latest block with no flag. */
 const SETUP: Record<string, SuiteSetup> = {
   "agent-account.fork.test.ts": { flags: ["--hardfork", "prague"] },
   "browser-key.fork.test.ts": { flags: GAS_LIMIT },
-  "delegation-account.fork.test.ts": { block: ENFORCER_DEPLOYED },
-  "scenarios-keys.fork.test.ts": { block: ENFORCER_DEPLOYED },
-  "scenarios-loop.fork.test.ts": { block: ENFORCER_DEPLOYED },
-  "scenarios-rules.fork.test.ts": { block: ENFORCER_DEPLOYED },
+  "delegation-account.fork.test.ts": voteFork,
+  "scenarios-keys.fork.test.ts": voteFork,
+  "scenarios-loop.fork.test.ts": voteFork,
+  "scenarios-rules.fork.test.ts": voteFork,
   "voting-account.fork.test.ts": { flags: GAS_LIMIT },
   "DelegationManager.fork.t.sol": { flags: GAS_LIMIT },
   "DeployQuestVoteEnforcer.fork.t.sol": { flags: GAS_LIMIT },
@@ -388,7 +387,7 @@ async function runSuite(path: string, proxyUrl: string): Promise<Verdict> {
   const isMainnet =
     path.endsWith(".sol") &&
     readFileSync(join(ROOT, path), "utf8").includes(`"${MAINNET.variable}"`);
-  const chain = isMainnet ? MAINNET : TESTNET;
+  const chain = isMainnet || setup.chainId === MAINNET.id ? MAINNET : TESTNET;
   const failed = (kind: "TEST" | "RPC", passed: number, faults: string[]) => ({
     suite: path,
     kind,
@@ -451,6 +450,17 @@ mkdirSync(LOGS, { recursive: true });
 console.log(`logs: ${LOGS}`);
 await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
 const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+
+// Those suites deploy v3 from contracts/out, which must match the sources.
+if (
+  voteFork.chainId === MAINNET.id &&
+  !process.env.FORK_V3_PROXY &&
+  suites.some((path) => SETUP[basename(path)] === voteFork)
+) {
+  const log = join(LOGS, "forge-build.log");
+  const { code } = await run("forge", ["build"], CONTRACTS, {}, log);
+  if (code !== 0) throw new Error(`forge build failed: see ${log}`);
+}
 
 const verdicts: Verdict[] = [];
 for (const path of suites) {

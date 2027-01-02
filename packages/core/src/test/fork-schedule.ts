@@ -14,7 +14,6 @@ import {
   type QuestVoteEnforcerConfig,
 } from "../delegation/quest-vote-enforcer";
 import { multivaultV2Abi } from "../intuition/abi";
-import { intuitionTestnet } from "../intuition/network";
 import { readDaoLink } from "../quests/dao-link";
 import { safeScheduleCalls } from "../quests/safe-schedule";
 import {
@@ -32,7 +31,7 @@ const dayOf = (text: string) =>
   new Date(Number(text) * 1_000).toISOString().slice(0, 10);
 
 /**
- * Schedules a quest on an anvil fork of 13579 as a listed admin does, and
+ * Schedules a quest on an anvil fork as a listed admin does, and
  * files it under the quests (ADRs 0002, 0011, 0134, 0154): the calls are the
  * Safe's schedule batch (`safeScheduleCalls`), sent one by one from the
  * admin's address through anvil's impersonation, so the enforcer reads the
@@ -61,6 +60,9 @@ export async function scheduleOnFork(
     endsOn: string;
   },
 ): Promise<void> {
+  const chain = client.chain;
+  if (chain?.id !== config.chainId)
+    throw new Error(`Expected the schedule client on ${config.chainId}`);
   const startDay = dayOf(startsOn);
   const endDay = dayOf(endsOn);
   const texts = [
@@ -169,7 +171,7 @@ export async function scheduleOnFork(
   await anvil.impersonateAccount({ address: admin });
   try {
     const wallet = createWalletClient({
-      chain: intuitionTestnet,
+      chain,
       transport,
       account: admin,
     });

@@ -8,7 +8,7 @@ import {
  * rules `QuestVoteEnforcer` holds a delegated vote to (the use flag, the cap,
  * the domain, the window, the expiry, the budget, the counter stake, deposits
  * only), run through the step 4 services on an anvil fork of Intuition
- * testnet 13579 against the deployed enforcer (`deployments/13579.json`).
+ * (13579 by default) against the deployed enforcer.
  * Max delegates to Saulo, Saulo relays to Zet, as in the playground's story.
  *
  *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8574 --fork-block-number 10630000
@@ -47,9 +47,15 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { multivaultV2Abi } from "../intuition/abi";
-import { INTUITION_NETWORKS, intuitionTestnet } from "../intuition/network";
 import type { ScheduleCandidate } from "../quests/schedule";
 import { scheduleOnFork } from "../test/fork-schedule";
+import {
+  checkVoteFork,
+  prepareVoteFork,
+  voteChain,
+  VOTE_SETUP_TIMEOUT,
+  type VoteQuests,
+} from "../test/vote-fork";
 import {
   buildAddSignerUserOp,
   buildSetupCall,
@@ -74,7 +80,6 @@ import {
   type DelegationWindow,
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
-import { loadQuestVoteEnforcer } from "./deployments";
 import { readVotePath } from "./domain-tree";
 import { deriveManagers } from "./manager-attribution";
 import {
@@ -103,7 +108,7 @@ import { buildVotesCall, type RedeemCall } from "./vote";
 
 const RPC = process.env.FORK_RPC_URL;
 const GAS_REPORT = process.env.FORK_GAS_REPORT;
-const CHAIN = intuitionTestnet.id;
+const CHAIN = voteChain.id;
 /** Explicit gas for the wallets' own transactions: estimation on a forked Nitro chain is not to be trusted. */
 const GAS = 3_000_000n;
 
@@ -116,38 +121,7 @@ const RELAY_CAP = parseEther("0.3");
 const VOTE = parseEther("0.2");
 const SLIPPAGE_BPS = 100n;
 
-/**
- * Quests of the collection and their entries' `(entry, best of, quest)` term
- * ids, from 13579's indexer on 2026-12-08. All three were scheduled from
- * `STARTS_ON` to `ENDS_ON` by the enforcer's admin 0x0478…0F74, who withdrew
- * the schedules at block 9953419: the suite schedules them again on its fork,
- * and files them under the quests. Delegates vote from 2026-12-05 00:00:00 to
- * 2026-12-10 23:59:59 UTC.
- */
-const QUESTS = {
-  E2E: {
-    id: "0x5a3b92868c5fe6b2fb5153022ed0977cd59b80a905158042864806cccb512322",
-    entryA:
-      "0x36098f5a2fc0e42d353e1ee5dedd3d39c34a2be4caba131ab6808e8742a3ce3b",
-    entryB:
-      "0xde10b63e7ff1899680129c7688d6bba0a4b4dcdc26688cd3841e910a486c047f",
-  },
-  Y: {
-    id: "0xa8254390aa3dd7e68fd38a5e192872f6a490ed6c8adcdaf87444663da851e6d3",
-    entryA:
-      "0xb7f115a6884907d080f56d100541debec1577846dbddd6fa61c69cf8172395e9",
-    entryB:
-      "0xd8240a5e5a56996993186f96c024d5a030a0a78310514db045e0eb97d32eb059",
-  },
-  Z: {
-    id: "0x48247e7c4eafb4eb6ca416bd17d2545ab93a8fcf7935f1d45fb63f15d2e038c8",
-    entryA:
-      "0x04d88a24d45df038b759747c5e0e7864b567d28ee4d122936a85e4d25b44f165",
-    entryB:
-      "0x33d593d7acc12af9cc8776fd8b589009d40d98b421fc242b7cd7e1fe87330a8a",
-  },
-} as const satisfies Record<string, Quest>;
-const SCHEDULE_ADMIN: Address = "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74";
+let SCHEDULE_ADMIN: Address;
 
 /** The path a vote's args carry, read as the app reads it (ADR 0154). */
 const votePathOf = (
@@ -164,7 +138,7 @@ type Quest = { id: Hex; entryA: Hex; entryB: Hex };
 type Wallet = ReturnType<
   typeof createWalletClient<
     ReturnType<typeof http>,
-    typeof intuitionTestnet,
+    typeof voteChain,
     PrivateKeyAccount
   >
 >;
@@ -184,12 +158,13 @@ const delegationManagerAbi = parseAbi([
 ]);
 
 describe.skipIf(!RPC)(
-  "delegation account scenarios C: the enforcer’s rules, on a 13579 fork",
+  `delegation account scenarios C: the enforcer’s rules, on a ${CHAIN} fork`,
   { timeout: 900_000 },
   () => {
     let client: PublicClient;
     let anvil: ReturnType<typeof createTestClient>;
     let config: QuestVoteEnforcerConfig;
+    let QUESTS: VoteQuests;
     let curveId: bigint;
     let window: DelegationWindow & { kind: "scheduled" };
     let max: Party;
@@ -212,7 +187,7 @@ describe.skipIf(!RPC)(
       [];
 
     const keyOf = (key: ManagerKey) =>
-      keySubmitter(keyAccount(key), intuitionTestnet, transport());
+      keySubmitter(keyAccount(key), voteChain, transport());
     const now = async () => (await client.getBlock()).timestamp;
 
     /** Mines a block at `timestamp`, earlier than the last one or not, and has the next block keep it. */
@@ -266,7 +241,7 @@ describe.skipIf(!RPC)(
         value: parseEther("100"),
       });
       const wallet = createWalletClient({
-        chain: intuitionTestnet,
+        chain: voteChain,
         transport: transport(),
         account,
       });
@@ -565,29 +540,28 @@ describe.skipIf(!RPC)(
     beforeAll(async () => {
       // no block-number cache: a log scan's upper bound must include the block just mined
       client = createPublicClient({
-        chain: intuitionTestnet,
+        chain: voteChain,
         transport: transport(),
         cacheTime: 0,
       });
       anvil = createTestClient({
         mode: "anvil",
-        chain: intuitionTestnet,
+        chain: voteChain,
         transport: transport(),
       });
+      await checkVoteFork(RPC, client, anvil);
       await at(CLOCK);
-      const deployment = loadQuestVoteEnforcer(
-        CHAIN,
-        INTUITION_NETWORKS.testnet.multivault,
-      );
-      if (deployment.kind !== "deployed")
-        throw new Error(`No QuestVoteEnforcer on 13579: ${deployment.kind}`);
-      config = deployment.config;
+      ({
+        config,
+        quests: QUESTS,
+        admins: [SCHEDULE_ADMIN],
+      } = await prepareVoteFork(client, transport()));
       ({ defaultCurveId: curveId } = await client.readContract({
         address: config.multivault,
         abi: multivaultV2Abi,
         functionName: "getBondingCurveConfig",
       }));
-      for (const quest of Object.values(QUESTS))
+      for (const quest of [QUESTS.E2E, QUESTS.Y, QUESTS.Z])
         await scheduleOnFork(client, anvil, {
           transport: transport(),
           config,
@@ -599,7 +573,7 @@ describe.skipIf(!RPC)(
       const candidate = (timestamp: string): ScheduleCandidate[] => [
         { timestamp, admin: SCHEDULE_ADMIN, seconds: Number(timestamp) },
       ];
-      for (const quest of Object.values(QUESTS)) {
+      for (const quest of [QUESTS.E2E, QUESTS.Y, QUESTS.Z]) {
         const read = await readDelegationWindow(client, {
           config,
           questId: quest.id,
@@ -609,13 +583,13 @@ describe.skipIf(!RPC)(
           },
         });
         if (read.kind !== "scheduled")
-          throw new Error(`Quest ${quest.id} is not scheduled on 13579`);
+          throw new Error(`Quest ${quest.id} is not scheduled on ${CHAIN}`);
         window = read;
       }
       max = await setUp();
       saulo = await setUp();
       zet = await setUp();
-    }, 600_000);
+    }, VOTE_SETUP_TIMEOUT);
 
     it("C1. the same delegation voted twice on one quest: the second is refused by the use flag", async () => {
       const quest = QUESTS.E2E;
