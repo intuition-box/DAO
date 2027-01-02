@@ -7,9 +7,11 @@ import {
   signManagerLink,
 } from "@intuition-box/core/delegation/manager-link";
 import { keepManagerLink } from "@intuition-box/core/delegation/manager-link-store";
+import { ARGS_ABI } from "@intuition-box/core/delegation/quest-vote-enforcer";
 import { deriveVotingAccount } from "@intuition-box/core/delegation/voting-account";
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import type { ScheduleTriple } from "@intuition-box/core/quests/schedule";
+import { failedRead } from "@intuition-box/core/test/failed-read";
 import {
   CHAIN,
   memoryKeyStorage,
@@ -21,15 +23,20 @@ import {
   tripleOf,
   walletClientFor,
 } from "@intuition-box/core/test/fake-network";
+import { decodePermissionContexts } from "@metamask/smart-accounts-kit/utils";
 import { act, renderHook } from "@testing-library/react";
 import {
+  decodeAbiParameters,
+  decodeFunctionData,
   isAddressEqual,
   keccak256,
+  parseAbi,
   parseEther,
   stringToHex,
   type Address,
   type Hex,
 } from "viem";
+import { entryPoint07Abi } from "viem/account-abstraction";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MANAGER_LINK_CAP } from "@/delegation/use-account-setup";
@@ -71,6 +78,10 @@ const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
 if (deployment.kind !== "deployed")
   throw new Error("the testnet manifest ships with the app");
 const config = deployment.config;
+// the path's links are tried with the admins the manifest names, here its first (ADR 0192)
+const [PATH_ADMIN] = deployment.admins;
+const isListed = ({ args }: { args?: readonly unknown[] }) =>
+  args?.[0] === ADMIN || args?.[0] === PATH_ADMIN;
 
 const QUEST: Hex = keccak256(stringToHex("quest"));
 const ENTRY: Hex = keccak256(stringToHex("entry"));
@@ -119,6 +130,30 @@ function vault(against = 0n) {
   net.reads.getBondingCurveConfig = () => ({ defaultCurveId: 1n });
   net.reads.getGeneralConfig = () => ({ minDeposit: MIN });
   net.reads.previewDeposit = ({ args }) => [args?.[2], 0n]; // shares = assets
+  net.reads.isAdmin = isListed;
+}
+
+const redeemAbi = parseAbi([
+  "function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)",
+]);
+
+/** QuestVoteEnforcer's args on the link the key's operation redeemed: the DA runs `redeemDelegations` as the operation's call. */
+function sentVoteArgs() {
+  const [{ data }] = net.sent;
+  if (!data) throw new Error("the key sent no operation");
+  const handled = decodeFunctionData({ abi: entryPoint07Abi, data });
+  if (handled.functionName !== "handleOps")
+    throw new Error(`not handleOps: ${handled.functionName}`);
+  const redeem = decodeFunctionData({
+    abi: redeemAbi,
+    data: handled.args[0][0].callData,
+  });
+  const [[link]] = decodePermissionContexts([...redeem.args[0]]);
+  const caveat = link.caveats.find((c) =>
+    isAddressEqual(c.enforcer, config.enforcer),
+  );
+  if (!caveat) throw new Error("the link carries no QuestVoteEnforcer");
+  return decodeAbiParameters(ARGS_ABI, caveat.args)[0];
 }
 
 const DAY = 86_400n;
@@ -128,9 +163,10 @@ async function carry(): Promise<ScheduleTriple[]> {
   resetNet(OWNER.address);
   vault();
   Object.assign(net.reads, {
-    isAdmin: ({ args }: { args?: readonly unknown[] }) => args?.[0] === ADMIN,
-    getShares: ({ args }: { args?: readonly unknown[] }) =>
-      args?.[0] === ADMIN ? 1n : 0n,
+    isAdmin: isListed,
+    // the setting's admin holds the schedule, the manifest's the path's links
+    getShares: (read: { args?: readonly unknown[] }) =>
+      isListed(read) ? 1n : 0n,
     isUsed: () => false,
     getVaultFees: () => ({ entryFee: 0n, exitFee: 0n, protocolFee: 0n }),
     getGeneralConfig: () => ({ feeDenominator: 10_000n, minDeposit: MIN }),
@@ -190,6 +226,31 @@ describe("useOwnVote: the own vote through the browser key (ADRs 0033, 0070, 007
     expect(submitted.mock.calls).toEqual([[result.hash]]);
   });
 
+  it("gives the enforcer the path the app reads on it: up to the DAO, each hop a listed admin the manifest names (ADRs 0154, 0192)", async () => {
+    const prep = await hook().prepare(ONE);
+    if (prep.kind !== "key")
+      throw new Error(`not by the key: ${JSON.stringify(prep)}`);
+    await prep.cast();
+    // no admin holds a link on the fake network, so each hop names the listed admin
+    expect(sentVoteArgs()).toMatchObject({
+      sessionId: QUEST,
+      path: [config.collectionId, config.daoId],
+      hopAdmins: [PATH_ADMIN, PATH_ADMIN],
+    });
+  });
+
+  it("tries the path's links with the manifest's admins, never the setting's (ADR 0192)", async () => {
+    const held = net.reads.getShares;
+    // the setting's admin is listed too and holds every link: the path still names the manifest's
+    net.reads.getShares = (read) =>
+      read.args?.[0] === ADMIN ? 1n : held(read);
+    const prep = await hook().prepare(ONE);
+    if (prep.kind !== "key")
+      throw new Error(`not by the key: ${JSON.stringify(prep)}`);
+    await prep.cast();
+    expect(sentVoteArgs().hopAdmins).toEqual([PATH_ADMIN, PATH_ADMIN]);
+  });
+
   it("asks for a top-up when the key is low on gas, then goes through the key", async () => {
     net.balances[key] = 0n;
     const { prepare, topUpKey } = hook();
@@ -231,5 +292,89 @@ describe("useOwnVote: the own vote through the browser key (ADRs 0033, 0070, 007
       blocked: [{ termId: FOR, reason: "holds-other-side" }],
     });
     expect(net.sent).toEqual([]);
+  });
+});
+
+const NO_PATH =
+  "The quest’s path to the DAO cannot be read: your wallet signs this vote";
+
+/** The enforcer is from before the DAO's tree: it has no such getter, so the read reverts. Returns the reads made. */
+async function noTree() {
+  const reverted = await failedRead({ reverts: "0x" });
+  const reads = vi.fn<() => never>(() => {
+    throw reverted;
+  });
+  net.reads.IS_DOMAIN_OF_ID = reads;
+  return reads;
+}
+
+describe("useOwnVote: the path up to the DAO, read by the plan (ADR 0191)", () => {
+  it("hands the vote to the wallet with one line when the enforcer cannot give it", async () => {
+    const reads = await noTree();
+    expect(await hook().prepare(ONE)).toEqual({
+      kind: "wallet",
+      reason: NO_PATH,
+    });
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(net.sent).toEqual([]);
+  });
+
+  it("does not ask for it when the wallet votes for another reason", async () => {
+    resetNet(OWNER.address);
+    vault();
+    const reads = await noTree();
+    expect(await hook().prepare(ONE)).toEqual({
+      kind: "wallet",
+      reason: "Your account is not set up: your wallet signs this vote",
+    });
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it("hands a carrier's own lines to the wallet too", async () => {
+    const meta = await carry();
+    await noTree();
+    expect(await hook(meta).prepare(ONE)).toEqual({
+      kind: "wallet",
+      reason: NO_PATH,
+    });
+  });
+
+  it("says the carried voices wait when an own line is refused, and that none does without the path", async () => {
+    const meta = await carry();
+    // the carrier holds the other side of the entry
+    net.reads.getShares = ({ args }) =>
+      args?.[0] === ADMIN ||
+      (isAddressEqual(args?.[0] as Address, OWNER.address) &&
+        args?.[1] === AGAINST)
+        ? 1n
+        : 0n; // (owner, term, curve)
+    expect(await hook(meta).prepare(ONE)).toMatchObject({
+      kind: "blocked",
+      carriedWait: true,
+    });
+    await noTree();
+    expect(await hook(meta).prepare(ONE)).toMatchObject({
+      kind: "blocked",
+      carriedWait: false,
+    });
+  });
+
+  it("keeps a node's own failure, which says nothing of the enforcer", async () => {
+    // a node's internal error, to which viem gives the error of a revert
+    const failure = await failedRead({
+      error: { code: -32603, message: "Internal error" },
+    });
+    net.reads.IS_DOMAIN_OF_ID = () => {
+      throw failure;
+    };
+    await expect(hook().prepare(ONE)).rejects.toBe(failure);
+  });
+});
+
+describe("useOwnVote: a side the wallet withdraws whole before the vote (ADR 0191)", () => {
+  it("plans the line that takes its place while that side is still held", async () => {
+    vault(parseEther("1"));
+    expect((await hook().prepare(ONE)).kind).toBe("blocked");
+    expect((await hook().prepare(ONE, [AGAINST])).kind).toBe("key");
   });
 });

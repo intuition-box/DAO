@@ -1,3 +1,4 @@
+import { ROOT_AUTHORITY } from "@metamask/smart-accounts-kit";
 import { isAddressEqual, type Address, type PublicClient } from "viem";
 
 import { MANAGER_VERSIONS } from "../quests/resolution";
@@ -8,10 +9,12 @@ import {
 import {
   delegateLinkOf,
   isManagerLinkLive,
+  managerLinkHash,
   type DelegateLink,
 } from "./manager-link";
 import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
 import { delegationTypedData, type SignedDelegation } from "./signing";
+import { deriveVotingAccount } from "./voting-account";
 
 /**
  * The active delegation account of a wallet (ADR 0036): the DA its live
@@ -77,6 +80,46 @@ export async function activeManager(
   if (links.length === 0) return { kind: "default", manager: managers[0] };
   if (links.length === 1) return { kind: "linked", ...links[0] };
   return { kind: "ambiguous", links };
+}
+
+/**
+ * Every live link `wallet` signed from its voting account, whatever its
+ * caveats (ADR 0197): what "revoke everything" disables. A candidate counts
+ * when it is a delegation with no parent (`ROOT_AUTHORITY`) whose delegator
+ * is the wallet's voting account, when it carries the wallet's signature and
+ * when it is not disabled. Its terms, its enforcer and its delegate are not
+ * read: a link signed for an earlier version of the app still lets its
+ * delegate vote, and `activeManager` does not read it. Each comes back with
+ * its hash recomputed here, and the same link handed in twice counts once.
+ */
+export async function liveLinksOf(
+  ctx: ActiveManagerContext,
+  wallet: Address,
+): Promise<SignedDelegation[]> {
+  const [candidates, votingAccount] = await Promise.all([
+    ctx.links.managerLinksOf(wallet),
+    deriveVotingAccount(ctx.config.chainId, wallet),
+  ]);
+  const checked = await Promise.all(
+    candidates.map(async (candidate) => {
+      if (
+        candidate.authority.toLowerCase() !== ROOT_AUTHORITY.toLowerCase() ||
+        !isAddressEqual(candidate.delegator, votingAccount.address)
+      )
+        return null;
+      // the hash recomputed, never the `hash` field the reader handed in
+      const link = { ...candidate, hash: managerLinkHash(candidate) };
+      const [signed, live] = await Promise.all([
+        signedByWallet(ctx, wallet, link),
+        isManagerLinkLive(ctx.client, link.hash),
+      ]);
+      return signed && live ? link : null;
+    }),
+  );
+  // by hash once the signature is checked: an unsigned copy does not hide the signed one
+  const live = new Map<string, SignedDelegation>();
+  for (const link of checked) if (link) live.set(link.hash.toLowerCase(), link);
+  return [...live.values()];
 }
 
 /** DAs v1..`MANAGER_VERSIONS` of the wallet, v1 first. */

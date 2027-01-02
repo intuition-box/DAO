@@ -83,6 +83,8 @@ describe("managerKeySubmitter", () => {
       eth_getTransactionCount: "0x0",
       eth_getBlockByNumber: { baseFeePerGas: "0x1", transactions: [] },
       eth_maxPriorityFeePerGas: "0x1",
+      // the key asks first what posting the data takes (ADR 0202): nothing on this chain
+      eth_call: "0x",
       eth_sendRawTransaction: TX,
       eth_getTransactionReceipt: { transactionHash: TX, status: "0x1" },
     };
@@ -302,6 +304,8 @@ describe("a 429 from the RPC", () => {
         eth_getTransactionCount: "0x1",
         eth_maxPriorityFeePerGas: "0x1",
         eth_getBlockByNumber: block,
+        // the key asks first what posting the data takes (ADR 0202): nothing on this chain
+        eth_call: "0x",
         eth_sendRawTransaction: hash,
         eth_getTransactionReceipt: null,
         eth_blockNumber: "0x10",

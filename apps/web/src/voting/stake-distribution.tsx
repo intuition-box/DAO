@@ -65,7 +65,7 @@ import {
 import { UnderMinimum } from "./under-minimum";
 import { useCatchUp } from "./use-catch-up";
 import { useHeldCheck } from "./use-held-check";
-import { castOutcome, useOwnVote } from "./use-own-vote";
+import { castOutcome, useOwnVote, type OwnVotePrep } from "./use-own-vote";
 import { VotingPageView } from "./voting-page-view";
 
 /** Per-claim figures shown instead of the global ones (e.g. members only). */
@@ -482,52 +482,33 @@ export const StakeDistribution = ({
         ),
       });
 
+    const lines = snapshot.deposits.map(({ termId, assets }) => ({
+      termId,
+      assets,
+    }));
     let current: OpStep["key"] = steps[0].key;
     try {
       patch(current, { status: "signing", detail: "Checking what you hold…" });
       await checkHeld(before);
-      // 1) withdrawals first: frees funds and clears the old side of a flip
-      if (snapshot.redeems.length > 0) {
-        patch("withdraw", { status: "signing", detail: undefined });
-        const { hash } = await redeemBatch(
-          snapshot.redeems.map(({ termId, shares }) => ({ termId, shares })),
-          undefined,
-          {
-            onSubmitted: (h) => {
-              followOn(h, snapshot.redeems);
-              patch("withdraw", { status: "confirming", hash: h });
-            },
-          },
-        );
-        patch("withdraw", { status: "done", hash });
-      }
-      // 2) then the new / increased votes: through this browser's key when it can (ADR 0070)
+      // the new votes are planned before anything is sent: a stake that cannot go through leaves what is held where it is (ADR 0191)
+      let prep: OwnVotePrep | null = null;
       if (snapshot.deposits.length > 0) {
+        patch(current, { status: "queued", detail: undefined });
         current = "deposit";
         patch("deposit", { status: "signing", detail: "Planning…" });
-        const lines = snapshot.deposits.map(({ termId, assets }) => ({
-          termId,
-          assets,
-        }));
-        const prep = questId
+        prep = questId
           ? await ownVote.prepare(
               snapshot.deposits.map(({ termId, side, assets }) => ({
                 termId,
                 side,
                 amount: assets,
               })),
+              // a side withdrawn whole is not held any more when the stake lands
+              snapshot.redeems.flatMap(({ termId, shares }) =>
+                shares === "max" ? [termId] : [],
+              ),
             )
-          : ({ kind: "wallet", reason: "" } as const);
-        const byWallet = async (reason: string) => {
-          patch("deposit", { status: "signing", detail: reason || undefined });
-          const { hash } = await depositBatch(lines, undefined, {
-            onSubmitted: (h) => {
-              followOn(h, lines);
-              patch("deposit", { status: "confirming", hash: h });
-            },
-          });
-          return hash;
-        };
+          : { kind: "wallet", reason: "" };
         if (prep.kind === "top-up") {
           // the key pays the operation's gas: topped up first, then the same vote goes through it (ADR 0072)
           setTopUp({ need: prep.need, have: prep.have });
@@ -549,6 +530,37 @@ export const StakeDistribution = ({
             `${named.join(". ")}.${prep.carriedWait ? " The voices you carry wait: cast them alone below." : ""}`,
           );
         }
+        patch("deposit", { status: "queued", detail: undefined });
+        current = steps[0].key;
+      }
+      // 1) withdrawals first: frees funds and clears the old side of a flip
+      if (snapshot.redeems.length > 0) {
+        patch("withdraw", { status: "signing", detail: undefined });
+        const { hash } = await redeemBatch(
+          snapshot.redeems.map(({ termId, shares }) => ({ termId, shares })),
+          undefined,
+          {
+            onSubmitted: (h) => {
+              followOn(h, snapshot.redeems);
+              patch("withdraw", { status: "confirming", hash: h });
+            },
+          },
+        );
+        patch("withdraw", { status: "done", hash });
+      }
+      // 2) then the new / increased votes, as planned: through this browser's key when it can (ADR 0070)
+      if (prep) {
+        current = "deposit";
+        const byWallet = async (reason: string) => {
+          patch("deposit", { status: "signing", detail: reason || undefined });
+          const { hash } = await depositBatch(lines, undefined, {
+            onSubmitted: (h) => {
+              followOn(h, lines);
+              patch("deposit", { status: "confirming", hash: h });
+            },
+          });
+          return hash;
+        };
         if (prep.kind === "wallet") {
           patch("deposit", {
             status: "done",
@@ -612,22 +624,20 @@ export const StakeDistribution = ({
       const msg = e?.shortMessage ?? e?.message ?? "Vote failed";
       const text =
         e?.details && !msg.includes(e.details) ? `${msg} (${e.details})` : msg;
-      setRun((prev) => {
-        if (!prev) return prev;
-        let failedSeen = false;
-        return {
-          status: "failed",
-          steps: prev.steps.map((st) => {
-            if (st.key === current) {
-              failedSeen = true;
-              return { ...st, status: "failed", error: text };
-            }
-            return failedSeen && st.status === "queued"
-              ? { ...st, status: "skipped" }
-              : st;
-          }),
-        };
-      });
+      setRun(
+        (prev) =>
+          prev && {
+            status: "failed",
+            // a step still waiting was not sent, the withdrawal before a stake that could not be planned included
+            steps: prev.steps.map((st) =>
+              st.key === current
+                ? { ...st, status: "failed", error: text }
+                : st.status === "queued"
+                  ? { ...st, status: "skipped" }
+                  : st,
+            ),
+          },
+      );
       // it may be the page that is behind
       await readHeldAgain(queryClient);
     }
@@ -786,7 +796,8 @@ export const StakeDistribution = ({
 /**
  * The key's top-up a vote asks for when its gas runs low (ADR 0072): an
  * editable amount, 1 TRUST to start, sent by the wallet in one popup. The
- * vote then goes through the key with no popup.
+ * stake then goes through the key with no popup; a withdrawal the vote starts
+ * with is the wallet's, as always.
  */
 function KeyTopUp({
   need,
@@ -806,8 +817,8 @@ function KeyTopUp({
         <span className="font-mono tabular-nums">{fmtTrust(have)}</span>, this
         vote needs{" "}
         <span className="font-mono tabular-nums">{fmtTrust(need)}</span>. Top it
-        up from your wallet (one popup), then vote again: the key casts the vote
-        with no popup.
+        up from your wallet (one popup), then vote again: the key casts the
+        stake with no popup.
       </p>
       <AmountForm
         id="key-topup-vote"

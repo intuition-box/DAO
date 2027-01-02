@@ -11,9 +11,14 @@ import {
   type PublicClient,
 } from "viem";
 
-import { BUDGET_SHORT_MESSAGE } from "./revert-messages";
+import { FRAMEWORK } from "./framework";
+import {
+  BUDGET_SHORT_MESSAGE,
+  CALL_GAS_SHORT_MESSAGE,
+} from "./revert-messages";
 import {
   buildUserOp,
+  intrinsicGas,
   runUserOp,
   signUserOpWithKey,
   type Submitter,
@@ -22,6 +27,7 @@ import {
 import {
   failedCall,
   isEmptyRevert,
+  revertData,
   type Preflight,
   type RedeemCall,
 } from "./vote";
@@ -37,6 +43,12 @@ import {
  * revert comes back with its own reason (`DelegateLinkDisabled`,
  * `CannotUseADisabledDelegation`, …). A dry run of `handleOps` would not
  * surface it: the EntryPoint catches the account's revert and only logs it.
+ *
+ * That call runs with no gas limit, and the operation's call has one
+ * (`RedeemCall.callGasLimit`). A vote that needs more lands, is paid for and
+ * casts nothing, so a call that passes is run again as the EntryPoint runs
+ * the operation's: from the EntryPoint, on the DA, under that limit
+ * (ADR 0190).
  */
 
 /**
@@ -57,7 +69,8 @@ export type BudgetShort = {
 /**
  * Simulates the redemption as the DA makes it: nothing is spent, a revert
  * names its cause. A revert with no data is checked against the root voting
- * accounts' balances, the one cause the chain does not name.
+ * accounts' balances, the one cause the chain does not name. A call that
+ * passes is then run under its operation's call gas.
  */
 export async function simulateRedemption(
   client: Pick<PublicClient, "call" | "getBalance">,
@@ -70,12 +83,60 @@ export async function simulateRedemption(
       data: call.data,
       value: call.value,
     });
-    return { ok: true };
   } catch (error) {
     if (isEmptyRevert(error)) {
       const short = await budgetShort(client, call);
       if (short) return short;
     }
+    return failedCall(error);
+  }
+  return underCallGas(client, call);
+}
+
+/**
+ * Whether a failed call ran out of gas at its first frame: the node says so
+ * in words, with no revert data.
+ */
+function isOutOfGas(error: unknown): boolean {
+  for (let e: unknown = error; e instanceof Error; e = e.cause)
+    if (/out ?of ?gas/i.test(e.message)) return true;
+  return false;
+}
+
+/**
+ * The call the chain accepts with no gas limit, run as the EntryPoint runs
+ * the operation's: `DeleGatorCore.redeemDelegations` on the DA, which takes
+ * the same data and forwards it, with the call's gas limit left once the
+ * data's intrinsic gas is paid. The first call passed, so a revert here is
+ * the limit's, whatever it says: a nested call that runs out of gas comes
+ * back as its caller's own error.
+ *
+ * This run needs a little more than the operation, never less, so a vote
+ * that passes it is cast. It reads the DA's code and implementation slot
+ * cold, which the operation's validation has already read: 4,000 to 5,000
+ * gas on the launch's fork suite. On 1155 the node also takes the gas of
+ * posting the data out of what the call is given: 8,000 to 37,000 for one
+ * voice on 2026-12-29 (ADR 0190).
+ */
+async function underCallGas(
+  client: Pick<PublicClient, "call">,
+  call: RedeemCall,
+): Promise<Preflight> {
+  try {
+    await client.call({
+      account: FRAMEWORK.entryPoint,
+      to: call.redeemer,
+      data: call.data,
+      gas: intrinsicGas(call.data) + call.callGasLimit,
+    });
+    return { ok: true };
+  } catch (error) {
+    if (revertData(error) !== null || isEmptyRevert(error) || isOutOfGas(error))
+      return {
+        ok: false,
+        reason: "call-gas-short",
+        message: CALL_GAS_SHORT_MESSAGE,
+      };
     return failedCall(error);
   }
 }

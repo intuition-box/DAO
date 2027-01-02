@@ -11,7 +11,7 @@ import {
  * testnet 13579 against the deployed enforcer (`deployments/13579.json`).
  * Max delegates to Saulo, Saulo relays to Zet, as in the playground's story.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8574 --fork-block-number 9950000
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8574 --fork-block-number 10630000
  *   FORK_RPC_URL=http://127.0.0.1:8574 bunx vitest run scenarios-rules.fork
  *
  * The clock is pinned: the suite sets the fork's time (`anvil_setTime`, which
@@ -36,6 +36,8 @@ import {
   parseAbi,
   parseEther,
   slice,
+  zeroAddress,
+  zeroHash,
   type Address,
   type Hex,
   type PrivateKeyAccount,
@@ -47,6 +49,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { multivaultV2Abi } from "../intuition/abi";
 import { INTUITION_NETWORKS, intuitionTestnet } from "../intuition/network";
 import type { ScheduleCandidate } from "../quests/schedule";
+import { scheduleOnFork } from "../test/fork-schedule";
 import {
   buildAddSignerUserOp,
   buildSetupCall,
@@ -65,12 +68,14 @@ import {
 } from "./delegate-vote";
 import { readRedemptions, signalCast } from "./delegated-votes";
 import type { DelegationAccount } from "./delegation-account";
+import { maxDepthFor } from "./delegation-domain";
 import {
   readDelegationWindow,
   type DelegationWindow,
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
+import { readVotePath } from "./domain-tree";
 import { deriveManagers } from "./manager-attribution";
 import {
   keyAccount,
@@ -85,7 +90,7 @@ import {
 } from "./manager-link";
 import { castOwnVote, planOwnVote, type OwnVoteEntry } from "./own-vote";
 import {
-  encodeLinkedTerms,
+  encodeTreeTerms,
   readEntryWitness,
   readUsedFlags,
   type QuestVoteEnforcerConfig,
@@ -113,9 +118,11 @@ const SLIPPAGE_BPS = 100n;
 
 /**
  * Quests of the collection and their entries' `(entry, best of, quest)` term
- * ids, from 13579's indexer on 2026-12-08. All three are scheduled from
- * `STARTS_ON` to `ENDS_ON` by the enforcer's admin 0x0478…0F74: delegates
- * vote from 2026-12-05 00:00:00 to 2026-12-10 23:59:59 UTC.
+ * ids, from 13579's indexer on 2026-12-08. All three were scheduled from
+ * `STARTS_ON` to `ENDS_ON` by the enforcer's admin 0x0478…0F74, who withdrew
+ * the schedules at block 9953419: the suite schedules them again on its fork,
+ * and files them under the quests. Delegates vote from 2026-12-05 00:00:00 to
+ * 2026-12-10 23:59:59 UTC.
  */
 const QUESTS = {
   E2E: {
@@ -141,6 +148,13 @@ const QUESTS = {
   },
 } as const satisfies Record<string, Quest>;
 const SCHEDULE_ADMIN: Address = "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74";
+
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
+const votePathOf = (
+  client: PublicClient,
+  config: QuestVoteEnforcerConfig,
+  questId: Hex,
+) => readVotePath(client, { config, questId, admins: [SCHEDULE_ADMIN] });
 const STARTS_ON = "1796169600";
 const ENDS_ON = "1797033599";
 /** 2026-12-08 12:00:00 UTC: inside the three quests' delegation window. */
@@ -176,7 +190,6 @@ describe.skipIf(!RPC)(
     let client: PublicClient;
     let anvil: ReturnType<typeof createTestClient>;
     let config: QuestVoteEnforcerConfig;
-    let deployBlock: bigint;
     let curveId: bigint;
     let window: DelegationWindow & { kind: "scheduled" };
     let max: Party;
@@ -263,7 +276,6 @@ describe.skipIf(!RPC)(
         client,
         keys,
         links,
-        fromBlock: deployBlock,
       };
       const plan = planSetup(await readSetupState(ctx, address), {
         floatFirst: true,
@@ -409,6 +421,7 @@ describe.skipIf(!RPC)(
         slippageBps: SLIPPAGE_BPS,
         deposits: split,
         questId: quest.id,
+        votePath: await votePathOf(client, config, quest.id),
         entryOf: await entryOf(split.map((l) => l.termId)),
         window,
         now: await now(),
@@ -476,6 +489,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([termId]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,
@@ -515,12 +529,16 @@ describe.skipIf(!RPC)(
     const hashOf = (delegation: SignedDelegation) =>
       getDelegationHashOffchain(delegation);
     const ownEntries = (entries: OwnVoteEntry[], quest: Quest) =>
-      entryOf(entries.map((e) => e.termId)).then((entry) => ({
+      Promise.all([
+        entryOf(entries.map((e) => e.termId)),
+        votePathOf(client, config, quest.id),
+      ]).then(([entry, votePath]) => ({
         wallet: max.address,
         questId: quest.id,
         entryOf: entry,
         slippageBps: SLIPPAGE_BPS,
         entries,
+        votePath,
       }));
 
     /** Max's own vote through his DA, expected to land. */
@@ -564,12 +582,20 @@ describe.skipIf(!RPC)(
       if (deployment.kind !== "deployed")
         throw new Error(`No QuestVoteEnforcer on 13579: ${deployment.kind}`);
       config = deployment.config;
-      deployBlock = deployment.deployBlock;
       ({ defaultCurveId: curveId } = await client.readContract({
         address: config.multivault,
         abi: multivaultV2Abi,
         functionName: "getBondingCurveConfig",
       }));
+      for (const quest of Object.values(QUESTS))
+        await scheduleOnFork(client, anvil, {
+          transport: transport(),
+          config,
+          admin: SCHEDULE_ADMIN,
+          questId: quest.id,
+          startsOn: STARTS_ON,
+          endsOn: ENDS_ON,
+        });
       const candidate = (timestamp: string): ScheduleCandidate[] => [
         { timestamp, admin: SCHEDULE_ADMIN, seconds: Number(timestamp) },
       ];
@@ -779,7 +805,7 @@ describe.skipIf(!RPC)(
           await redeem(carrier, await forcedCall(Z, chain, Z.entryB)),
         ).toMatchObject({
           ok: false,
-          reason: `QuestNotInDomain(${Z.id}, ${domainId})`,
+          reason: `DomainNotOnPath(${domainId})`,
           message: "This quest is outside the delegation’s domain.",
           hash: null,
         });
@@ -829,13 +855,14 @@ describe.skipIf(!RPC)(
             c.enforcer.toLowerCase() === config.enforcer.toLowerCase()
               ? {
                   ...c,
-                  terms: encodeLinkedTerms({
+                  terms: encodeTreeTerms({
                     wallet: max.address,
                     domainId: config.collectionId,
                     capPerQuest: DELEGATION_CAP,
-                    manager: "0x0000000000000000000000000000000000000000",
-                    delegateLink:
-                      "0x0000000000000000000000000000000000000000000000000000000000000000",
+                    manager: zeroAddress,
+                    delegateLink: zeroHash,
+                    maxDepth: maxDepthFor(config, config.collectionId),
+                    snapshotRoot: zeroHash,
                   }),
                 }
               : c,

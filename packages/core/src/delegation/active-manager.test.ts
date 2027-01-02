@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { Delegation } from "@metamask/smart-accounts-kit";
 import {
   createWalletClient,
   custom,
@@ -12,7 +13,12 @@ import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { describe, expect, it, vi } from "vitest";
 
 import { MANAGER_VERSIONS } from "../quests/resolution";
-import { activeManager, type ManagerLinkReader } from "./active-manager";
+import { earlierManagerLink } from "../test/older-terms";
+import {
+  activeManager,
+  liveLinksOf,
+  type ManagerLinkReader,
+} from "./active-manager";
 import {
   deriveDelegationAccount,
   type DelegationAccount,
@@ -279,5 +285,140 @@ describe("activeManager", () => {
     const b = await link(v1, { salt: "0x02" });
     const result = await activeManager(ctxOf([a, b]).ctx, OWNER);
     expect(result.kind).toBe("ambiguous");
+  });
+});
+
+/** The owner's manager link of an earlier setup, to its DA v1: one the app no longer reads (ADRs 0130, 0168). */
+const earlierLink = async (salt: Hex = "0x0e") =>
+  earlierManagerLink(
+    CONFIG,
+    OWNER_KEY,
+    (await deriveDelegationAccount(CHAIN, OWNER, 1)).address,
+    salt,
+  );
+
+/** `delegation` as `key` signs it: other fields give another hash, so another signature. */
+async function signedBy(
+  key: PrivateKeyAccount,
+  delegation: Delegation,
+): Promise<SignedDelegation> {
+  const unsigned: Delegation = { ...delegation, signature: "0x" };
+  const signature = await key.signTypedData(
+    delegationTypedData(unsigned, CHAIN),
+  );
+  return { ...unsigned, signature, hash: managerLinkHash(unsigned) };
+}
+
+describe("liveLinksOf: every live link the wallet signed from its voting account (ADR 0197)", () => {
+  it("finds the link the app accepts", async () => {
+    const current = await link(await deriveDelegationAccount(CHAIN, OWNER, 1));
+    const { ctx, managerLinksOf } = ctxOf([current]);
+    expect(await liveLinksOf(ctx, OWNER)).toEqual([current]);
+    expect(managerLinksOf).toHaveBeenCalledWith(OWNER);
+  });
+
+  it("finds the link of an earlier setup, which activeManager reads as no link", async () => {
+    const earlier = await earlierLink();
+    const { ctx } = ctxOf([earlier]);
+    expect((await activeManager(ctx, OWNER)).kind).toBe("default");
+    expect(await liveLinksOf(ctx, OWNER)).toEqual([earlier]);
+  });
+
+  it("finds both once the wallet set up again over an earlier link", async () => {
+    const current = await link(await deriveDelegationAccount(CHAIN, OWNER, 1));
+    const earlier = await earlierLink();
+    const { ctx } = ctxOf([current, earlier]);
+    expect(await activeManager(ctx, OWNER)).toMatchObject({
+      kind: "linked",
+      delegateLink: managerLinkHash(current),
+    });
+    expect(await liveLinksOf(ctx, OWNER)).toEqual([current, earlier]);
+  });
+
+  it("reads neither the caveats nor the delegate: a link to any address under no caveat counts", async () => {
+    const bare = await signedBy(OWNER_KEY, {
+      ...(await earlierLink()),
+      delegate: OTHER,
+      caveats: [],
+    });
+    expect(await liveLinksOf(ctxOf([bare]).ctx, OWNER)).toEqual([bare]);
+  });
+
+  it("leaves out a disabled link", async () => {
+    const earlier = await earlierLink();
+    const current = await link(await deriveDelegationAccount(CHAIN, OWNER, 1));
+    const { ctx, readContract } = ctxOf(
+      [earlier, current],
+      [managerLinkHash(earlier)],
+    );
+    expect(await liveLinksOf(ctx, OWNER)).toEqual([current]);
+    expect(readContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: FRAMEWORK.delegationManager,
+        functionName: "disabledDelegations",
+        args: [managerLinkHash(earlier)],
+      }),
+    );
+  });
+
+  it("leaves out a link the wallet did not sign: unsigned, or signed by another key", async () => {
+    const unsigned = { ...(await earlierLink()), signature: "0x" as Hex };
+    const byAnother = await signedBy(OTHER_KEY, await earlierLink("0x0f"));
+    expect(await liveLinksOf(ctxOf([unsigned, byAnother]).ctx, OWNER)).toEqual(
+      [],
+    );
+  });
+
+  it("leaves out a link that is not from the wallet’s voting account, even one the wallet signed", async () => {
+    const theirs = await link(await deriveDelegationAccount(CHAIN, OTHER, 1), {
+      wallet: OTHER,
+    });
+    // the wallet's own signature on a delegation of another account: not its voting account's to disable
+    const signedForAnother = await signedBy(OWNER_KEY, {
+      ...(await earlierLink()),
+      delegator: theirs.delegator,
+    });
+    expect(
+      await liveLinksOf(ctxOf([theirs, signedForAnother]).ctx, OWNER),
+    ).toEqual([]);
+  });
+
+  it("leaves out a delegation with a parent: the voting account revokes only its own links", async () => {
+    const relay = await signedBy(OWNER_KEY, {
+      ...(await earlierLink()),
+      authority: `0x${"a7".repeat(32)}`,
+    });
+    expect(await liveLinksOf(ctxOf([relay]).ctx, OWNER)).toEqual([]);
+  });
+
+  it("counts the same link handed in twice once", async () => {
+    const earlier = await earlierLink();
+    expect(
+      await liveLinksOf(ctxOf([earlier, { ...earlier }]).ctx, OWNER),
+    ).toEqual([earlier]);
+  });
+
+  it("keeps a link whose first copy lost its signature: the signed copy counts", async () => {
+    const earlier = await earlierLink();
+    expect(
+      await liveLinksOf(
+        ctxOf([{ ...earlier, signature: "0x" }, earlier]).ctx,
+        OWNER,
+      ),
+    ).toEqual([earlier]);
+  });
+
+  it("asks about the hash it recomputes, never the one handed in", async () => {
+    const disabled = await earlierLink();
+    const live = await earlierLink("0x0f");
+    // each carries the other's hash: the reader's word is not taken
+    const { ctx } = ctxOf(
+      [
+        { ...disabled, hash: live.hash },
+        { ...live, hash: disabled.hash },
+      ],
+      [disabled.hash],
+    );
+    expect(await liveLinksOf(ctx, OWNER)).toEqual([live]);
   });
 });

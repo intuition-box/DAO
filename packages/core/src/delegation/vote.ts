@@ -22,6 +22,7 @@ import { FRAMEWORK } from "./framework";
 import {
   decodeEnforcerTerms,
   encodeQuestVoteArgs,
+  type DomainPath,
   type EnforcerTerms,
   type QuestVoteEnforcerConfig,
   type ScheduleWitness,
@@ -95,6 +96,8 @@ export type QuestVoteArgs = {
   /** The schedule witnesses; left out on an own vote, whose window the enforcer does not check (ADR 0033). */
   startsOn?: ScheduleWitness;
   endsOn?: ScheduleWitness;
+  /** The path up to the DAO (`readVotePath`), on every vote, own votes included: the enforcer walks it (ADR 0154). */
+  votePath: DomainPath;
 };
 
 export type VotesPlan = {
@@ -104,7 +107,7 @@ export type VotesPlan = {
   quest: QuestVoteArgs;
 };
 
-/** The `QuestVoteEnforcer` terms a link signs, any layout (96, 128 or 160 bytes); null when it carries none that decode. */
+/** The `QuestVoteEnforcer` terms a link signs; null when it carries none the enforcer reads (ADR 0196). */
 export function linkTerms(
   link: Delegation,
   config: QuestVoteEnforcerConfig,
@@ -151,8 +154,8 @@ const WITHOUT_ARGS: readonly Address[] = [
 
 /**
  * Every caveat of a chain with the args this execution needs: the quest, the
- * entries and the schedule witnesses on each `QuestVoteEnforcer` caveat,
- * nothing on the framework's. Args are not signed, so the delegations stay
+ * entries, the schedule witnesses and the path up to the DAO on each
+ * `QuestVoteEnforcer` caveat, nothing on the framework's. Args are not signed, so the delegations stay
  * valid.
  */
 function withArgs(
@@ -197,6 +200,7 @@ function withArgs(
           entryIds,
           startsOn: quest.startsOn,
           endsOn: quest.endsOn,
+          votePath: quest.votePath,
         }),
       };
     }),
@@ -252,12 +256,38 @@ function assertCarried(
 
 /**
  * Gas for the DA's call, per chain redeemed: 8 relayed voices, 3 links each,
- * used 4 072 745 gas in one user operation on 13579 (step 4 stress test,
- * 2026-12-08), an own vote ran under 1 500 000. Set rather than estimated (no
+ * used 4,072,745 gas in one user operation on 13579 (step 4 stress test,
+ * 2026-12-08), an own vote ran under 1,500,000. Set rather than estimated (no
  * bundler); the operation asks no fee, so unused gas costs nothing.
  */
 const REDEEM_BASE_GAS = 500_000n;
 const REDEEM_GAS_PER_CHAIN = 1_000_000n;
+/**
+ * On top of it, for each voice: every link past the third, each of which
+ * walks the vote's path again on the enforcer v3, and every entry past the
+ * first, which every link checks. On a fork of 1155 a relayed voice on 7
+ * entries and six links on one entry each needed more than 1,500,000 (review
+ * of #111, 2026-12-25). The launch's fork suite measures a link at about
+ * 193,000 and an entry at 105,000 to 112,000 (ADR 0190).
+ */
+const REDEEM_GAS_PER_LINK = 200_000n;
+const REDEEM_GAS_PER_ENTRY = 110_000n;
+/**
+ * And for each link past the third on each entry past the first: a link checks
+ * every entry, so an entry costs more on a longer chain, up to 4,300 more for
+ * each such link when it is staked AGAINST. Without this term a voice of eight
+ * links, all AGAINST, did not fit on 27 entries or more. With it the costliest
+ * voice the launch's fork suite measures (eight links, the seven below the
+ * manager link with an expiry, AGAINST on 32 entries, the vault's first
+ * deposit of an epoch) keeps about 437,000 to spare, more than it keeps on one
+ * entry (ADR 0200).
+ */
+const REDEEM_GAS_PER_LINK_AND_ENTRY = 5_000n;
+/**
+ * The links a chain's own gas covers: a relayed voice, the manager link
+ * included.
+ */
+const LINKS_IN_CHAIN_GAS = 3;
 
 /**
  * A DA's redemption. `data` is `redeemDelegations(contexts, modes,
@@ -281,6 +311,7 @@ export type RedeemCall = WalletCall & {
 export function buildVotesCall(plan: VotesPlan): RedeemCall {
   const { multivault, curveId, voices, quest } = plan;
   const redeemer = voices[0]?.chain[0]?.delegate;
+  let callGasLimit = REDEEM_BASE_GAS;
   const contexts: Delegation[][] = [];
   const executions: Hex[] = [];
   const used = new Set<string>();
@@ -298,6 +329,15 @@ export function buildVotesCall(plan: VotesPlan): RedeemCall {
     const termIds = voice.deposits.map((d) => d.termId);
     contexts.push(withArgs(voice.chain, voice.wallet, termIds, quest));
     executions.push(depositExecution({ multivault, curveId }, voice));
+    const linksPastTheThird = BigInt(
+      Math.max(0, voice.chain.length - LINKS_IN_CHAIN_GAS),
+    );
+    const entriesPastTheFirst = BigInt(voice.deposits.length - 1);
+    callGasLimit +=
+      REDEEM_GAS_PER_CHAIN +
+      REDEEM_GAS_PER_LINK * linksPastTheThird +
+      REDEEM_GAS_PER_ENTRY * entriesPastTheFirst +
+      REDEEM_GAS_PER_LINK_AND_ENTRY * linksPastTheThird * entriesPastTheFirst;
   }
   if (executions.length === 0 || !redeemer) throw new Error("Nothing to vote");
 
@@ -314,8 +354,7 @@ export function buildVotesCall(plan: VotesPlan): RedeemCall {
       ],
     }),
     redeemer,
-    callGasLimit:
-      REDEEM_BASE_GAS + REDEEM_GAS_PER_CHAIN * BigInt(executions.length),
+    callGasLimit,
   };
 }
 

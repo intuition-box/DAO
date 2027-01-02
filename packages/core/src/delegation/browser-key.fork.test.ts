@@ -22,6 +22,7 @@ import {
   http,
   parseAbi,
   parseEther,
+  zeroHash,
   type PublicClient,
 } from "viem";
 import type { UserOperation } from "viem/account-abstraction";
@@ -45,9 +46,10 @@ import {
   signDelegationWithKey,
   type BrowserKey,
 } from "./browser-key";
+import { maxDepthFor } from "./delegation-domain";
 import { loadQuestVoteEnforcer } from "./deployments";
 import { FRAMEWORK } from "./framework";
-import { encodeManagerLinkTerms } from "./quest-vote-enforcer";
+import { encodeTreeTerms } from "./quest-vote-enforcer";
 import { buildRevocationUserOp } from "./revocation";
 import { delegationTypedData, freshSalt } from "./signing";
 import {
@@ -116,11 +118,14 @@ describe.skipIf(!RPC)(
       caveats: [
         {
           enforcer: config().enforcer,
-          terms: encodeManagerLinkTerms({
+          terms: encodeTreeTerms({
             wallet: owner.address,
             domainId: config().collectionId,
             capPerQuest: parseEther("0.01"),
             manager: delegate,
+            delegateLink: zeroHash,
+            maxDepth: maxDepthFor(config(), config().collectionId),
+            snapshotRoot: zeroHash,
           }),
           args: "0x",
         },

@@ -272,7 +272,7 @@ A voice the planner sets aside is not an error: the others are still cast, the s
 | `window-not-open`, `window-closed` | Outside the delegation window                                                        |
 | `revoked`                          | A link was disabled, or the manager link a link names as its delegate's was disabled |
 | `expired`, `not-yet-valid`         | A link's expiry caveat rules it out at this time                                     |
-| `out-of-domain`                    | A link's domain does not cover this quest                                            |
+| `out-of-domain`                    | A link does not reach this quest: another domain, or a depth that stops above it     |
 | `used`                             | A link was already used on this quest, by this delegate or another                   |
 | `shares-a-delegation`              | A link is already in another chain of this vote                                      |
 | `no-split`                         | The delegate's own vote stakes nothing to repeat                                     |
@@ -315,11 +315,11 @@ Between the plan and the transaction something can still change: another delegat
 - Chain of one link: the owner's browser key has the owner's delegation account redeem the manager link alone.
 - The enforcer applies no window, no cap and no use flag.
 - If one line would be refused (the opposite side is held, or it is under the minimum), the own vote is not sent at all and the app names the line.
-- When the delegation account cannot cast the vote, the app votes from the wallet directly and says why: `no-manager-link`, `link-disabled`, `ambiguous-manager-link`, `no-key`, `key-not-signer`, `float-low` or `budget-low`.
+- When the delegation account cannot cast the vote, the app votes from the wallet directly and says why: `no-manager-link`, `link-disabled`, `ambiguous-manager-link`, `no-key`, `key-not-signer`, `budget-low` or `no-vote-path`. On `float-low`, the key is low on gas: the vote is not sent, and the app asks for a top-up.
 
 </Tab>
 </Tabs>
 
 For the guide to voting as a delegate, see [Delegation](/docs/delegation).
 
-Sources: `spec/plan/delegation-account.md` ("Chains", "Vote", "Reading and attribution"); `spec/plan/delegation-account-scenarios.md`; ADRs 0013, 0020, 0023, 0026, 0033, 0046, 0052, 0059, 0061, 0069; `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md` ("Shared use across relays", stress tests); `packages/core/src/delegation/vote.ts`, `redemption.ts`, `user-operation.ts`, `delegate-vote.ts`, `carrier-vote.ts`, `own-vote.ts`, `delegation-window.ts`, `counter-stake.ts`, `manager-attribution.ts`; `apps/web/src/docs/delegation-flow-doc.tsx`.
+Sources: `spec/plan/delegation-account.md` ("Chains", "Vote", "Reading and attribution"); `spec/plan/delegation-account-scenarios.md`; ADRs 0013, 0020, 0023, 0026, 0033, 0046, 0052, 0059, 0061, 0069, 0070, 0072, 0191; `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md` ("Shared use across relays", stress tests); `packages/core/src/delegation/vote.ts`, `redemption.ts`, `user-operation.ts`, `delegate-vote.ts`, `carrier-vote.ts`, `own-vote.ts`, `delegation-window.ts`, `counter-stake.ts`, `manager-attribution.ts`; `apps/web/src/docs/delegation-flow-doc.tsx`.

@@ -48,6 +48,12 @@ import type { AgentHandoff } from "./use-agent-handoff";
 /** The voting account card's element id: the header's low-balance badge links here. */
 export const VOTING_ACCOUNT_ID = "voting-account";
 
+/**
+ * The delegation account card's element id: the setup links here while a link
+ * it no longer reads is live (ADR 0208).
+ */
+export const DELEGATION_ACCOUNT_ID = "delegation-account";
+
 type CardId =
   | "wallet"
   | "browser"
@@ -188,8 +194,15 @@ export function ControlDashboard({
     : needsRecovery(security)
       ? "attention"
       : "live";
+  // a live link, and no delegation account the app reads: one signed for an earlier version of the app, two accepted at once, or one whose delegation account is not deployed (ADR 0197)
+  const hasLinkWithoutAccount = !manager && !!security.data?.revocable;
+  // a link signed for an earlier version of the app, live beside the one the
+  // app accepts: its delegates still vote with the budget (ADR 0210)
+  const hasEarlierLinkBeside = !!manager && !!security.data?.hasEarlierLink;
   const managerState: CardState =
-    recovery?.kind === "taken-over"
+    recovery?.kind === "taken-over" ||
+    hasLinkWithoutAccount ||
+    hasEarlierLinkBeside
       ? "attention"
       : manager
         ? "live"
@@ -240,6 +253,7 @@ export function ControlDashboard({
 
   const facts = {
     manager: !!manager,
+    hasLinkWithoutAccount,
     takenOver: recovery?.kind === "taken-over",
     keys: keyCount,
     agent: !!agentSetup,
@@ -599,17 +613,23 @@ export function ControlDashboard({
           </span>
 
           <AccountCard
+            id={DELEGATION_ACCOUNT_ID}
             title="Delegation account"
             emphasis={emphasis("manager")}
             onPoint={point("manager")}
             badge={manager ? `Multisig ${policyOf(facts)}` : undefined}
             account={manager ?? undefined}
+            subtitle={hasLinkWithoutAccount ? "None the app reads" : undefined}
             state={managerState}
             loading={loading}
             note={
-              managerState === "attention"
-                ? "Your wallet no longer signs for this delegation account: a browser key removed it. Revoke everything, then set up again."
-                : "Signs your delegations and relays, and casts your own votes, under the link from your voting account."
+              hasLinkWithoutAccount
+                ? "A manager link of your wallet is still live. Revoke everything, then set up again."
+                : recovery?.kind === "taken-over"
+                  ? "Your wallet no longer signs for this delegation account: a browser key removed it. Revoke everything, then set up again."
+                  : hasEarlierLinkBeside
+                    ? "A manager link you signed for an earlier version of the app is still live, and its delegates can still vote with your budget. Revoke everything, then set up again."
+                    : "Signs your delegations and relays, and casts your own votes, under the link from your voting account."
             }
             {...managerUnread}
             figures={
@@ -648,74 +668,81 @@ export function ControlDashboard({
             open={open === "manager"}
             onToggle={toggle("manager")}
           >
-            {manager && (
+            {/* “Revoke everything” has one place, kept while the modal is open: what it says of a revocation outlives the delegation account and the last link (ADR 0197) */}
+            {(manager || hasLinkWithoutAccount || open === "manager") && (
               <>
-                <ModalSection title="Details">
-                  <DetailList>
-                    <Detail label="Address" mono>
-                      <Explorer address={manager} />
-                    </Detail>
-                    <Detail label="Signers">
-                      {facts.takenOver ? "" : "your wallet · "}
-                      <span className="font-mono">{keyCount}</span> browser{" "}
-                      {keyCount === 1 ? "key" : "keys"}
-                      {agentSigns ? " · your agent" : ""}
-                    </Detail>
-                    {/* the delegation account is a MultiSigDeleGator of threshold 1: any one signer suffices (ADR 0032) */}
-                    <Detail label="Policy">
-                      Multisig,{" "}
-                      <span className="font-mono">{policyOf(facts)}</span>: one
-                      signature is enough, from any signer.
-                    </Detail>
-                  </DetailList>
-                </ModalSection>
-                {agentKey && !facts.takenOver && (
-                  <ModalSection title="Your agent">
-                    {agentSigns ? (
-                      <>
-                        <p className="max-w-prose text-sm leading-relaxed text-contrast">
-                          Your agent signs for this account: it can relay the
-                          voices you carry, give and revoke delegations, and
-                          cast votes.
-                        </p>
-                        <Confirmed
-                          label="Remove my agent as a signer"
-                          confirmLabel="Yes, remove my agent"
-                          explanation="What your agent signed for this account stops counting: delegations and relays it signed need a new signature. Your wallet signs, this browser sends."
-                          action={() => security.declareLost([agentKey])}
-                        />
-                      </>
-                    ) : (
-                      <Confirmed
-                        label="Add my agent as a signer"
-                        confirmLabel="Yes, add my agent"
-                        explanation="Lets your agent relay the voices you carry, give and revoke delegations, and cast votes, without you. A signer can do everything this account can: spend your whole voting budget as votes, sign delegations to anyone, and add or remove signers. Add only an agent you run yourself. It cannot withdraw: every vote lands on your wallet, and your wallet can revoke everything at any time. Your wallet signs, this browser sends."
-                        action={() => security.addAgent(agentKey)}
-                      />
+                {manager && (
+                  <>
+                    <ModalSection title="Details">
+                      <DetailList>
+                        <Detail label="Address" mono>
+                          <Explorer address={manager} />
+                        </Detail>
+                        <Detail label="Signers">
+                          {facts.takenOver ? "" : "your wallet · "}
+                          <span className="font-mono">
+                            {keyCount}
+                          </span> browser{" "}
+                          {keyCount === 1 ? "key" : "keys"}
+                          {agentSigns ? " · your agent" : ""}
+                        </Detail>
+                        {/* the delegation account is a MultiSigDeleGator of threshold 1: any one signer suffices (ADR 0032) */}
+                        <Detail label="Policy">
+                          Multisig,{" "}
+                          <span className="font-mono">{policyOf(facts)}</span>:
+                          one signature is enough, from any signer.
+                        </Detail>
+                      </DetailList>
+                    </ModalSection>
+                    {agentKey && !facts.takenOver && (
+                      <ModalSection title="Your agent">
+                        {agentSigns ? (
+                          <>
+                            <p className="max-w-prose text-sm leading-relaxed text-contrast">
+                              Your agent signs for this account: it can relay
+                              the voices you carry, give and revoke delegations,
+                              and cast votes.
+                            </p>
+                            <Confirmed
+                              label="Remove my agent as a signer"
+                              confirmLabel="Yes, remove my agent"
+                              explanation="What your agent signed for this account stops counting: delegations and relays it signed need a new signature. Your wallet signs, this browser sends."
+                              action={() => security.declareLost([agentKey])}
+                            />
+                          </>
+                        ) : (
+                          <Confirmed
+                            label="Add my agent as a signer"
+                            confirmLabel="Yes, add my agent"
+                            explanation="Lets your agent relay the voices you carry, give and revoke delegations, and cast votes, without you. A signer can do everything this account can: spend your whole voting budget as votes, sign delegations to anyone, and add or remove signers. Add only an agent you run yourself. It cannot withdraw: every vote lands on your wallet, and your wallet can revoke everything at any time. Your wallet signs, this browser sends."
+                            action={() => security.addAgent(agentKey)}
+                          />
+                        )}
+                      </ModalSection>
                     )}
-                  </ModalSection>
+                    <ModalSection title="Go to">
+                      {/* each has its own tab: the modal closes as the page goes there */}
+                      <div className="flex flex-wrap gap-2">
+                        <ButtonLink
+                          to="?tab=delegates#my-delegates-title"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setOpen(null)}
+                        >
+                          My delegates <ArrowRight aria-hidden />
+                        </ButtonLink>
+                        <ButtonLink
+                          to="?tab=voices#voices-title"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setOpen(null)}
+                        >
+                          Voices I carry <ArrowRight aria-hidden />
+                        </ButtonLink>
+                      </div>
+                    </ModalSection>
+                  </>
                 )}
-                <ModalSection title="Go to">
-                  {/* each has its own tab: the modal closes as the page goes there */}
-                  <div className="flex flex-wrap gap-2">
-                    <ButtonLink
-                      to="?tab=delegates#my-delegates-title"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => setOpen(null)}
-                    >
-                      My delegates <ArrowRight aria-hidden />
-                    </ButtonLink>
-                    <ButtonLink
-                      to="?tab=voices#voices-title"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => setOpen(null)}
-                    >
-                      Voices I carry <ArrowRight aria-hidden />
-                    </ButtonLink>
-                  </div>
-                </ModalSection>
                 <RevokeEverything security={security} />
               </>
             )}

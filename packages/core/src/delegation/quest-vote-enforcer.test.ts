@@ -4,6 +4,7 @@ import {
   encodeAbiParameters,
   getAddress,
   size,
+  sliceHex,
   stringToHex,
   zeroAddress,
   zeroHash,
@@ -18,16 +19,13 @@ import { ENFORCER_MANIFESTS } from "./deployments";
 import {
   ARGS_ABI,
   DELEGATE_CLOSES,
+  MAX_PATH_HOPS,
   DELEGATE_OPENS,
-  LINKED_TERMS_LENGTH,
-  MANAGER_TERMS_LENGTH,
   MAX_TERMS_PER_CALL,
-  TERMS_LENGTH,
+  TREE_TERMS_LENGTH,
   decodeEnforcerTerms,
-  encodeLinkedTerms,
-  encodeManagerLinkTerms,
   encodeQuestVoteArgs,
-  encodeQuestVoteTerms,
+  encodeTreeTerms,
   questVoteEnforcerAbi,
   questVoteEnforcerErrorsAbi,
   questVoteCaveat,
@@ -98,6 +96,7 @@ describe("questVoteEnforcerDeployment: the per-chain manifest (ADR 0014)", () =>
       predicates: { hasVotingAccountId: null, hasDelegationManagerId: null },
       timelock: null,
       pauser: null,
+      admins: [],
     });
   });
 
@@ -258,7 +257,61 @@ describe("questVoteEnforcerDeployment: the DAO level, the Timelock and the pause
   });
 });
 
+describe("questVoteEnforcerDeployment: the enforcer's admins (ADR 0192)", () => {
+  const load = (m: unknown) =>
+    questVoteEnforcerDeployment(
+      13579,
+      { 13579: m },
+      { multivault: MULTIVAULT },
+    );
+  // A placeholder: never a listed admin.
+  const SAFE: Address = "0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe";
+
+  it("reads the admins the manifest names, checksummed, in its order", () => {
+    expect(
+      load({ ...manifest, admins: [SAFE.toLowerCase(), ADMIN] }),
+    ).toMatchObject({
+      kind: "deployed",
+      admins: [getAddress(SAFE), getAddress(ADMIN)],
+    });
+  });
+
+  it("names none when the manifest lists none", () => {
+    expect(load(manifest)).toMatchObject({ kind: "deployed", admins: [] });
+    expect(load({ ...manifest, admins: [] })).toMatchObject({
+      kind: "deployed",
+      admins: [],
+    });
+  });
+
+  it.each([
+    ["a zero admin", [SAFE, zeroAddress]],
+    ["an admin that is not an address", [SAFE, "the Safe"]],
+    ["admins that are not a list", SAFE],
+  ])("refuses a manifest with %s, naming the field", (_label, bad) => {
+    expect(load({ ...manifest, admins: bad })).toMatchObject({
+      kind: "invalid",
+      reason: expect.stringContaining("admins"),
+    });
+  });
+});
+
 describe("shipped manifests", () => {
+  it("each name the enforcer's admins, the ones a vote's path is tried with (ADR 0192)", () => {
+    for (const [chainId, json] of Object.entries(ENFORCER_MANIFESTS)) {
+      const network = Object.values(INTUITION_NETWORKS).find(
+        (n) => n.chain.id === Number(chainId),
+      );
+      const result = questVoteEnforcerDeployment(
+        Number(chainId),
+        { [chainId]: json },
+        { multivault: network!.multivault },
+      );
+      assert(result.kind === "deployed", `manifest for ${chainId}`);
+      expect(result.admins.length, `admins of ${chainId}`).toBeGreaterThan(0);
+    }
+  });
+
   it("are each valid for their chain and its vault", () => {
     for (const [chainId, json] of Object.entries(ENFORCER_MANIFESTS)) {
       const network = Object.values(INTUITION_NETWORKS).find(
@@ -290,132 +343,143 @@ describe("the window offsets", () => {
   });
 });
 
-describe("QuestVoteEnforcer terms (ADR 0008)", () => {
-  const terms = {
-    wallet: WALLET,
-    domainId: COLLECTION,
-    capPerQuest: 2n * 10n ** 18n,
-  };
-
-  it("are abi.encode(address wallet, bytes32 domainId, uint256 capPerQuest), 96 bytes", () => {
-    const encoded = encodeQuestVoteTerms(terms);
-    expect(size(encoded)).toBe(96);
-    expect(
-      decodeAbiParameters(
-        [{ type: "address" }, { type: "bytes32" }, { type: "uint256" }],
-        encoded,
-      ),
-    ).toEqual([WALLET, COLLECTION, terms.capPerQuest]);
-  });
-});
-
-describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
+describe("QuestVoteEnforcer terms (ADRs 0151, 0153, 0186)", () => {
   const MANAGER: Address = "0x3333333333333333333333333333333333333333";
   const LINK: Hex = `0x${"1e".repeat(32)}`;
-  const base = {
+  const ROOT: Hex = `0x${"5a".repeat(32)}`;
+  const tree = {
     wallet: WALLET,
     domainId: COLLECTION,
     capPerQuest: 5n * 10n ** 18n,
+    manager: MANAGER,
+    delegateLink: LINK,
+    maxDepth: 8n,
+    snapshotRoot: ROOT,
   };
+  const TREE_TYPES = [
+    { type: "address" },
+    { type: "bytes32" },
+    { type: "uint256" },
+    { type: "address" },
+    { type: "bytes32" },
+    { type: "uint256" },
+    { type: "bytes32" },
+  ] as const;
+  /**
+   * `cast abi-encode "f(address,bytes32,uint256,address,bytes32,uint256,bytes32)"`
+   * of `tree`: the words of `abi.encode(Terms)`, whose fields are all static.
+   */
+  const CAST_TREE: Hex = `0x${[
+    "0000000000000000000000001111111111111111111111111111111111111111",
+    "c0".repeat(32),
+    "0000000000000000000000000000000000000000000000004563918244f40000",
+    "0000000000000000000000003333333333333333333333333333333333333333",
+    "1e".repeat(32),
+    "0000000000000000000000000000000000000000000000000000000000000008",
+    "5a".repeat(32),
+  ].join("")}`;
 
-  it("the lengths are the contract’s TERMS_LENGTH, MANAGER_TERMS_LENGTH, LINKED_TERMS_LENGTH", () => {
-    expect([TERMS_LENGTH, MANAGER_TERMS_LENGTH, LINKED_TERMS_LENGTH]).toEqual([
-      96, 128, 160,
-    ]);
+  it("are abi.encode(Terms) with every field, TREE_TERMS_LENGTH = 224 bytes", () => {
+    const encoded = encodeTreeTerms(tree);
+    expect(encoded).toBe(CAST_TREE);
+    expect(size(encoded)).toBe(TREE_TERMS_LENGTH);
+    expect(TREE_TERMS_LENGTH).toBe(224);
   });
 
-  it("a manager link is abi.encode(wallet, domainId, capPerQuest, manager), 128 bytes, and decodes back", () => {
-    const encoded = encodeManagerLinkTerms({ ...base, manager: MANAGER });
-    expect(size(encoded)).toBe(MANAGER_TERMS_LENGTH);
-    expect(
-      decodeAbiParameters(
-        [
-          { type: "address" },
-          { type: "bytes32" },
-          { type: "uint256" },
-          { type: "address" },
-        ],
-        encoded,
-      ),
-    ).toEqual([WALLET, COLLECTION, base.capPerQuest, MANAGER]);
-    expect(decodeEnforcerTerms(encoded)).toEqual({
+  it("decode to a manager link when they name a manager and no delegate link", () => {
+    const managerLink = {
+      ...tree,
+      delegateLink: zeroHash,
+      snapshotRoot: zeroHash,
+    };
+    expect(decodeEnforcerTerms(encodeTreeTerms(managerLink))).toEqual({
       kind: "manager-link",
-      ...base,
+      wallet: WALLET,
+      domainId: COLLECTION,
+      capPerQuest: tree.capPerQuest,
       manager: MANAGER,
+      maxDepth: 8n,
+      snapshotRoot: zeroHash,
     });
   });
 
-  it("a manager link names a delegation account: the enforcer reverts ZeroAddress on a zero one", () => {
+  it("decode to linked terms when they name no manager: a delegation or a relay, its delegate link zero or not", () => {
+    for (const delegateLink of [LINK, zeroHash]) {
+      const linked = { ...tree, manager: zeroAddress, delegateLink };
+      expect(decodeEnforcerTerms(encodeTreeTerms(linked))).toEqual({
+        kind: "linked",
+        ...linked,
+      });
+    }
+  });
+
+  it("decode to linked terms when they name a manager and a delegate link", () => {
+    expect(decodeEnforcerTerms(CAST_TREE)).toEqual({ kind: "linked", ...tree });
+  });
+
+  it("read every depth from 0 to MAX_PATH_HOPS", () => {
+    for (const maxDepth of [0n, 1n, BigInt(MAX_PATH_HOPS)]) {
+      expect(
+        decodeEnforcerTerms(encodeTreeTerms({ ...tree, maxDepth }))?.maxDepth,
+      ).toBe(maxDepth);
+    }
+  });
+
+  it("decode to null deeper than MAX_PATH_HOPS: the enforcer reverts InvalidMaxDepth", () => {
+    const tooDeep = encodeAbiParameters(TREE_TYPES, [
+      WALLET,
+      COLLECTION,
+      tree.capPerQuest,
+      zeroAddress,
+      LINK,
+      BigInt(MAX_PATH_HOPS) + 1n,
+      zeroHash,
+    ]);
+    expect(decodeEnforcerTerms(tooDeep)).toBeNull();
+  });
+
+  it("are never encoded at a depth the enforcer refuses", () => {
     expect(() =>
-      encodeManagerLinkTerms({ ...base, manager: zeroAddress }),
-    ).toThrow("A manager link names the owner’s delegation account");
-  });
-
-  it("linked terms are abi.encode(wallet, domainId, capPerQuest, manager, delegateLink), 160 bytes, and decode back", () => {
-    const encoded = encodeLinkedTerms({
-      ...base,
-      manager: zeroAddress,
-      delegateLink: LINK,
-    });
-    expect(size(encoded)).toBe(LINKED_TERMS_LENGTH);
-    expect(
-      decodeAbiParameters(
-        [
-          { type: "address" },
-          { type: "bytes32" },
-          { type: "uint256" },
-          { type: "address" },
-          { type: "bytes32" },
-        ],
-        encoded,
-      ),
-    ).toEqual([WALLET, COLLECTION, base.capPerQuest, zeroAddress, LINK]);
-    expect(decodeEnforcerTerms(encoded)).toEqual({
-      kind: "linked",
-      ...base,
-      manager: zeroAddress,
-      delegateLink: LINK,
-    });
-  });
-
-  it("linked terms may name a delegation account (a manager link with the check) or a zero link (no check)", () => {
-    const withManager = encodeLinkedTerms({
-      ...base,
-      manager: MANAGER,
-      delegateLink: zeroHash,
-    });
-    expect(decodeEnforcerTerms(withManager)).toEqual({
-      kind: "linked",
-      ...base,
-      manager: MANAGER,
-      delegateLink: zeroHash,
-    });
-  });
-
-  it("a delegation’s 96-byte terms decode as a delegation", () => {
-    expect(decodeEnforcerTerms(encodeQuestVoteTerms(base))).toEqual({
-      kind: "delegation",
-      ...base,
-    });
-  });
-
-  it("128 bytes with a zero manager decode to null: the enforcer reverts ZeroAddress on them", () => {
-    const zeroManager = encodeAbiParameters(
-      [
-        { type: "address" },
-        { type: "bytes32" },
-        { type: "uint256" },
-        { type: "address" },
-      ],
-      [WALLET, COLLECTION, base.capPerQuest, zeroAddress],
+      encodeTreeTerms({ ...tree, maxDepth: BigInt(MAX_PATH_HOPS) + 1n }),
+    ).toThrow("A link’s depth is 0 to 8, not 9");
+    expect(() => encodeTreeTerms({ ...tree, maxDepth: -1n })).toThrow(
+      "A link’s depth is 0 to 8, not -1",
     );
-    expect(decodeEnforcerTerms(zeroManager)).toBeNull();
   });
 
-  it.each([0, 32, 64, 95, 97, 127, 129, 159, 161, 192])(
+  it.each([
+    0, 32, 64, 95, 96, 97, 127, 128, 129, 159, 160, 161, 192, 223, 225, 256,
+  ])(
     "%i bytes decode to null: the enforcer reverts InvalidTermsLength",
     (n) => {
-      expect(decodeEnforcerTerms(`0x${"11".repeat(n)}`)).toBeNull();
+      expect(decodeEnforcerTerms(`0x${"00".repeat(n)}`)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["the wallet, the domain and the cap", 96],
+    ["those and the manager", 128],
+    ["those and the delegate link", 160],
+  ])(
+    "decode to null in a shorter layout an older enforcer read, %s: v3 reads none (ADR 0186)",
+    (_fields, bytes) => {
+      const shorter = sliceHex(encodeTreeTerms(tree), 0, bytes);
+      expect(size(shorter)).toBe(bytes);
+      expect(decodeEnforcerTerms(shorter)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["wallet", 0],
+    ["manager", 3],
+  ])(
+    "decode to null when the %s’s word has stray upper bytes: viem reads the address, Solidity’s abi.decode reverts",
+    (_field, word) => {
+      const clean = encodeTreeTerms({ ...tree, snapshotRoot: zeroHash });
+      const at = 2 + word * 64;
+      const stray = `${clean.slice(0, at)}ff${clean.slice(at + 2)}` as Hex; // same length, the word's first byte set
+      expect(decodeEnforcerTerms(clean)).not.toBeNull();
+      expect(decodeEnforcerTerms(stray)).toBeNull();
     },
   );
 
@@ -444,6 +508,17 @@ describe("questVoteEnforcerAbi: the deployment's settings", () => {
       ]),
     );
   });
+
+  it("reads IS_DOMAIN_OF_ID, a setting of v3 (ADRs 0150, 0166)", () => {
+    const view = questVoteEnforcerAbi.find(
+      (item) => item.type === "function" && item.name === "IS_DOMAIN_OF_ID",
+    );
+    expect(view).toMatchObject({
+      inputs: [],
+      outputs: [{ type: "bytes32" }],
+      stateMutability: "view",
+    });
+  });
 });
 
 describe("questVoteEnforcerAbi: the manager-link surface", () => {
@@ -464,7 +539,7 @@ describe("questVoteEnforcerAbi: the manager-link surface", () => {
     }
   });
 
-  it("decodes ManagerLinkNotFromVotingAccount and DelegateLinkDisabled", () => {
+  it("decodes ManagerLinkNotFromVotingAccount, DelegateLinkDisabled and DelegationWithoutEnforcer (ADR 0167)", () => {
     const errors = questVoteEnforcerErrorsAbi.map(
       (e) => `${e.name}(${e.inputs.map((i) => i.type).join(",")})`,
     );
@@ -472,91 +547,69 @@ describe("questVoteEnforcerAbi: the manager-link surface", () => {
       expect.arrayContaining([
         "ManagerLinkNotFromVotingAccount(address,address)",
         "DelegateLinkDisabled(bytes32)",
+        "DelegationWithoutEnforcer(address)",
       ]),
     );
   });
-});
 
-describe("QuestVoteEnforcer args (ADR 0008)", () => {
-  const E1: Hex = `0x${"e1".repeat(32)}`;
-  const E2: Hex = `0x${"e2".repeat(32)}`;
-
-  it("are abi.encode(Args{questId, entryIds, startsOn{timestamp, admin}, endsOn{timestamp, admin}})", () => {
-    const args = encodeQuestVoteArgs({
-      questId: QUEST,
-      entryIds: [E1, E2],
-      startsOn: { timestamp: "1796688000", admin: ADMIN },
-      endsOn: { timestamp: "1797292799", admin: ADMIN },
-    });
-    expect(decodeAbiParameters(ARGS_ABI, args)).toEqual([
-      {
-        questId: QUEST,
-        entryIds: [E1, E2],
-        startsOn: { timestamp: stringToHex("1796688000"), admin: ADMIN },
-        endsOn: { timestamp: stringToHex("1797292799"), admin: ADMIN },
-      },
-    ]);
-  });
-
-  it("carry empty witnesses on the owner’s path, which ignores them", () => {
-    const [decoded] = decodeAbiParameters(
-      ARGS_ABI,
-      encodeQuestVoteArgs({ questId: QUEST, entryIds: [E1] }),
+  it("decodes the errors of the domain tree (ADRs 0150, 0153, 0154)", () => {
+    const errors = questVoteEnforcerErrorsAbi.map(
+      (e) => `${e.name}(${e.inputs.map((i) => i.type).join(",")})`,
     );
-    expect(decoded.startsOn).toEqual({ timestamp: "0x", admin: zeroAddress });
-    expect(decoded.endsOn).toEqual({ timestamp: "0x", admin: zeroAddress });
-  });
-
-  it("carry 1 to MAX_TERMS_PER_CALL = 32 entries, as the enforcer bounds one execution", () => {
-    expect(MAX_TERMS_PER_CALL).toBe(32);
-    expect(() =>
-      encodeQuestVoteArgs({ questId: QUEST, entryIds: Array(32).fill(E1) }),
-    ).not.toThrow();
-    expect(() =>
-      encodeQuestVoteArgs({ questId: QUEST, entryIds: Array(33).fill(E1) }),
-    ).toThrow(/32/);
-    expect(() => encodeQuestVoteArgs({ questId: QUEST, entryIds: [] })).toThrow(
-      "One execution names 1 to 32 term ids",
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        "InvalidMaxDepth(uint256,uint256)",
+        "NotAnEntry(bytes32,bytes32,bytes32)",
+        "PathTooLong(uint256,uint256)",
+        "PathEndMismatch(bytes32,bytes32)",
+        "HopAdminsMismatch(uint256,uint256)",
+        "DomainNotOnPath(bytes32)",
+        "SessionTooDeep(uint256,uint256)",
+        "ProofsMismatch(uint256,uint256)",
+        "LinkMissing(bytes32,bytes32,bytes32)",
+        "LinkNotATriple(bytes32)",
+        "LinkNotHeld(bytes32,address)",
+        "LinkNotInSnapshot(bytes32,bytes32)",
+      ]),
     );
   });
 
-  it("refuse a witness that is not a timestamp the enforcer parses", () => {
-    const bad = { timestamp: "1796688000.5", admin: ADMIN };
-    expect(() =>
-      encodeQuestVoteArgs({
-        questId: QUEST,
-        entryIds: [E1],
-        startsOn: bad,
-        endsOn: bad,
-      }),
-    ).toThrow(/timestamp/);
+  it("names none of v2's errors, which v3 no longer declares (ADR 0168)", () => {
+    const names = questVoteEnforcerErrorsAbi.map((e) => e.name);
+    for (const v2 of [
+      "NotAQuestEntry",
+      "QuestNotInCollection",
+      "QuestNotInDomain",
+    ])
+      expect(names, v2).not.toContain(v2);
   });
 });
 
 describe("questVoteCaveat", () => {
-  it("names the deployed enforcer and signs the wallet, domain and cap into its terms", () => {
-    const terms = { wallet: WALLET, domainId: QUEST, capPerQuest: 10n ** 18n };
+  const terms = {
+    wallet: WALLET,
+    domainId: QUEST,
+    capPerQuest: 10n ** 18n,
+    manager: zeroAddress,
+    delegateLink: zeroHash,
+    maxDepth: 0n,
+    snapshotRoot: zeroHash,
+  };
+
+  it("names the deployed enforcer and signs every field into its 224-byte terms", () => {
     expect(questVoteCaveat(config, terms)).toEqual({
       enforcer: ENFORCER,
-      terms: encodeQuestVoteTerms(terms),
+      terms: encodeTreeTerms(terms),
       args: "0x",
     });
   });
 
   it("refuses a zero wallet or a zero domain: nothing could ever pass", () => {
     expect(() =>
-      questVoteCaveat(config, {
-        wallet: zeroAddress,
-        domainId: QUEST,
-        capPerQuest: 1n,
-      }),
+      questVoteCaveat(config, { ...terms, wallet: zeroAddress }),
     ).toThrow("A Quest delegation names its owner’s wallet");
     expect(() =>
-      questVoteCaveat(config, {
-        wallet: WALLET,
-        domainId: `0x${"00".repeat(32)}`,
-        capPerQuest: 1n,
-      }),
+      questVoteCaveat(config, { ...terms, domainId: `0x${"00".repeat(32)}` }),
     ).toThrow("A Quest delegation names a domain atom");
   });
 });
@@ -672,5 +725,131 @@ describe("readUsedFlags: the use flags of delegations on a quest (ADR 0004)", ()
       ["0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3", H1, QUEST],
       ["0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3", H2, QUEST],
     ]);
+  });
+});
+
+describe("QuestVoteEnforcer args (ADRs 0008, 0154, 0168)", () => {
+  const E1: Hex = `0x${"e1".repeat(32)}`;
+  const E2: Hex = `0x${"e2".repeat(32)}`;
+  const DAO: Hex = `0x${"da".repeat(32)}`;
+  const votePath = { path: [COLLECTION, DAO], hopAdmins: [ADMIN, ADMIN] };
+  const witnesses = {
+    startsOn: { timestamp: "1796688000", admin: ADMIN },
+    endsOn: { timestamp: "1797292799", admin: ADMIN },
+  };
+  /**
+   * `cast abi-encode "f((bytes32,bytes32[],(bytes,address),(bytes,address),
+   * bytes32[],address[],bytes32[][]))"` of the same values: the layout
+   * `abi.encode(Args)` gives in `QuestVoteEnforcer.sol`.
+   */
+  const CAST_VECTOR: Hex = `0x${[
+    "0000000000000000000000000000000000000000000000000000000000000020",
+    "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    "00000000000000000000000000000000000000000000000000000000000000e0",
+    "0000000000000000000000000000000000000000000000000000000000000120",
+    "00000000000000000000000000000000000000000000000000000000000001a0",
+    "0000000000000000000000000000000000000000000000000000000000000220",
+    "0000000000000000000000000000000000000000000000000000000000000280",
+    "00000000000000000000000000000000000000000000000000000000000002e0",
+    "0000000000000000000000000000000000000000000000000000000000000001",
+    "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+    "0000000000000000000000000000000000000000000000000000000000000040",
+    "0000000000000000000000002222222222222222222222222222222222222222",
+    "000000000000000000000000000000000000000000000000000000000000000a",
+    "3137393636383830303000000000000000000000000000000000000000000000",
+    "0000000000000000000000000000000000000000000000000000000000000040",
+    "0000000000000000000000002222222222222222222222222222222222222222",
+    "000000000000000000000000000000000000000000000000000000000000000a",
+    "3137393732393237393900000000000000000000000000000000000000000000",
+    "0000000000000000000000000000000000000000000000000000000000000002",
+    "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+    "dadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadada",
+    "0000000000000000000000000000000000000000000000000000000000000002",
+    "0000000000000000000000002222222222222222222222222222222222222222",
+    "0000000000000000000000002222222222222222222222222222222222222222",
+    "0000000000000000000000000000000000000000000000000000000000000000",
+  ].join("")}`;
+  it("are the contract’s abi.encode(Args), with the path up to the DAO and an admin per hop", () => {
+    const args = encodeQuestVoteArgs({
+      questId: QUEST,
+      entryIds: [E1],
+      ...witnesses,
+      votePath,
+    });
+    expect(args).toBe(CAST_VECTOR);
+  });
+
+  it("decode as the session, its entries, the witnesses, the path, its admins and no proof", () => {
+    const [decoded] = decodeAbiParameters(
+      ARGS_ABI,
+      encodeQuestVoteArgs({
+        questId: QUEST,
+        entryIds: [E1, E2],
+        ...witnesses,
+        votePath,
+      }),
+    );
+    expect(decoded).toEqual({
+      sessionId: QUEST,
+      entryIds: [E1, E2],
+      startsOn: { timestamp: stringToHex("1796688000"), admin: ADMIN },
+      endsOn: { timestamp: stringToHex("1797292799"), admin: ADMIN },
+      path: [COLLECTION, DAO],
+      hopAdmins: [ADMIN, ADMIN],
+      proofs: [],
+    });
+  });
+
+  it("carry empty witnesses on the owner’s path, which ignores them", () => {
+    const [decoded] = decodeAbiParameters(
+      ARGS_ABI,
+      encodeQuestVoteArgs({ questId: QUEST, entryIds: [E1], votePath }),
+    );
+    expect(decoded.startsOn).toEqual({ timestamp: "0x", admin: zeroAddress });
+    expect(decoded.endsOn).toEqual({ timestamp: "0x", admin: zeroAddress });
+  });
+
+  it("carry 1 to MAX_TERMS_PER_CALL = 32 entries, as the enforcer bounds one execution", () => {
+    expect(MAX_TERMS_PER_CALL).toBe(32);
+    const encode = (entryIds: Hex[]) =>
+      encodeQuestVoteArgs({ questId: QUEST, entryIds, votePath });
+    expect(() => encode(Array<Hex>(32).fill(E1))).not.toThrow();
+    expect(() => encode(Array<Hex>(33).fill(E1))).toThrow(/32/);
+    expect(() => encode([])).toThrow("One execution names 1 to 32 term ids");
+  });
+
+  it("refuse a witness that is not a timestamp the enforcer parses", () => {
+    const bad = { timestamp: "1796688000.5", admin: ADMIN };
+    expect(() =>
+      encodeQuestVoteArgs({
+        questId: QUEST,
+        entryIds: [E1],
+        startsOn: bad,
+        endsOn: bad,
+        votePath,
+      }),
+    ).toThrow(/timestamp/);
+  });
+
+  it("refuse a path without one admin per hop, which the enforcer reverts", () => {
+    expect(() =>
+      encodeQuestVoteArgs({
+        questId: QUEST,
+        entryIds: [E1],
+        votePath: { path: [COLLECTION, DAO], hopAdmins: [ADMIN] },
+      }),
+    ).toThrow("One admin per hop: 1 for a path of 2");
+  });
+
+  it("refuse a path longer than MAX_PATH_HOPS = 8, which the enforcer reverts", () => {
+    expect(MAX_PATH_HOPS).toBe(8);
+    const path = Array<Hex>(9).fill(COLLECTION);
+    expect(() =>
+      encodeQuestVoteArgs({
+        questId: QUEST,
+        entryIds: [E1],
+        votePath: { path, hopAdmins: Array<Address>(9).fill(ADMIN) },
+      }),
+    ).toThrow("A path has at most 8 hops, not 9");
   });
 });

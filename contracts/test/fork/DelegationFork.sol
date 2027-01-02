@@ -69,6 +69,9 @@ abstract contract DelegationFork is Test {
     /// The gas limits of the suites' user operations, far above what any of them uses: 500,000 for
     /// the verification, in the high half, and 15,000,000 for the call.
     uint256 internal constant FORK_GAS_LIMITS = (uint256(500_000) << 128) | uint256(15_000_000);
+    /// The pre-verification gas of every user operation of the suites, the app's
+    /// (`PRE_VERIFICATION_GAS` in `packages/core/src/delegation/user-operation.ts`).
+    uint256 internal constant PRE_VERIFICATION_GAS = 60_000;
 
     struct User {
         address wallet;
@@ -495,13 +498,27 @@ abstract contract DelegationFork is Test {
         internal
         returns (bool success, bytes memory reason)
     {
+        PackedUserOperation[] memory ops = _signedOp(account, signerPk, callData, gasLimits);
+        vm.recordLogs();
+        vm.prank(submitter, submitter);
+        ENTRY_POINT.handleOps(ops, payable(submitter));
+        return _opOutcome();
+    }
+
+    /// The user operation by which `account` runs `callData` under `gasLimits`, with zero fees and
+    /// signed by `signerPk`, alone in the list `handleOps` takes.
+    function _signedOp(address account, uint256 signerPk, bytes memory callData, uint256 gasLimits)
+        internal
+        view
+        returns (PackedUserOperation[] memory ops)
+    {
         PackedUserOperation memory op = PackedUserOperation({
             sender: account,
             nonce: DeleGatorCore(payable(account)).getNonce(),
             initCode: "",
             callData: callData,
             accountGasLimits: bytes32(gasLimits),
-            preVerificationGas: 60_000,
+            preVerificationGas: PRE_VERIFICATION_GAS,
             gasFees: bytes32(0),
             paymasterAndData: "",
             signature: ""
@@ -509,11 +526,13 @@ abstract contract DelegationFork is Test {
         bytes32 digest = DeleGatorCore(payable(account)).getPackedUserOperationTypedDataHash(op);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerPk, digest);
         op.signature = abi.encodePacked(r, s, v);
-        PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+        ops = new PackedUserOperation[](1);
         ops[0] = op;
-        vm.recordLogs();
-        vm.prank(submitter, submitter);
-        ENTRY_POINT.handleOps(ops, payable(submitter));
+    }
+
+    /// What the EntryPoint logged for the one operation sent since `vm.recordLogs()`: its `success`,
+    /// and the execution's revert data from `UserOperationRevertReason` (empty on success).
+    function _opOutcome() internal view returns (bool success, bytes memory reason) {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         bool reported;
         for (uint256 i; i < logs.length; ++i) {

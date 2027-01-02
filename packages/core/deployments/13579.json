@@ -1,9 +1,17 @@
 {
   "chainId": 13579,
   "multivault": "0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91",
-  "questVoteEnforcer": "0xEF4bf8cD70729BD1121011D25b58830fD52328C6",
+  "questVoteEnforcer": "0x20810F394228c5108d258B340914Dd6BebD2e0d1",
+  "implementation": "0xa8aB7A48066Db42642794f8baFd523E1863A9BA7",
+  "timelock": "0x1acFFBd365e6D0F7b8897112DDC78e7FBC625f1D",
+  "timelockBlock": 10620759,
+  "pauser": "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74",
+  "delegationManager": "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3",
+  "daoId": "0xd2bcbd8fbf650cbca62087ea324779d309abe47198b8d82be33c7690f4042cc8",
   "collectionId": "0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659",
   "bestOfId": "0xda00c8b305eda3350956f78c2d14b6cd7d794cadac6d2bb23d4d425abf002313",
+  "subdomainOfId": "0x8231a9d7296bb8d87902636a5e32730edabcb8c0855bed88577b1a8f18702eea",
+  "isDomainOfId": "0x53ad70aad2c86e2912836eaaabfbb4e8bbf5c292ded67f46ff1113a66d311f83",
   "startsOnId": "0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c",
   "endsOnId": "0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6",
   "delegateOpens": 259200,
@@ -13,22 +21,23 @@
     "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74",
     "0x868fE5943fc9F1f515b72601951eFA20B693Daf0"
   ],
-  "deployTx": "0x1d6dd9eb7ef423675f5c09cc759fba6f3da05564873530083bac028a8267b596",
-  "deployBlock": 9659862,
+  "deployTx": "0xdd7f4b3d45b9fc2db3dcd388195f8eafc4baf02cde8c4d0d5bd73352a0c0d384",
+  "deployBlock": 10620761,
+  "commit": "79ffcd19",
   "publisher": "0x0bCA5Bd498d089e4585c6e2D02dD73AAaE28A234",
   "hasVotingAccountId": "0x91f97f294ff358ba6a5111ead8b145313e35721b58b1fa71c90a6d738085595e",
-  "hasDelegationManagerId": "0xbc43dff9e1f9a03ac5a2d97fe35794c6178ccc68e240f11645b24a71ba507a87",
+  "hasDelegationManagerId": "0x15809c1e3d8f0b540fa824a8b760c9b1b4b2756bc18aba42be4ebdabf3db43a1",
   "predicateAtoms": {
-    "found": "2026-12-08: no atom labelled 'has voting account' or 'has delegation manager' on https://testnet.intuition.sh/v1/graphql; pinned as Things, created with createAtoms by 0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74, isTermCreated checked after",
+    "found": "2026-12-08: no atom labelled 'has voting account' or 'has delegation manager' on https://testnet.intuition.sh/v1/graphql; pinned as Things, created with createAtoms by 0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74, isTermCreated checked after. 2026-12-31: 'has delegation account' replaces 'has delegation manager' (ADR 0204): no atom by that label on the indexer; pinned as the Thing of 1155, created with createAtoms by 0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74 with the domain tree, isTermCreated checked after",
     "hasVotingAccount": {
       "uri": "ipfs://bafkreie6rcicp6pmbvugvjjgezmigpdxpijhf4oivbkjijf5dl2mfle3qq",
       "tx": "0x4054fd0ca0d3b12b76725eed4ab0a9e68b698a2512562890f6804ac66b7497dc",
       "block": 9661962
     },
-    "hasDelegationManager": {
-      "uri": "ipfs://bafkreig3ipdjaipick466bqyup5anahhnxi5qofb4syjbgdfz5hxyjp2pq",
-      "tx": "0x012be3e318e5b3755a3cadba4bd734e0859966f3efa64537c90408f323183431",
-      "block": 9661965
+    "hasDelegationAccount": {
+      "uri": "ipfs://bafkreiaccrsgbvgohdjp4byzwfw43kfjclpf7pw463hlnylec3qfqx3vfm",
+      "tx": "0x16c40e492533386bb868fbdf7c411b29b400e42e53dcf0d5911bd8fe83679d0f",
+      "block": 10620714
     }
   }
 }

@@ -4,10 +4,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 
 import * as world from "../test/manager-world";
-import { activeManager } from "./active-manager";
+import { activeManager, liveLinksOf } from "./active-manager";
 import {
   delegationEdgesThroughManager,
   delegationLinksThroughManager,
+  everyManagerLinkReader,
   findCarriedThroughManager,
   listPublishedThroughManager,
   managerLinkReader,
@@ -403,6 +404,106 @@ describe("readers of chains through the delegation account (ADRs 0041, 0047)", (
         manager: { address: a.manager.address },
         link: a.link,
       });
+    });
+  });
+
+  describe("everyManagerLinkReader: what “revoke everything” looks through (ADR 0197)", () => {
+    let earlier: SignedDelegation;
+    beforeAll(async () => {
+      earlier = await world.earlierLink(0);
+    });
+    const earlierOfA = () => world.publication("manager-link", a, a, earlier);
+
+    it("returns a link of an earlier setup, which managerLinkReader leaves out", async () => {
+      const ctx = managerCtx([
+        world.row(world.publication("manager-link", a, a, a.link), { at: T2 }),
+        world.row(earlierOfA(), { at: T1 }),
+      ]);
+      expect(await managerLinkReader(ctx).managerLinksOf(a.wallet)).toEqual([
+        a.link,
+      ]);
+      expect(
+        await everyManagerLinkReader(ctx).managerLinksOf(a.wallet),
+      ).toEqual([a.link, earlier]);
+    });
+
+    it("returns it when the publisher shared it and still holds a position", async () => {
+      const reader = everyManagerLinkReader(
+        managerCtx(
+          [
+            world.row(earlierOfA(), {
+              creator: world.PUBLISHER,
+              holders: [world.PUBLISHER],
+            }),
+          ],
+          { publisher: world.PUBLISHER },
+        ),
+      );
+      expect(await reader.managerLinksOf(a.wallet)).toEqual([earlier]);
+    });
+
+    it("returns nothing a stranger published, nothing for another chain, another wallet or another kind", async () => {
+      const byStranger = world.row(earlierOfA(), { creator: b.wallet });
+      const publisherLeft = world.row(earlierOfA(), {
+        creator: world.PUBLISHER,
+      });
+      const otherChain = world.row({ ...earlierOfA(), chainId: 1155 });
+      const underDelegatesTo = world.row(earlierOfA(), {
+        predicate: world.PREDICATE,
+      });
+      // a's link under b's account, published by a and by b, and a delegation under the manager links' predicate
+      const onAnotherWallet = world.row(earlierOfA(), { account: b.wallet });
+      const anothersLink = world.row(earlierOfA(), {
+        account: b.wallet,
+        creator: b.wallet,
+      });
+      const aDelegation = world.row(
+        world.publication("delegation", a, b, aToB),
+        { predicate: world.MANAGER_PREDICATE, account: a.wallet },
+      );
+      const reader = everyManagerLinkReader(
+        managerCtx(
+          [
+            byStranger,
+            publisherLeft,
+            otherChain,
+            underDelegatesTo,
+            onAnotherWallet,
+            anothersLink,
+            aDelegation,
+          ],
+          { publisher: world.PUBLISHER },
+        ),
+      );
+      expect(await reader.managerLinksOf(a.wallet)).toEqual([]);
+      expect(await reader.managerLinksOf(b.wallet)).toEqual([]);
+    });
+
+    it("reads none where the manifest names no has delegation account predicate", async () => {
+      const ctx = {
+        ...managerCtx([world.row(earlierOfA())]),
+        managerPredicateId: null,
+      };
+      expect(
+        await everyManagerLinkReader(ctx).managerLinksOf(a.wallet),
+      ).toEqual([]);
+    });
+
+    it("feeds liveLinksOf, which finds the earlier link live where activeManager reads none", async () => {
+      const ctx = managerCtx([world.row(earlierOfA())]);
+      const client = { ...ctx.client, verifyTypedData };
+      expect(
+        await activeManager(
+          { config: world.CONFIG, client, links: managerLinkReader(ctx) },
+          a.wallet,
+        ),
+      ).toMatchObject({ kind: "default" });
+      expect(
+        await liveLinksOf(
+          { config: world.CONFIG, client, links: everyManagerLinkReader(ctx) },
+          a.wallet,
+        ),
+      ).toEqual([earlier]);
     });
   });
 });

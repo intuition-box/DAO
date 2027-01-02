@@ -1116,11 +1116,18 @@ describe("A quest’s vote through the browser key", () => {
     hold({ [A]: 2n * ETHER });
     await arrive();
     vote("2", -100, 0);
+    // the vote is planned before the withdrawal is sent (ADR 0191)
     prepare = async () => {
-      // the withdrawal landed, and what the key sends after it is refused
-      node.room = 0;
-      fates.set("0x2", { status: "success", hash: "0x2", isRefused: true });
-      return byKey({ [A_NO]: 2n * ETHER });
+      const prep = byKey({ [A_NO]: 2n * ETHER });
+      return {
+        ...prep,
+        cast: async (on?: { submitted?: (hash: string) => void }) => {
+          // the withdrawal landed, and what the key sends after it is refused
+          node.room = 0;
+          fates.set("0x2", { status: "success", hash: "0x2", isRefused: true });
+          return prep.cast(on);
+        },
+      };
     };
     fireEvent.click(button("Update vote (1 flip)"));
     await pass(2);

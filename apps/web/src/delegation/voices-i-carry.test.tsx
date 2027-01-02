@@ -14,7 +14,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { Address, Hex } from "viem";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { VoicesICarry } from "./voices-i-carry";
 
@@ -29,6 +37,14 @@ vi.mock("@/lib/use-auth", () => ({
 vi.mock("@/members/use-account-names", () => ({
   useAccountNames: () => ({ nameOf: (a: string) => a, hasName: () => false }),
 }));
+
+// the days these tests expect are UTC days, whatever the machine's time zone
+beforeAll(() => {
+  vi.stubEnv("TZ", "UTC");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const ME: Address = "0x0000000000000000000000000000000000000e0e";
 const A6: Address = "0x0000000000000000000000000000000000000006";
@@ -198,6 +214,36 @@ describe("The voices one carries", () => {
     });
     await act(async () => fireEvent.click(button));
     expect(passOn).toHaveBeenCalledWith(voice("1", [A7, ME]).hash);
+  });
+
+  it("say when the relays passing them on would sign end, a year later or sooner with the voice (ADR 0205)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T12:00:00Z"));
+    try {
+      const two = {
+        sign: [
+          { delegate: A6, cap: 1n },
+          { delegate: A7, cap: 1n },
+        ],
+        revoke: [],
+        skipped: [],
+      } as unknown as RelayChanges; // the fields PassOn reads
+      open([voice("1", [A7, ME]), voice("5", [A5, ME])], (h) =>
+        h === voice("1", [A7, ME]).hash ? PLAN : two,
+      );
+      expect(
+        screen.getByText(
+          "The relay ends on Dec 31, 2027, or sooner if the voice it passes on ends first.",
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Each relay ends on Dec 31, 2027, or sooner if the voice it passes on ends first.",
+        ),
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("are passed on one by one, and again after a failure", async () => {

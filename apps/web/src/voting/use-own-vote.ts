@@ -9,6 +9,7 @@ import {
   readDelegationWindow,
   windowStatus,
 } from "@intuition-box/core/delegation/delegation-window";
+import { readVotePath } from "@intuition-box/core/delegation/domain-tree";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import {
   castOwnVote,
@@ -45,7 +46,11 @@ import { QUEST_ADMINS } from "@/lib/constants";
  * delegation window is open, the same operation casts them (the carrier
  * vote). A key too low on gas asks for a top-up first; any other reason the
  * key cannot vote hands the vote to the wallet with one line saying why; a
- * line the vault would refuse blocks the own part whole.
+ * line the vault would refuse blocks the own part whole. The plan can be
+ * made before the vote's withdrawals are sent (`prepare`'s `withdrawnFirst`).
+ * It reads the path up to the DAO last, once nothing else hands the vote to
+ * the wallet; a carrier's plan reads it whoever casts its own lines, for the
+ * voices it carries (ADR 0191).
  */
 
 /** Why the wallet signs the vote instead of the key, in one line (ADR 0070). */
@@ -63,6 +68,8 @@ export const WALLET_REASON: Record<
     "This browser’s key no longer signs for your account: your wallet signs this vote",
   "budget-low":
     "Your voting account holds less than this vote: your wallet signs it",
+  "no-vote-path":
+    "The quest’s path to the DAO cannot be read: your wallet signs this vote",
 };
 
 /** What the vote's deposit step does. */
@@ -120,7 +127,8 @@ function fromCarrierPlan(plan: CarrierVotePlan, caster: Caster): OwnVotePrep {
       return {
         kind: "blocked",
         blocked: plan.own.blocked,
-        carriedWait: true,
+        // without the path no carried voice is planned, so none waits
+        carriedWait: plan.carried !== null,
       };
     return { kind: "wallet", reason: WALLET_REASON[plan.reason] };
   }
@@ -176,9 +184,17 @@ export function useOwnVote({
     [wallet, keys, keySubmitter],
   );
 
-  /** Plans the deposits `entries` and says how they go: through the key, a top-up first, the wallet, or not at all. */
+  /**
+   * Plans the deposits `entries` and says how they go: through the key, a
+   * top-up first, the wallet, or not at all. `withdrawnFirst` names the terms
+   * the wallet withdraws whole before them, the old side of a flip, so the
+   * plan can be made while that side is still held (ADR 0191).
+   */
   const prepare = useCallback(
-    async (entries: OwnVoteEntry[]): Promise<OwnVotePrep> => {
+    async (
+      entries: OwnVoteEntry[],
+      withdrawnFirst: readonly Hex[] = [],
+    ): Promise<OwnVotePrep> => {
       if (!wallet || !client || !questId || deployment.kind !== "deployed")
         throw new Error("Connect a wallet first");
       const config = deployment.config;
@@ -198,7 +214,15 @@ export function useOwnVote({
         wallet,
         questId,
         entryOf: witness.entryOf,
+        // the path QuestVoteEnforcer is given on every link, read on it (ADR 0154) once the planner needs it (ADR 0191), its links tried with the admins the manifest names (ADR 0192)
+        votePath: () =>
+          readVotePath(client, {
+            config,
+            questId,
+            admins: deployment.admins,
+          }),
         slippageBps: DEFAULT_SLIPPAGE_BPS,
+        withdrawnFirst,
       };
 
       const carrier = await carrierInput();

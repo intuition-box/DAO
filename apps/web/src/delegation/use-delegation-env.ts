@@ -17,6 +17,7 @@ import { indexedDbKeyStorage } from "@intuition-box/core/delegation/manager-key-
 import { keptLinkReader } from "@intuition-box/core/delegation/manager-link-store";
 import { resolveDelegatesTo } from "@intuition-box/core/delegation/publication";
 import {
+  everyManagerLinkReader,
   managerLinkReader,
   type PublishedContext,
 } from "@intuition-box/core/delegation/published-delegations";
@@ -25,6 +26,7 @@ import {
   managerKeySubmitter,
 } from "@intuition-box/core/delegation/rpc-client";
 import {
+  postingGas,
   sentReceipt,
   type Submitter,
 } from "@intuition-box/core/delegation/user-operation";
@@ -101,7 +103,10 @@ export function useDelegationEnv() {
     () => loadQuestVoteEnforcer(DELEGATION_CHAIN_ID, INTUITION.multivault),
     [],
   );
-  /** Where log scans start: the enforcer's deployment block; null where it is not deployed. */
+  /**
+   * Where the delegation log scans start, the vault's approvals aside
+   * (ADR 0215): the enforcer's deployment block; null where it is not deployed.
+   */
   const scanFrom =
     deployment.kind === "deployed" ? deployment.deployBlock : null;
   /** Where this browser keeps its delegation account key and its signed manager link (ADRs 0032, 0071). */
@@ -127,22 +132,44 @@ export function useDelegationEnv() {
     };
   }, [client, deployment]);
 
+  /** The published manager links `read` gives, plus the one this browser keeps until the indexer serves it (ADR 0071). */
+  const withKeptLink = useCallback(
+    async (
+      read: (ctx: PublishedContext) => ManagerLinkReader,
+    ): Promise<ManagerLinkReader> => {
+      const reads = await published();
+      const indexed: ManagerLinkReader =
+        reads.kind === "found"
+          ? read(reads.ctx)
+          : { managerLinksOf: async () => [] };
+      return keptLinkReader(indexed, {
+        chainId: DELEGATION_CHAIN_ID,
+        storage: keys,
+      });
+    },
+    [published, keys],
+  );
+
   /**
    * A wallet's manager links as `activeManager` reads them: those published
-   * under `has delegation account` (ADR 0053), plus the one this browser keeps
-   * until the indexer serves it (ADR 0071).
+   * under `has delegation account` that the app accepts (ADR 0053), plus the
+   * one this browser keeps.
    */
-  const managerLinks = useCallback(async (): Promise<ManagerLinkReader> => {
-    const reads = await published();
-    const indexed: ManagerLinkReader =
-      reads.kind === "found"
-        ? managerLinkReader(reads.ctx)
-        : { managerLinksOf: async () => [] };
-    return keptLinkReader(indexed, {
-      chainId: DELEGATION_CHAIN_ID,
-      storage: keys,
-    });
-  }, [published, keys]);
+  const managerLinks = useCallback(
+    () => withKeptLink(managerLinkReader),
+    [withKeptLink],
+  );
+
+  /**
+   * Every manager link of a wallet, as "revoke everything" looks through
+   * them (ADR 0197): those published whatever their terms, so one signed for
+   * an earlier version of the app is among them, plus the one this browser
+   * keeps.
+   */
+  const everyManagerLink = useCallback(
+    () => withKeptLink(everyManagerLinkReader),
+    [withKeptLink],
+  );
 
   /**
    * Re-authorizes the site and moves the wallet to the Intuition chain, as
@@ -159,7 +186,12 @@ export function useDelegationEnv() {
     return { wallet, client, walletClient };
   }, [wallet, client, wagmiConfig, requireAccount]);
 
-  /** Simulates the call from the wallet, sends it and waits; a revert carries its reason. */
+  /**
+   * Simulates the call from the wallet, sends it and waits; a revert carries
+   * its reason. A gas the app sets says what the call needs to run: what the
+   * node takes for posting its data is added to it (ADR 0202). With no gas
+   * given the wallet estimates it, and its estimate counts both.
+   */
   const send = useCallback(
     async (
       call: WalletCall & { gas?: bigint },
@@ -169,6 +201,15 @@ export function useDelegationEnv() {
       const { wallet: from, client: c, walletClient } = await ready();
       const check = await preflightCall(c, from, call);
       if (!check.ok) throw new Error(check.message);
+      const gas =
+        call.gas === undefined
+          ? undefined
+          : call.gas +
+            (await postingGas(c, {
+              from,
+              to: call.to,
+              data: call.data ?? "0x",
+            }));
       on?.prompt?.();
       const hash = await walletClient
         .sendTransaction({
@@ -177,7 +218,7 @@ export function useDelegationEnv() {
           to: call.to,
           data: call.data,
           value: call.value,
-          gas: call.gas,
+          gas,
         })
         .catch(named);
       on?.submitted?.(hash);
@@ -258,6 +299,7 @@ export function useDelegationEnv() {
     keys,
     published,
     managerLinks,
+    everyManagerLink,
     ready,
     send,
     runAccountOp,

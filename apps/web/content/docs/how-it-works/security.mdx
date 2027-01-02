@@ -217,7 +217,7 @@ See [When the key is lost](/docs/how-it-works/delegation-account#when-the-key-is
 </Tab>
 <Tab value="Copy suspected">
 
-- **Action:** revoke everything, when the owner no longer knows who controls the delegation account. The wallet disables the manager link.
+- **Action:** revoke everything, when the owner no longer knows who controls the delegation account. The wallet disables every live manager link the app finds for it, those signed for an earlier version of the app too: one signature and one transaction in all.
 - **Effect:** every chain through the link stops: own votes by the key, the owner's delegations, and the voices delegated to the owner. The owner sets up again.
 
 </Tab>
@@ -269,12 +269,12 @@ The agent key is a plain key in the agent's wallet (OWS), on the member's comput
 
 ### How the owner stops it
 
-| The key has                                   | Answer                                                                              | Cost                                                  |
-| --------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Agent links in force                          | "Stop the agent": the agent delegation account disables them                        | One wallet signature, one wallet transaction          |
-| Ceilings                                      | "Remove the agent": the wallet disables each ceiling, and every link under it stops | One wallet transaction per ceiling                    |
-| A gas refill                                  | Revoked with the skill, in a terminal. The profile does not show it.                | See the skill                                         |
-| A seat among the delegation account's signers | "Remove my agent as a signer"; "Revoke everything" when the signers changed         | One wallet signature; two popups to revoke everything |
+| The key has                                   | Answer                                                                              | Cost                                                          |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Agent links in force                          | "Stop the agent": the agent delegation account disables them                        | One wallet signature, one wallet transaction                  |
+| Ceilings                                      | "Remove the agent": the wallet disables each ceiling, and every link under it stops | One wallet transaction per ceiling                            |
+| A gas refill                                  | Revoked with the skill, in a terminal. The profile does not show it.                | See the skill                                                 |
+| A seat among the delegation account's signers | "Remove my agent as a signer"; "Revoke everything" when the signers changed         | One wallet signature; at most two popups to revoke everything |
 
 <Callout type="warn">
   Not proven on a live network: "Stop the agent", "Remove the agent" and the
@@ -305,18 +305,20 @@ A delegate, honest or not, is bound by the contract on every vote.
 
 - A chain's signatures, its authority links, and that no link is disabled.
 - Only the delegate of the last link can redeem.
+- On a manager link, the framework's three caveats: the MultiVault only, `deposit` and `depositBatch` only, the owner's wallet as the receiver, whatever the version of `QuestVoteEnforcer`.
 
 </Tab>
 <Tab value="QuestVoteEnforcer">
 
-- The call is a MultiVault deposit (or, for the owner path only, a redeem), on at most 32 terms.
+- The call is a MultiVault deposit on 1 to 32 terms, on the vault's default curve; no vote withdraws.
 - The receiver is the wallet named in the signed terms.
 - Every term is an entry of the quest, or its counter-triple.
-- The quest is in the collection and in the link's domain.
-- A delegated vote only deposits, on the default curve, within the cap, in the window, once per delegation and quest.
-- Schedule claims count only when a listed admin holds shares on them.
-- A manager link comes from the voting account of the wallet it names.
+- The quest's path to the DAO is made of links a listed admin holds, and reaches the link's domain within the link's depth.
+- A delegated vote also stays within the cap, in the window, once per delegation and quest.
+- Schedule claims count only when a listed admin holds shares on them, and both dates of a vote come from one admin.
+- A manager link comes from the voting account of the wallet it names, and a delegated vote through it needs a delegation below it that ran the same checks for the same vote.
 - A delegation stops when the delegate link it names is disabled.
+- Only the DelegationManager runs the checks, and nothing passes while the DAO's Safe has paused the contract.
 
 </Tab>
 <Tab value="MultiVault">
@@ -427,7 +429,7 @@ The contract was reviewed in four passes, each ending with a pass verdict and no
 | Anyone can call the hook and emit a `DelegationUsed` event with chosen values                                                         | Handled off chain: the resolution script keeps only events emitted under the canonical DelegationManager and pairs each with its `RedeemedDelegation`. No contract change. |
 | A manager link signed to the wrong delegate, or to anyone, is redeemable with no use flag                                             | Handled in the app: the link is built in one place with its delegate equal to the named delegation account.                                                                |
 | The voting account address derivation could drift with a dependency update                                                            | Handled: a test pins the derivation, so an update that moves it fails. A drift would make manager links revert, not lose funds.                                            |
-| Terms of 160 bytes used for a manager link were only partly tested                                                                    | Fixed by tests; such links are allowed and behave like 128-byte ones.                                                                                                      |
+| Terms of 160 bytes used for a manager link were only partly tested                                                                    | Fixed by tests in that version. The enforcer v3 reads 224-byte terms only.                                                                                                 |
 | Test and documentation gaps (a mock's error type, an invariant test that did not prove it reached the delegated path, stale comments) | Fixed.                                                                                                                                                                     |
 
 </Accordion>
@@ -466,4 +468,4 @@ The contract was reviewed in four passes, each ending with a pass verdict and no
 </Side>
 </Compare>
 
-Sources: `contracts/SECURITY_REVIEW.md`; `contracts/src/QuestVoteEnforcer.sol`; ADRs 0005, 0008, 0011, 0012, 0027, 0031, 0032, 0033, 0036, 0037, 0038, 0039, 0051, 0057, 0060, 0065, 0073, 0081, 0083, 0088, 0094; `spec/plan/delegation-account.md`; `spec/plan/delegation-account-scenarios.md`; `packages/core/src/delegation/manager-key.ts`, `manager-link.ts`, `manager-recovery.ts`, `chain-verification.ts`, `revocation.ts`; `apps/web/src/delegation/manager-security.tsx`; ADRs 0102, 0105, 0106; `spec/plan/agent-account.md`; `packages/core/src/delegation/agent-permissions.ts`, `agent-account.ts`.
+Sources: `contracts/SECURITY_REVIEW.md`; `contracts/src/QuestVoteEnforcer.sol`; ADRs 0005, 0008, 0011, 0012, 0027, 0031, 0032, 0033, 0036, 0037, 0038, 0039, 0051, 0057, 0060, 0065, 0073, 0081, 0083, 0088, 0094, 0197, 0206; `spec/plan/delegation-account.md`; `spec/plan/delegation-account-scenarios.md`; `packages/core/src/delegation/manager-key.ts`, `manager-link.ts`, `manager-recovery.ts`, `chain-verification.ts`, `revocation.ts`; `apps/web/src/delegation/manager-security.tsx`; ADRs 0102, 0105, 0106; `spec/plan/agent-account.md`; `packages/core/src/delegation/agent-permissions.ts`, `agent-account.ts`.

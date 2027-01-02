@@ -284,10 +284,10 @@ describe("one profile load: fewer RPC requests (testnet RPC limits)", () => {
     }).toMatchInlineSnapshot(`
       {
         "after": {
-          "calls": 38,
+          "calls": 39,
           "posts": 17,
         },
-        "before": 93,
+        "before": 96,
       }
     `);
     expect(rpc.posts * 2).toBeLessThan(unbatchedPosts);

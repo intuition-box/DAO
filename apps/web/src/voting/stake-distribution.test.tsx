@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { toast } from "@waveso/ui/toast";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +24,9 @@ const ME = "0x00000000000000000000000000000000000000Aa";
 type Batch = (lines: object[]) => Promise<{ hash: string }>;
 const depositBatch = vi.fn<Batch>();
 const redeemBatch = vi.fn<Batch>();
+/** A quest's own vote, as `useOwnVote` plans it: the lines, then the terms withdrawn whole before them. */
+const prepare =
+  vi.fn<(entries: object[], withdrawnFirst: string[]) => Promise<object>>();
 
 vi.mock("@/intuition/multivault", () => ({
   useMultivault: () => ({ depositBatch, redeemBatch, isPending: false }),
@@ -36,9 +40,12 @@ vi.mock("./use-held-check", () => ({ useHeldCheck: () => async () => {} }));
 vi.mock("@/lib/use-auth", () => ({
   useAuth: () => ({ authenticated: true, login: () => {} }),
 }));
-// a quest's vote goes through the browser key; these claims go through the wallet
+// a quest's vote goes through the browser key, as its plan says; the DAO's claims go through the wallet
 vi.mock("@/quests/use-quests", () => ({ useQuestAtom: () => ({}) }));
-vi.mock("./use-own-vote", () => ({ useOwnVote: () => ({}) }));
+vi.mock("./use-own-vote", () => ({
+  useOwnVote: () => ({ prepare, topUpKey: async () => "0x70" }),
+  castOutcome: (result: object) => result,
+}));
 vi.mock("@/delegation/use-account-setup", () => ({
   useAccountSetup: () => ({ status: { kind: "loading" } }),
 }));
@@ -54,12 +61,13 @@ const held = (
 type Held = ClaimFixture["held"];
 const client = new QueryClient();
 
-/** Two values to vote on, A and B, with what the visitor holds on each. */
-const list = (a?: Held, b?: Held, ranking?: Ranking) => (
+/** Two values to vote on, A and B, with what the visitor holds on each; on a quest when one is named. */
+const list = (a?: Held, b?: Held, ranking?: Ranking, questId?: string) => (
   <QueryClientProvider client={client}>
     <StakeDistribution
       userAddress={ME}
       ranking={ranking}
+      questId={questId}
       triplesData={
         {
           triples: [
@@ -101,6 +109,7 @@ const send = async (name: string) => {
 beforeEach(() => {
   depositBatch.mockReset().mockResolvedValue({ hash: "0xd" });
   redeemBatch.mockReset().mockResolvedValue({ hash: "0xe" });
+  prepare.mockReset();
 });
 
 describe("The total of a vote", () => {
@@ -363,5 +372,185 @@ describe("One's own vote", () => {
     rerender(list(held(ETHER), undefined, global));
     expect(total().value).toBe("1");
     expect(shares()).toEqual([10, 90]);
+  });
+});
+
+describe("A quest's vote, planned before anything is sent (ADR 0191)", () => {
+  const QUEST = "0x9e57";
+  const BY_WALLET = {
+    kind: "wallet",
+    reason: "Your account is not set up: your wallet signs this vote",
+  };
+  /** A's stake moved from FOR to AGAINST: a withdrawal, then a stake. */
+  const flip = () => {
+    open(held(2n * ETHER), undefined, undefined, QUEST);
+    setShares(-100, 0);
+  };
+  /** One step of the vote being sent, by its title: what it says is read inside it. */
+  const step = (title: RegExp) => {
+    const item = screen.getByText(title).closest("li");
+    if (!item) throw new Error(`No step ${title}`);
+    return within(item);
+  };
+  const WITHDRAWAL = /Withdraw from 1 claim/;
+  const STAKE = /Stake on 1 claim/;
+  /** What was called, in order. */
+  const inOrder = (plan: object) => {
+    const order: string[] = [];
+    prepare.mockImplementation(async () => {
+      order.push("plan");
+      return plan;
+    });
+    redeemBatch.mockImplementation(async () => {
+      order.push("withdraw");
+      return { hash: "0xe" };
+    });
+    depositBatch.mockImplementation(async () => {
+      order.push("stake");
+      return { hash: "0xd" };
+    });
+    return order;
+  };
+
+  it("plans the stake before the withdrawal is sent, and names the side withdrawn whole", async () => {
+    const order = inOrder(BY_WALLET);
+    flip();
+    await send("Update vote (1 flip)");
+    expect(order).toEqual(["plan", "withdraw", "stake"]);
+    expect(prepare.mock.calls).toEqual([
+      [[{ termId: "0xacc", side: "against", amount: 2n * ETHER }], ["0xac"]],
+    ]);
+    expect(depositBatch.mock.calls[0][0]).toEqual([
+      { termId: "0xacc", assets: 2n * ETHER },
+    ]);
+  });
+
+  it("casts through the key the plan made before the withdrawal", async () => {
+    const order = inOrder({
+      kind: "key",
+      walletReason: null,
+      carried: 0,
+      cast: async () => {
+        order.push("cast");
+        return { ok: true, hash: "0xc" };
+      },
+    });
+    flip();
+    await send("Update vote (1 flip)");
+    expect(order).toEqual(["plan", "withdraw", "cast"]);
+  });
+
+  it.each([
+    [
+      "the browser key is low on gas",
+      { kind: "top-up", need: 2n * CENT, have: CENT },
+      /close this, top it up, then vote again/,
+    ],
+    [
+      "the vault would refuse a line",
+      {
+        kind: "blocked",
+        carriedWait: false,
+        blocked: [
+          { termId: "0xacc", reason: "below-minimum", minDeposit: CENT },
+        ],
+      },
+      /A is under the 0.01 tTRUST minimum/,
+    ],
+  ])("sends nothing when %s", async (_, plan, message) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const order = inOrder(plan);
+    flip();
+    await act(async () => {
+      fireEvent.click(button("Update vote (1 flip)"));
+    });
+    expect(order).toEqual(["plan"]);
+    // the stake is what failed, and the withdrawal was not sent
+    expect(step(STAKE).getByText("Failed")).toBeTruthy();
+    expect(step(STAKE).getByText(message)).toBeTruthy();
+    expect(step(WITHDRAWAL).getByText("Not sent")).toBeTruthy();
+  });
+
+  it("sends nothing when the stake cannot be planned", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    prepare.mockRejectedValue(new Error("HTTP request failed. Status: 429"));
+    flip();
+    await act(async () => {
+      fireEvent.click(button("Update vote (1 flip)"));
+    });
+    expect(redeemBatch).not.toHaveBeenCalled();
+    expect(depositBatch).not.toHaveBeenCalled();
+    expect(step(STAKE).getByText("Failed")).toBeTruthy();
+    expect(
+      step(STAKE).getByText("HTTP request failed. Status: 429"),
+    ).toBeTruthy();
+    expect(step(WITHDRAWAL).getByText("Not sent")).toBeTruthy();
+  });
+
+  it("says it plans the stake while the withdrawal waits, then why the wallet signs", async () => {
+    let planned: (plan: object) => void = () => {};
+    prepare.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          planned = resolve;
+        }),
+    );
+    // the wallet's popup stays open
+    depositBatch.mockImplementation(() => new Promise(() => {}));
+    flip();
+    await act(async () => {
+      fireEvent.click(button("Update vote (1 flip)"));
+    });
+    expect(step(STAKE).getByText("Planning…")).toBeTruthy();
+    expect(step(WITHDRAWAL).getByText("Waiting")).toBeTruthy();
+    await act(async () => {
+      planned(BY_WALLET);
+    });
+    expect(step(WITHDRAWAL).getByText("Confirmed")).toBeTruthy();
+    expect(step(STAKE).getByText(BY_WALLET.reason)).toBeTruthy();
+  });
+
+  it("stops at a withdrawal the wallet refuses: the stake it planned is not sent", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const cast = vi.fn<() => Promise<object>>();
+    prepare.mockResolvedValue({
+      kind: "key",
+      walletReason: null,
+      carried: 0,
+      cast,
+    });
+    redeemBatch.mockRejectedValue(new Error("User rejected the request."));
+    flip();
+    await act(async () => {
+      fireEvent.click(button("Update vote (1 flip)"));
+    });
+    expect(step(WITHDRAWAL).getByText("Failed")).toBeTruthy();
+    expect(
+      step(WITHDRAWAL).getByText("User rejected the request."),
+    ).toBeTruthy();
+    expect(step(STAKE).getByText("Not sent")).toBeTruthy();
+    expect(cast).not.toHaveBeenCalled();
+    expect(depositBatch).not.toHaveBeenCalled();
+  });
+
+  it("names no side when the withdrawal leaves part of the stake", async () => {
+    inOrder(BY_WALLET);
+    // B goes from 2 to 1, and what it frees is staked on A
+    open(held(2n * ETHER), held(2n * ETHER), undefined, QUEST);
+    // B first: A has no room for more until B gives some up
+    fireEvent.change(share("B"), { target: { value: "25" } });
+    fireEvent.change(share("A"), { target: { value: "75" } });
+    await send("Update vote (1 vote, 1 withdrawal)");
+    expect(prepare.mock.calls).toEqual([
+      [[{ termId: "0xac", side: "for", amount: ETHER }], []],
+    ]);
+  });
+
+  it("plans nothing for a withdrawal alone", async () => {
+    open(held(2n * ETHER), undefined, undefined, QUEST);
+    fireEvent.click(button("Add withdrawal to pending changes"));
+    await send("Update vote (1 withdrawal)");
+    expect(redeemBatch).toHaveBeenCalledTimes(1);
+    expect(prepare).not.toHaveBeenCalled();
   });
 });

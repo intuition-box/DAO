@@ -622,13 +622,13 @@ const managerLinkRowsSchema = z.object({
 });
 
 /**
- * The manager links published for `wallet`, newest first: the objects of its
- * `(wallet, has delegation account, L)` triples (ADR 0053) whose payload is a
- * manager link signed by that wallet, published by it or by the Quest
- * publisher holding a position (ADR 0027), and passing
- * `checkManagerPublication`. None without the predicate's term_id.
+ * Every manager link published for `wallet`, newest first, whatever its terms
+ * and caveats: the objects of its `(wallet, has delegation account, L)`
+ * triples (ADR 0053) whose payload is a manager link of that wallet on this
+ * chain, published by it or by the Quest publisher holding a position (ADR
+ * 0027). None without the predicate's term_id.
  */
-async function managerLinksPublished(
+async function everyManagerLinkPublished(
   ctx: PublishedContext,
   wallet: Address,
 ): Promise<ManagerPublication[]> {
@@ -645,7 +645,7 @@ async function managerLinksPublished(
     { where, publisher },
     (data) => managerLinkRowsSchema.parse(data).triples,
   );
-  const candidates = triples.flatMap((t) => {
+  return triples.flatMap((t) => {
     const p = decodeManagerPublication(t.object?.value?.thing?.description);
     if (
       p?.kind !== "manager-link" ||
@@ -659,6 +659,18 @@ async function managerLinksPublished(
       (isPublisher(ctx, creator) && t.positions.length > 0);
     return stands ? [p] : [];
   });
+}
+
+/**
+ * The manager links published for `wallet` that the app accepts, newest
+ * first: those of `everyManagerLinkPublished` passing
+ * `checkManagerPublication`.
+ */
+async function managerLinksPublished(
+  ctx: PublishedContext,
+  wallet: Address,
+): Promise<ManagerPublication[]> {
+  const candidates = await everyManagerLinkPublished(ctx, wallet);
   const checked = await Promise.all(
     candidates.map((p) => checkManagerPublication(ctx.client, ctx.config, p)),
   );
@@ -675,6 +687,25 @@ export function managerLinkReader(ctx: PublishedContext): ManagerLinkReader {
   return {
     async managerLinksOf(wallet) {
       return (await managerLinksPublished(ctx, wallet)).map(
+        (p) => p.delegation,
+      );
+    },
+  };
+}
+
+/**
+ * The `ManagerLinkReader` "revoke everything" looks through (ADR 0197): every
+ * manager link published for a wallet under `has delegation account`,
+ * whatever its terms and caveats, so one signed for an earlier version of
+ * the app is among them. `liveLinksOf` checks that each is the voting
+ * account's own, carries the wallet's signature and is live.
+ */
+export function everyManagerLinkReader(
+  ctx: PublishedContext,
+): ManagerLinkReader {
+  return {
+    async managerLinksOf(wallet) {
+      return (await everyManagerLinkPublished(ctx, wallet)).map(
         (p) => p.delegation,
       );
     },

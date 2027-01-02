@@ -39,6 +39,7 @@ import type { QuestVoteEnforcerConfig } from "../delegation/quest-vote-enforcer"
 import type { SignedDelegation } from "../delegation/signing";
 import { deriveVotingAccount } from "../delegation/voting-account";
 import type { GraphqlRequest } from "../quests/schedule";
+import { earlierManagerLink } from "./older-terms";
 
 /**
  * Fixed fixtures of the delegation-account model for the publication readers'
@@ -132,6 +133,13 @@ export async function member(index: number): Promise<Member> {
   };
 }
 
+/** The manager link member `index` signed in an earlier setup, to its DA v1: one the readers no longer accept (ADRs 0130, 0168). */
+export async function earlierLink(index: number): Promise<SignedDelegation> {
+  const owner = privateKeyToAccount(KEYS[index]);
+  const manager = await deriveDelegationAccount(CHAIN, owner.address, 1);
+  return earlierManagerLink(CONFIG, owner, manager.address);
+}
+
 /** `from`'s DA delegates to `to`'s DA, signed by `from`'s browser key. */
 export function delegate(
   from: Member,
@@ -159,7 +167,11 @@ export function relay(
   carrier: Member,
   parent: SignedDelegation,
   next: Member,
-  { capPerQuest, domainId }: { capPerQuest?: bigint; domainId?: Hex } = {},
+  {
+    capPerQuest,
+    domainId,
+    expiresAt,
+  }: { capPerQuest?: bigint; domainId?: Hex; expiresAt?: bigint } = {},
 ): Promise<SignedDelegation> {
   const unsigned = buildRelay({
     config: CONFIG,
@@ -169,6 +181,7 @@ export function relay(
     delegateLink: next.delegateLink,
     capPerQuest,
     domainId,
+    expiresAt,
   });
   return signDelegationWithKey(carrier.key, unsigned, CHAIN);
 }

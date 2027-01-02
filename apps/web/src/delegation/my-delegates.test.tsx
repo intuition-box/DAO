@@ -2,7 +2,16 @@ import type { ChangeEvent, ReactNode } from "react";
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Hex } from "viem";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { MyDelegates } from "./my-delegates";
 
@@ -53,6 +62,14 @@ vi.mock("./use-delegate-signals", () => ({
   useDelegateSignals: () => ({ signals: {}, isLoading: false, error: null }),
 }));
 
+// the days these tests expect are UTC days, whatever the machine's time zone
+beforeAll(() => {
+  vi.stubEnv("TZ", "UTC");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
 const COLLECTION: Hex = `0x${"c0".repeat(32)}`;
 const QUEST: Hex = `0x${"0a".repeat(32)}`;
 const B = "0xb0b0000000000000000000000000000000000002";
@@ -71,6 +88,7 @@ const hook = {
     totalPerQuest: 0n,
     relays: [],
     voices: [],
+    levels: { daoId: null, collectionId: COLLECTION },
   },
   isLoading: false,
   error: null,
@@ -102,6 +120,125 @@ const share = (address: string) =>
 afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
+});
+
+describe("MyDelegates: when a delegation ends (ADR 0205)", () => {
+  const props = {
+    funded: true,
+    quests: [],
+    isMember: () => false,
+    memberCount: 0,
+    signalSource: { quests: [], curveId: "1" },
+  };
+  /** A delegation of the wallet's, ending at `expiresAt`. */
+  const given = (delegate: string, expiresAt: bigint | null) => ({
+    hash: `0x${delegate.slice(2, 4).repeat(32)}`,
+    delegate,
+    domainId: COLLECTION,
+    cap: 10n ** 18n,
+    tripleId: `0x${"d".repeat(64)}`,
+    delegation: {},
+    expiresAt,
+    relays: [],
+  });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T12:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says each new delegation ends a year after it is signed, and can be revoked at any time", () => {
+    render(<MyDelegates hook={hook} {...props} />);
+    expect(
+      screen.getByText(
+        /Each new delegation ends on Dec 31, 2027, a year after it is signed, and you can revoke it at any time\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows the day each signed delegation ends, and nothing for one signed without an end", () => {
+    // Dec 28, 2027 at noon UTC
+    const ending = given(B, 1_829_995_200n);
+    const endless = given(C, null);
+    render(
+      <MyDelegates
+        hook={
+          {
+            ...hook,
+            data: {
+              ...hook.data,
+              delegations: [ending, endless],
+              totalPerQuest: 2n * 10n ** 18n,
+            },
+          } as unknown as typeof hook
+        }
+        {...props}
+      />, // the empty hook with two live delegations
+    );
+    // the day is a span of its own, so that it never splits across two lines
+    expect(
+      screen.getByText(
+        (_, el) => el?.textContent === "Signed, until Dec 28, 2027",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Signed")).toBeTruthy();
+  });
+
+  it("lists the day it ends among the rules of each delegation the save signs", async () => {
+    const save = vi.fn<() => Promise<unknown>>(() => new Promise(() => {}));
+    // the empty hook with a save that never settles: same shape, another mock
+    render(<MyDelegates hook={{ ...hook, save } as typeof hook} {...props} />);
+    add(B);
+    fireEvent.change(screen.getByLabelText(/Total per quest/), {
+      target: { value: "1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign and publish" }));
+    expect(
+      (
+        await screen.findAllByText(
+          "Dec 31, 2027, a year after it is signed, unless you revoke it first",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("lists among the rules of each relay the save signs the day it ends, or sooner with the voice it passes on", async () => {
+    const save = vi.fn<() => Promise<unknown>>(() => new Promise(() => {}));
+    const voice = {
+      hash: `0x${"e".repeat(64)}`,
+      owner: D,
+      chain: [D, A],
+      domainId: COLLECTION,
+      cap: 10n ** 18n,
+    };
+    render(
+      <MyDelegates
+        hook={
+          // the empty hook carrying one voice, with a save that never settles
+          {
+            ...hook,
+            save,
+            data: { ...hook.data, voices: [voice] },
+          } as unknown as typeof hook
+        }
+        {...props}
+      />,
+    );
+    add(B);
+    fireEvent.change(screen.getByLabelText(/Total per quest/), {
+      target: { value: "1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign and publish" }));
+    expect(
+      (
+        await screen.findAllByText(
+          "Dec 31, 2027, a year after it is signed, unless you revoke it first, or sooner if the voice it passes on ends first",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+  });
 });
 
 describe("MyDelegates: the editor’s rows (PR #21 review, finding 10)", () => {
@@ -465,6 +602,7 @@ describe("MyDelegates: the editor’s rows (PR #21 review, finding 10)", () => {
       cap: 10n ** 18n,
       tripleId: `0x${"d".repeat(64)}`,
       delegation: {},
+      expiresAt: null,
       relays: [],
     };
     const props = {

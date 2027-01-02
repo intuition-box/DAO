@@ -121,14 +121,15 @@ Before a save, "Show each step and what you sign" lists every delegation with it
 
 ## When your wallet signs a vote after all
 
-| Case                                           | What happens                                                                     |
-| ---------------------------------------------- | -------------------------------------------------------------------------------- |
-| The browser key is low on gas                  | The vote is not sent. Top up the key (one popup), then vote again with no popup. |
-| The voting account holds less than the vote    | Your wallet signs the vote                                                       |
-| Not set up, or you revoked everything          | Your wallet signs the vote                                                       |
-| No key in this browser, or its key was removed | Your wallet signs the vote                                                       |
+| Case                                           | What happens                                                                                              |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| The browser key is low on gas                  | The vote is not sent. Top up the key (one popup), then vote again: the key casts the stake with no popup. |
+| The voting account holds less than the vote    | Your wallet signs the vote                                                                                |
+| Not set up, or you revoked everything          | Your wallet signs the vote                                                                                |
+| No key in this browser, or its key was removed | Your wallet signs the vote                                                                                |
+| The quest's path to the DAO cannot be read     | Your wallet signs the vote                                                                                |
 
-A vote your wallet signs is staked from your wallet directly, not from the budget.
+A vote your wallet signs is staked from your wallet directly, not from the budget, and needs no path. The path is the domains above the quest, up to the DAO: the app reads it and gives it with every vote a browser key casts, and the Quest contract checks it.
 
 ## What the browser key can and cannot do
 
@@ -155,4 +156,4 @@ This is also what someone could do with a copy of it. See [limits and risks](/do
 
 On the "Browser account" card of your profile, "Manage" lists this browser's key and the keys of your other devices under "Browser keys".
 
-Sources: `spec/plan/delegation-account.md`; `spec/plan/profile-dashboard.md`; `spec/plan/voting-account.md`; ADRs 0012, 0027, 0032, 0033, 0042, 0045, 0056, 0065, 0070, 0072, 0073, 0080, 0081, 0083, 0088, 0100; `apps/web/src/delegation/account-setup.tsx`, `apps/web/src/delegation/use-account-setup.ts`, `apps/web/src/delegation/manager-security.tsx`, `apps/web/src/delegation/my-delegates.tsx`, `apps/web/src/profile/control-dashboard.tsx`, `apps/web/src/profile/multivault-permission.tsx`, `apps/web/src/voting/stake-distribution.tsx`, `apps/web/src/voting/use-own-vote.ts`, `apps/web/src/routes/onboarding.tsx`; `packages/core/src/delegation/account-setup.ts`, `revocation.ts`.
+Sources: `spec/plan/delegation-account.md`; `spec/plan/profile-dashboard.md`; `spec/plan/voting-account.md`; ADRs 0012, 0027, 0032, 0033, 0042, 0045, 0056, 0065, 0070, 0072, 0073, 0080, 0081, 0083, 0088, 0100, 0191; `apps/web/src/delegation/account-setup.tsx`, `apps/web/src/delegation/use-account-setup.ts`, `apps/web/src/delegation/manager-security.tsx`, `apps/web/src/delegation/my-delegates.tsx`, `apps/web/src/profile/control-dashboard.tsx`, `apps/web/src/profile/multivault-permission.tsx`, `apps/web/src/voting/stake-distribution.tsx`, `apps/web/src/voting/use-own-vote.ts`, `apps/web/src/routes/onboarding.tsx`; `packages/core/src/delegation/account-setup.ts`, `revocation.ts`.

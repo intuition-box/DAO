@@ -1,7 +1,4 @@
 import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
   getAddress,
   isAddressEqual,
   keccak256,
@@ -22,6 +19,7 @@ import {
   questVoteEnforcerAbi,
   type AccountPredicates,
 } from "./quest-vote-enforcer";
+import { isTheContractsAnswer } from "./read-failure";
 
 /**
  * The manifest of a `QuestVoteEnforcer` deployment, written from the
@@ -29,18 +27,6 @@ import {
  * `contracts/script/DeployQuestVoteEnforcer.s.sol` names what it created, the
  * chain says what those contracts hold, and nothing is copied by hand.
  */
-
-/**
- * Whether a failed read is the contract's own answer, a revert or no data at
- * all, and not a failure of the node or of the network.
- */
-const isTheContractsAnswer = (error: unknown): boolean =>
-  error instanceof BaseError &&
-  error.walk(
-    (e) =>
-      e instanceof ContractFunctionRevertedError ||
-      e instanceof ContractFunctionZeroDataError,
-  ) !== null;
 
 /** The Timelock's delay the deploy script sets on every chain (ADR 0132). */
 const LAUNCH_DELAY = 0n;

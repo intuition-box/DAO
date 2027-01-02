@@ -8,15 +8,16 @@ import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
  * EntryPoint, HybridDeleGator and MultiSigDeleGator. Every call is built by
  * the app's services; nothing here hand-builds calldata.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8572 --fork-block-number 9700000
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8572 --fork-block-number 10630000
  *   FORK_RPC_URL=http://127.0.0.1:8572 bunx vitest run delegation-account.fork
  *
  * FORK_GAS_REPORT=<path> writes the gas each user operation used against its
  * limits as JSON (ADRs 0045, 0046).
  *
- * The delegated votes run on the fork's clock as is: they need the E2E, Y and
- * Z quests' delegation windows open (start 2026-12-02, delegates until
- * 2026-12-10 23:59:59 UTC, read from 13579's indexer on 2026-12-08).
+ * The fork's clock is set inside the E2E, Y and Z quests' delegation windows
+ * (start 2026-12-02, delegates until 2026-12-10 23:59:59 UTC, read from
+ * 13579's indexer on 2026-12-08), so the suite does not depend on the day it
+ * runs.
  *
  * Skipped without FORK_RPC_URL. Writes only to the fork.
  */
@@ -48,6 +49,7 @@ import { INTUITION_NETWORKS, intuitionTestnet } from "../intuition/network";
 import { matchDelegatedCasts } from "../quests/resolution";
 import { readDelegationEvents } from "../quests/resolution-reads";
 import type { ScheduleCandidate } from "../quests/schedule";
+import { scheduleOnFork } from "../test/fork-schedule";
 import {
   buildAddSignerUserOp,
   buildSetupCall,
@@ -76,6 +78,7 @@ import {
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
+import { readVotePath } from "./domain-tree";
 import { planFollow, runFollow } from "./follow";
 import { FRAMEWORK } from "./framework";
 import { deriveManagers } from "./manager-attribution";
@@ -139,9 +142,10 @@ const VOTE = parseEther("0.2");
 const SLIPPAGE_BPS = 100n;
 
 /**
- * Quests of the collection with an open delegation window and their entries'
- * `(entry, best of, quest)` term ids, from 13579's indexer on 2026-12-08; the
- * schedule atoms are held by the enforcer's admin 0x0478…0F74.
+ * Quests of the collection and their entries' `(entry, best of, quest)` term
+ * ids, from 13579's indexer on 2026-12-08. The enforcer's admin 0x0478…0F74
+ * scheduled them, then withdrew the schedules at block 9953419: the suite
+ * schedules them again on its fork, and files them under the quests.
  */
 const QUESTS = {
   E2E: {
@@ -161,8 +165,20 @@ const QUESTS = {
   },
 } as const satisfies Record<string, { id: Hex; entryA: Hex }>;
 const SCHEDULE_ADMIN: Address = "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74";
+
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
+const votePathOf = (
+  client: PublicClient,
+  config: QuestVoteEnforcerConfig,
+  questId: Hex,
+) => readVotePath(client, { config, questId, admins: [SCHEDULE_ADMIN] });
 const STARTS_ON = "1796169600";
 const ENDS_ON = "1797033599";
+/**
+ * 2026-12-06 23:33:20 UTC: inside the three quests' delegation windows; the
+ * fork's clock is set here (`evm_setTime`).
+ */
+const IN_WINDOW = 1796600000;
 
 /** The four combinations of ADR 0045's popup savers, the plan's order first. */
 const COMBINATIONS: SetupOptions[] = [
@@ -250,7 +266,6 @@ describe.skipIf(!RPC)(
     let client: PublicClient;
     let anvil: ReturnType<typeof createTestClient>;
     let config: QuestVoteEnforcerConfig;
-    let deployBlock: bigint;
     let startBlock: bigint;
     let window: DelegationWindow & { kind: "scheduled" };
     let curveId: bigint;
@@ -407,7 +422,6 @@ describe.skipIf(!RPC)(
       client,
       keys,
       links,
-      fromBlock: deployBlock,
     });
 
     /** Runs `planSetup`'s steps as the app does, counting the wallet popups. */
@@ -528,6 +542,7 @@ describe.skipIf(!RPC)(
         slippageBps: SLIPPAGE_BPS,
         deposits: [{ termId, assets: VOTE }],
         questId,
+        votePath: await votePathOf(client, config, questId),
         entryOf: await entryOf([termId]),
         window,
         now: await now(),
@@ -554,6 +569,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId,
+          votePath: await votePathOf(client, config, questId),
           entryOf: await entryOf([termId]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,
@@ -597,6 +613,12 @@ describe.skipIf(!RPC)(
         chain: intuitionTestnet,
         transport: transport(),
       });
+      // the delegation windows are fixed; the day the suite runs is not
+      await client.request({
+        method: "evm_setTime",
+        params: [IN_WINDOW],
+      } as never); // anvil's evm_setTime, not in viem's schema
+      await anvil.mine({ blocks: 1 });
       const deployment = loadQuestVoteEnforcer(
         CHAIN,
         INTUITION_NETWORKS.testnet.multivault,
@@ -604,7 +626,15 @@ describe.skipIf(!RPC)(
       if (deployment.kind !== "deployed")
         throw new Error(`No QuestVoteEnforcer on 13579: ${deployment.kind}`);
       config = deployment.config;
-      deployBlock = deployment.deployBlock;
+      for (const quest of Object.values(QUESTS))
+        await scheduleOnFork(client, anvil, {
+          transport: transport(),
+          config,
+          admin: SCHEDULE_ADMIN,
+          questId: quest.id,
+          startsOn: STARTS_ON,
+          endsOn: ENDS_ON,
+        });
       startBlock = await client.getBlockNumber();
       ({ defaultCurveId: curveId } = await client.readContract({
         address: config.multivault,
@@ -709,6 +739,7 @@ describe.skipIf(!RPC)(
         {
           wallet: a.address,
           questId: QUESTS.E2E.id,
+          votePath: await votePathOf(client, config, QUESTS.E2E.id),
           entryOf: await entryOf([term]),
           slippageBps: SLIPPAGE_BPS,
           entries: [{ termId: term, side: "for", amount: VOTE }],

@@ -2,8 +2,10 @@ import {
   createPublicClient,
   createWalletClient,
   decodeEventLog,
+  decodeFunctionResult,
   encodeAbiParameters,
   encodeFunctionData,
+  hexToBytes,
   http,
   isAddressEqual,
   keccak256,
@@ -59,6 +61,71 @@ export const VERIFICATION_GAS = 300_000n;
 export const PRE_VERIFICATION_GAS = 60_000n;
 /** The EntryPoint's own work around the operation: the outer transaction's margin. */
 export const HANDLE_OPS_OVERHEAD = 150_000n;
+/** EntryPoint v0.7's `INNER_GAS_OVERHEAD`: what `innerHandleOp` requires on top of the call's limit. */
+const INNER_GAS_OVERHEAD = 10_000n;
+
+/** A transaction's intrinsic gas (EIP-2028): 21,000, then 4 per zero byte of its data and 16 per other byte. */
+export function intrinsicGas(data: Hex): bigint {
+  let gas = 21_000n;
+  for (const byte of hexToBytes(data)) gas += byte === 0 ? 4n : 16n;
+  return gas;
+}
+
+/**
+ * The gas the EntryPoint must still hold when it calls `innerHandleOp` for the
+ * operation's call to get its whole limit, rounded up: the call keeps back
+ * 1/64 of what is left (EIP-150), then `innerHandleOp` aborts the whole
+ * transaction (`AA95 out of gas`) unless 63/64 of what it got covers the limit
+ * and its overhead. Both grow with the limit, a fixed margin does not.
+ */
+export function callReserve(callGasLimit: bigint): bigint {
+  const kept = 63n * 63n;
+  return ((callGasLimit + INNER_GAS_OVERHEAD) * 64n * 64n + kept - 1n) / kept;
+}
+
+/**
+ * Arbitrum's NodeInterface: no contract lives at this address, the node itself
+ * answers an `eth_call` to it.
+ */
+const NODE_INTERFACE: Address = "0x00000000000000000000000000000000000000C8";
+const nodeInterfaceAbi = parseAbi([
+  "function gasEstimateL1Component(address to, bool contractCreation, bytes data) payable returns (uint64 gasEstimateForL1, uint256 baseFee, uint256 l1BaseFeeEstimate)",
+]);
+
+/**
+ * The gas the node takes out of a transaction's limit before it runs, to pay
+ * for posting its data on the parent chain, as the node estimates it now, and
+ * a tenth more, rounded up (ADR 0202). The interface does not pad its
+ * estimate, and its documentation recommends a tenth before a transaction is
+ * sent: the parent chain's price can move before the transaction is mined.
+ * A limit the app sets must count it: nothing else does, where a wallet's own
+ * estimate would. A node with no such interface answers nothing: its chain
+ * posts no data, so 0. A node that fails is not read as 0: the limit could
+ * then run short. The read names its sender: without one, a batching client
+ * may fold it into a Multicall3 call, which reaches no node interface and
+ * answers nothing.
+ */
+export async function postingGas(
+  client: Pick<PublicClient, "call">,
+  { from, to, data }: { from: Address; to: Address; data: Hex },
+): Promise<bigint> {
+  const answer = await client.call({
+    account: from,
+    to: NODE_INTERFACE,
+    data: encodeFunctionData({
+      abi: nodeInterfaceAbi,
+      functionName: "gasEstimateL1Component",
+      args: [to, false, data],
+    }),
+  });
+  if (!answer.data || answer.data === "0x") return 0n;
+  const [gas] = decodeFunctionResult({
+    abi: nodeInterfaceAbi,
+    functionName: "gasEstimateL1Component",
+    data: answer.data,
+  });
+  return gas + (gas + 9n) / 10n;
+}
 
 /** Both 16-byte halves of a packed gas word: `(high << 128) | low`. */
 const packed = (high: bigint, low: bigint): Hex =>
@@ -196,7 +263,10 @@ function gasLimits(op: PackedUserOp): { verification: bigint; call: bigint } {
 /**
  * The `handleOps` transaction for a signed operation, `beneficiary` (the
  * submitter) receiving the fee, zero here. Its gas is given: an estimate
- * cannot see that the EntryPoint must forward the operation's full limits.
+ * cannot see that the EntryPoint must forward the operation's full limits. It
+ * covers the transaction's intrinsic gas, which its data's length drives, the
+ * verification limit, the call's limit through both holdbacks
+ * (`callReserve`), the pre-verification gas and the EntryPoint's own work.
  */
 export function buildHandleOpsCall(
   op: PackedUserOp,
@@ -205,15 +275,21 @@ export function buildHandleOpsCall(
   if (op.signature === "0x")
     throw new Error("The user operation is not signed");
   const { verification, call } = gasLimits(op);
+  const data = encodeFunctionData({
+    abi: entryPoint07Abi,
+    functionName: "handleOps",
+    args: [[op], beneficiary],
+  });
   return {
     to: FRAMEWORK.entryPoint,
-    data: encodeFunctionData({
-      abi: entryPoint07Abi,
-      functionName: "handleOps",
-      args: [[op], beneficiary],
-    }),
+    data,
     value: 0n,
-    gas: verification + call + op.preVerificationGas + HANDLE_OPS_OVERHEAD,
+    gas:
+      intrinsicGas(data) +
+      verification +
+      callReserve(call) +
+      op.preVerificationGas +
+      HANDLE_OPS_OVERHEAD,
   };
 }
 
@@ -309,7 +385,11 @@ export function userOpOutcome(logs: readonly Log[], key: UserOpKey): Preflight {
     : failure("The account’s call reverted");
 }
 
-/** Whoever sends `handleOps` and pays its gas: the delegation account key, or a wallet. */
+/**
+ * Whoever sends `handleOps` and pays its gas: the delegation account key, or a
+ * wallet. `gas` is what the transaction needs to run; the sender adds what its
+ * node takes for posting the data (`postingGas`).
+ */
 export type Submitter = {
   address: Address;
   send(call: WalletCall & { data: Hex; gas: bigint }): Promise<{
@@ -336,7 +416,10 @@ export function sentReceipt(
   });
 }
 
-/** A local key as submitter: it signs and sends the transaction itself, then waits for the receipt. */
+/**
+ * A local key as submitter: it signs and sends the transaction itself, with
+ * the gas of posting its data added to its limit, then waits for the receipt.
+ */
 export function keySubmitter(
   account: LocalAccount,
   chain: Chain,
@@ -348,7 +431,9 @@ export function keySubmitter(
   const reader = createPublicClient({ chain, transport });
   return {
     address: account.address,
-    async send({ to, data, value, gas }) {
+    async send({ to, data, value, gas: runs }) {
+      const gas =
+        runs + (await postingGas(reader, { from: account.address, to, data }));
       const hash = await wallet.sendTransaction({ to, data, value, gas });
       onSubmitted?.(hash);
       const receipt = await sentReceipt(reader, hash);

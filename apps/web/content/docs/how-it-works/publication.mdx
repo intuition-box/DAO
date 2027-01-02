@@ -65,11 +65,11 @@ Each link is pinned as a document whose description is this JSON, the version 2 
 
 ## The claims and their predicates
 
-| Published link      | Claim                                          | Predicate                                                        | Term id on Intuition testnet                                                                            |
-| ------------------- | ---------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Delegation or relay | `(payload, delegates to, delegate's wallet)`   | `delegates to`, found by its label at run time                   | `0x8a53de18114cfd3e03e7550b92afb221ad4dc8a78b98291bfc7653b3ee3e2f08`                                    |
-| Manager link        | `(wallet, has delegation account, payload)`    | `has delegation account`, its term id in the deployment manifest | `0xbc43dff9e1f9a03ac5a2d97fe35794c6178ccc68e240f11645b24a71ba507a87`, labelled `has delegation manager` |
-| Voting account      | `(wallet, has voting account, voting account)` | `has voting account`, its term id in the deployment manifest     | `0x91f97f294ff358ba6a5111ead8b145313e35721b58b1fa71c90a6d738085595e`                                    |
+| Published link      | Claim                                          | Predicate                                                        | Term id on Intuition testnet                                         |
+| ------------------- | ---------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Delegation or relay | `(payload, delegates to, delegate's wallet)`   | `delegates to`, found by its label at run time                   | `0x8a53de18114cfd3e03e7550b92afb221ad4dc8a78b98291bfc7653b3ee3e2f08` |
+| Manager link        | `(wallet, has delegation account, payload)`    | `has delegation account`, its term id in the deployment manifest | `0x15809c1e3d8f0b540fa824a8b760c9b1b4b2756bc18aba42be4ebdabf3db43a1` |
+| Voting account      | `(wallet, has voting account, voting account)` | `has voting account`, its term id in the deployment manifest     | `0x91f97f294ff358ba6a5111ead8b145313e35721b58b1fa71c90a6d738085595e` |
 
 - The object of a delegation's claim is the delegate's **wallet**, not its delegation account. A delegate who has not set anything up yet is named by its wallet all the same.
 - The manager link's claim reads "this wallet has this delegation account" and the atom carries the proof. There is no separate claim naming the delegation account's address.
@@ -77,10 +77,10 @@ Each link is pinned as a document whose description is this JSON, the version 2 
 
 <Callout type="info">
   The label `delegates to` is described in the code as a placeholder, still to
-  be confirmed. On testnet the manager link's predicate is the older `has
-  delegation manager`, under which its links were published; mainnet has `has
-  delegation account` (ADR 0148). Where the manifest names no such predicate,
-  manager links are not published.
+  be confirmed. On testnet the manager link's predicate is `has delegation
+  account`, the atom mainnet uses too (ADRs 0148, 0204); the testnet's earlier
+  links, under `has delegation manager`, are no longer read. Where the manifest
+  names no such predicate, manager links are not published.
 </Callout>
 
 ## Who publishes

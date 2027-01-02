@@ -19,9 +19,11 @@ import {
   type SetupState,
   type SetupStepId,
 } from "@intuition-box/core/delegation/account-setup";
+import { liveLinksOf } from "@intuition-box/core/delegation/active-manager";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import {
   buildManagerLink,
+  requireReadableTerms,
   signManagerLink,
 } from "@intuition-box/core/delegation/manager-link";
 import {
@@ -148,9 +150,9 @@ export function useAccountSetup() {
     wallet,
     client,
     deployment,
-    scanFrom,
     keys,
     managerLinks,
+    everyManagerLink,
     ready,
     send,
     runAccountOp,
@@ -160,16 +162,15 @@ export function useAccountSetup() {
   } = env;
 
   const context = useCallback(async (): Promise<SetupContext> => {
-    if (!client || deployment.kind !== "deployed" || scanFrom === null)
+    if (!client || deployment.kind !== "deployed")
       throw new Error("Delegation is not available on this network");
     return {
       config: deployment.config,
       client,
       keys,
       links: await managerLinks(),
-      fromBlock: scanFrom,
     };
-  }, [client, deployment, scanFrom, keys, managerLinks]);
+  }, [client, deployment, keys, managerLinks]);
 
   const query = useQuery({
     queryKey: [...DELEGATION_KEY, "account-setup", wallet ?? null],
@@ -193,11 +194,7 @@ export function useAccountSetup() {
         ready: plan.kind === "steps" && steps.length === 0,
       };
     },
-    enabled:
-      !!wallet &&
-      !!client &&
-      deployment.kind === "deployed" &&
-      scanFrom !== null,
+    enabled: !!wallet && !!client && deployment.kind === "deployed",
     ...DELEGATION_QUERY,
   });
 
@@ -255,6 +252,10 @@ export function useAccountSetup() {
         throw new Error(
           `Your manager link could not be pinned: ${plan.reason}`,
         );
+      let last: Hex | undefined;
+      for (const call of plan.calls) last = (await send(call, on)).hash;
+      // read once the link's calls landed: they may have created the wallet's
+      // atom, and the vault refuses an atom it holds
       const votingAccount = (
         await deriveVotingAccount(DELEGATION_CHAIN_ID, owner)
       ).address;
@@ -267,9 +268,7 @@ export function useAccountSetup() {
           votingAccount,
         }),
       });
-      let last: Hex | undefined;
-      for (const call of [...plan.calls, ...accountCalls])
-        last = (await send(call, on)).hash;
+      for (const call of accountCalls) last = (await send(call, on)).hash;
       await markKeptManagerLinkPublished(DELEGATION_CHAIN_ID, owner, keys);
       return last;
     },
@@ -285,11 +284,8 @@ export function useAccountSetup() {
     async ({ amounts }: SetupInput, onProgress?: SetupProgress) => {
       const { wallet: owner, walletClient } = await ready();
       const ctx = await context();
-      const plan = planSetup(
-        await readSetupState(ctx, owner),
-        DEFAULT_SETUP_OPTIONS,
-        amounts,
-      );
+      const before = await readSetupState(ctx, owner);
+      const plan = planSetup(before, DEFAULT_SETUP_OPTIONS, amounts);
       if (plan.kind === "blocked") {
         throw new Error(
           plan.reason === "manager-taken-over"
@@ -297,10 +293,41 @@ export function useAccountSetup() {
             : "Two live manager links name your wallet: revoke everything, then set up again",
         );
       }
+      // read again here, whatever the view said: a live link the app no longer
+      // reads still lets its delegates vote, and no other is signed beside it
+      // (ADR 0207)
+      if (
+        plan.steps.some((step) => step.id === "sign-manager-link") &&
+        (
+          await liveLinksOf(
+            {
+              config: ctx.config,
+              client: ctx.client,
+              links: await everyManagerLink(),
+            },
+            owner,
+          )
+        ).length > 0
+      )
+        throw new Error(
+          "A manager link you signed for an earlier version of the app is still live: revoke everything on your profile’s delegation account card, then set up again",
+        );
       const steps = sequenceOf(
         plan,
         await loadKeptManagerLink(DELEGATION_CHAIN_ID, owner, keys),
       );
+      // before the first step, whatever it sends or signs: the enforcer reads the terms the wallet signs (ADR 0195)
+      if (steps.length > 0)
+        await requireReadableTerms(
+          ctx.client,
+          ctx.config,
+          await buildManagerLink({
+            config: ctx.config,
+            wallet: owner,
+            capPerQuest: MANAGER_LINK_CAP,
+            manager: before.manager,
+          }),
+        );
       let signedOp: PackedUserOp | null = null;
       let current: SetupSequenceStepId | null = null;
       const on = (id: SetupSequenceStepId): TxProgress => ({
@@ -434,6 +461,7 @@ export function useAccountSetup() {
     [
       ready,
       context,
+      everyManagerLink,
       keys,
       refresh,
       keySubmitter,
@@ -518,7 +546,7 @@ export function useAccountSetup() {
 
   const status: AccountSetupStatus = !wallet
     ? { kind: "no-wallet" }
-    : !client || scanFrom === null
+    : !client || deployment.kind !== "deployed"
       ? { kind: "no-client" }
       : query.error
         ? {

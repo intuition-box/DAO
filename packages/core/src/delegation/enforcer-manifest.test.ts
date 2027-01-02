@@ -1,12 +1,8 @@
 // @vitest-environment node
-import {
-  ContractFunctionRevertedError,
-  getAddress,
-  type Address,
-  type Hex,
-} from "viem";
+import { getAddress, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 
+import { failedRead } from "../test/failed-read";
 import {
   deploymentProblems,
   enforcerManifest,
@@ -328,7 +324,7 @@ describe("enforcerManifest: the manifest the app reads, from the deployment (ADR
     hasDelegationManagerId: HAS_DELEGATION_MANAGER,
   };
 
-  it("is read back by the app as the proxy's deployment, with the DAO level, the Timelock and the pauser", () => {
+  it("is read back by the app as the proxy's deployment, with the DAO level, the Timelock, the pauser and the admins", () => {
     const manifest = enforcerManifest({
       chainId: CHAIN_ID,
       broadcast,
@@ -361,6 +357,8 @@ describe("enforcerManifest: the manifest the app reads, from the deployment (ADR
       predicates,
       timelock: TIMELOCK,
       pauser: SAFE,
+      // the admins a vote's path is tried with (ADR 0192)
+      admins: [ADMIN, OTHER],
     });
   });
 
@@ -504,11 +502,7 @@ describe("readDeployedEnforcer: the proxy, its settings and its Timelock, read o
         // a read on the wrong contract answers nothing, so the result differs
         if (address !== (onTimelock ? TIMELOCK : PROXY)) return undefined;
         if (!(functionName in answers))
-          throw new ContractFunctionRevertedError({
-            abi: [],
-            functionName,
-            message: "execution reverted",
-          });
+          throw await failedRead({ reverts: "0x" }, "call");
         const answer = answers[functionName];
         // a getter whose answer is an error fails with it, as a node that cannot be reached does
         if (answer instanceof Error) throw answer;
@@ -592,6 +586,17 @@ describe("readDeployedEnforcer: the proxy, its settings and its Timelock, read o
     const reading = readDeployedEnforcer(chainWith(unreachable), broadcast);
     await expect(reading).rejects.toThrow("HTTP request failed. Status: 429");
     await expect(reading).rejects.not.toThrow("only an enforcer v3 has it");
+  });
+
+  it("keeps a node's internal error, though viem gives it a revert's error", async () => {
+    const failure = await failedRead(
+      { error: { code: -32603, message: "Internal error" } },
+      "call",
+    );
+    const failing = { ...getters, IS_DOMAIN_OF_ID: failure };
+    await expect(
+      readDeployedEnforcer(chainWith(failing), broadcast),
+    ).rejects.toBe(failure);
   });
 
   it("reads the enforcer's events from the proxy's block and the Timelock's from its own", async () => {

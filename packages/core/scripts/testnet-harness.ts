@@ -1,8 +1,9 @@
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 /**
- * What the testnet runs share (`scenarios-testnet.ts`; `e2e-testnet.ts` still keeps its own copy):
- * the chain, the enforcer's deployment, the indexer and pin API, the OWS
+ * What the testnet runs share (`scenarios-testnet.ts`, `ends-testnet.ts`;
+ * `e2e-testnet.ts` still keeps its own copy): the chain, the enforcer's
+ * deployment, the indexer and pin API, the app served locally, the OWS
  * wallets (signing only through OWS `signHash`, at the account's own HD
  * index), the state file and the step machinery (results, assertions,
  * blocked and dry-run stops, transaction records).
@@ -24,6 +25,7 @@ import {
   serializeTransaction,
   toHex,
   type Account,
+  type Address,
   type Chain,
   type Hex,
   type PublicClient,
@@ -37,6 +39,7 @@ import {
   readDelegationWindow,
   type DelegationWindow,
 } from "../src/delegation/delegation-window";
+import { readVotePath } from "../src/delegation/domain-tree";
 import { keyAccount, type ManagerKey } from "../src/delegation/manager-key";
 import type { KeyStorage } from "../src/delegation/manager-key-store";
 import { resolveDelegatesTo } from "../src/delegation/publication";
@@ -47,6 +50,7 @@ import {
 import {
   questVoteEnforcerDeployment,
   readEntryWitness,
+  type DomainPath,
   type QuestVoteEnforcerConfig,
 } from "../src/delegation/quest-vote-enforcer";
 import { keySubmitter, type Submitter } from "../src/delegation/user-operation";
@@ -179,6 +183,29 @@ export async function publishedContext(): Promise<{
   return { published, links: managerLinkReader(published) };
 }
 
+/**
+ * The browser's `fetch` of the app's relative routes, sent to the app served
+ * locally against 13579 (`--app`) with the wallet cookie the browser sets on
+ * connect (`bp-wallet`).
+ */
+export function appFetch(
+  base: string | undefined,
+  wallet: Address,
+): typeof fetch {
+  if (!base)
+    throw new Error("--app=<the app served locally against 13579> is required");
+  const call = (input: RequestInfo | URL, init?: RequestInit) =>
+    fetch(new URL(input instanceof Request ? input.url : input, base), {
+      ...init,
+      headers: {
+        ...Object.fromEntries(new Headers(init?.headers)),
+        cookie: `bp-wallet=${wallet}`,
+      },
+    });
+  // the publisher client only calls it, never `fetch.preconnect`
+  return call as typeof fetch;
+}
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function waitUntil<T>(
   what: string,
@@ -296,6 +323,8 @@ export type Quest = {
   entry: Hex;
   window: DelegationWindow & { kind: "scheduled" };
   entryOf: (t: Hex) => Hex | undefined;
+  /** The path its votes' args carry, read as the app reads it (ADR 0154). */
+  votePath: DomainPath;
 };
 
 const SCHEDULE = /* GraphQL */ `
@@ -375,7 +404,12 @@ export async function readQuest(
   });
   if (witness.kind !== "ok")
     throw new Error(`No entry witness for ${entry}: ${witness.kind}`);
-  return { id, entry, window, entryOf: witness.entryOf };
+  const votePath = await readVotePath(client, {
+    config,
+    questId: id,
+    admins: SCHEDULE_ADMINS,
+  });
+  return { id, entry, window, entryOf: witness.entryOf, votePath };
 }
 
 // ------------------------------------------------------------------ results, state, steps

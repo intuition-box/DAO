@@ -17,12 +17,13 @@ import {
   type CounterStake,
   type Side,
 } from "./counter-stake";
-import { coversQuest } from "./delegation-domain";
+import { reachesQuest } from "./delegation-domain";
 import { windowStatus, type DelegationWindow } from "./delegation-window";
 import { expiryOf, validAfterOf } from "./delegations";
 import { FRAMEWORK } from "./framework";
 import {
   readUsedFlags,
+  type DomainPath,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
 import { simulateRedemption } from "./redemption";
@@ -77,7 +78,7 @@ export type NotCastReason =
   /** A link's `TimestampEnforcer` expiry has passed. */
   | "expired"
   | "not-yet-valid"
-  /** A link's domain does not hold this quest. */
+  /** A link does not reach this quest: another domain, or a depth that stops above it (ADR 0194). */
   | "out-of-domain"
   /** A link was already used on this quest, by this delegate or another (ADR 0004). */
   | "used"
@@ -143,6 +144,8 @@ export type DelegateVoteInput = {
    * carrier's own lines (ADR 0059): the carried floors are read after them.
    */
   landedBefore?: readonly DepositLine[];
+  /** The path up to the DAO (`readVotePath`), in every link's args (ADR 0154). */
+  votePath: DomainPath;
 };
 
 export type DelegateVote = {
@@ -212,17 +215,17 @@ function delegateLinksOf(
 }
 
 /**
- * Whether `questId` is in the link's domain: the DAO, the collection or the
- * quest itself (`coversQuest`). No other domain passes, as in the enforcer:
- * anyone can create `(quest, best of, domain)` (spec ADRs 0031, 0112).
+ * Whether the link reaches the quest: its domain is the quest or lies on the
+ * vote's path, within the link's depth (`reachesQuest`, ADR 0194). No other
+ * domain passes, whatever triple links it to the quest: the path holds only
+ * the links an admin holds (ADRs 0031, 0150).
  */
 function inDomain(
-  config: QuestVoteEnforcerConfig,
-  questId: Hex,
+  { config, questId, votePath }: DelegateVoteInput,
   link: Delegation,
 ): boolean {
-  const domainId = linkTerms(link, config)?.domainId;
-  return domainId !== undefined && coversQuest(config, domainId, questId);
+  const terms = linkTerms(link, config);
+  return terms !== null && reachesQuest(terms, questId, votePath);
 }
 
 /** The first reason a chain cannot be used on the quest now, from chain state; null when it can. */
@@ -258,8 +261,7 @@ async function chainState(
   };
   if (chain.some(expired)) return "expired";
   if (chain.some(early)) return "not-yet-valid";
-  if (!chain.every((link) => inDomain(config, questId, link)))
-    return "out-of-domain";
+  if (!chain.every((link) => inDomain(input, link))) return "out-of-domain";
   if (hashes.some((hash) => used[hash])) return "used";
   return null;
 }
@@ -347,6 +349,7 @@ async function planOnce(
     window,
     now,
     carried,
+    votePath,
   } = input;
   const multivault = config.multivault;
   const vault = { address: multivault, abi: multivaultV2Abi } as const;
@@ -559,6 +562,7 @@ async function planOnce(
             entryOf,
             startsOn: window.startsOn,
             endsOn: window.endsOn,
+            votePath,
           },
         })
       : null;

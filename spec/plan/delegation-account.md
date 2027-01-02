@@ -98,7 +98,10 @@ wallet sends budget and float to the key in one transfer, the key forwarding the
   the Quest publisher shares each on Intuition (ADR 0027).
 - Revoking one delegation: the DA's `disableDelegation`, a user operation the key signs and sends.
 - Revoke everything: the VA disables the manager link (wallet signs), which kills every chain
-  through that DA. "Lost or copied key": the wallet replaces the key in the same DA and keeps the
+  through that DA. It disables every live link the app finds that the wallet signed from the VA
+  (ADR 0211), whatever its terms, so a link signed for an earlier version of the app goes with it
+  (ADR 0197), all in one user operation: one signature, one transaction (ADR 0206).
+  "Lost or copied key": the wallet replaces the key in the same DA and keeps the
   manager link; the new key re-signs, popup-free, what the old one signed (ADR 0051). If the key took the DA over (removed the wallet), the wallet disables
   the manager link and moves to DA v`n+1`; delegators whose delegation names the old DA see
   "<name> moved to a new account: delegate again" (ADR 0036). By default the delegator's browser key
@@ -112,7 +115,8 @@ wallet sends budget and float to the key in one transfer, the key forwarding the
 - **Carried votes**: as today's planner (ADR 0013), redeemed by the delegate's DA through its key.
 - **Withdraw or move a vote**: from the wallet, as today; the VA cannot redeem.
 - **Fallback**: with no usable key (no gas, new device, empty budget) the app votes from the wallet
-  directly and says why.
+  directly and says why. It does the same where the enforcer gives no path up to the DAO, and it
+  plans a vote's stakes before it sends the vote's withdrawals (ADR 0191).
 
 ## Reading and attribution
 

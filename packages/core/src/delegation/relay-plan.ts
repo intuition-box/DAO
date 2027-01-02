@@ -8,12 +8,14 @@ import {
   type DelegateRow,
   type DelegateToSign,
 } from "./delegate-split";
+import { relayDomain, type DomainLevels } from "./delegation-domain";
 
 /**
  * Passing on carried voices (ADR 0017, spec/plan/profile.md "Decided" 8): a
  * wallet that delegates hands on every voice it carries, one relay per
- * delegate, at the same split. A relay keeps the carried voice's domain, has
- * the carried delegation's hash as authority and a cap of carried cap × the
+ * delegate, at the same split. A relay keeps the carried voice's domain, or
+ * takes the quests when the voice was given on the DAO (ADR 0193), has the
+ * carried delegation's hash as authority and a cap of carried cap × the
  * delegate's share. A changed split revokes the changed relays and signs new
  * ones, as `planDelegateChanges` does for the wallet's own delegations.
  */
@@ -28,7 +30,7 @@ export type RelayableVoice = {
   owner: Address;
   /** Every wallet of its chain, the owner and each link's delegate: none may receive it again. */
   chain: Address[];
-  /** The carried delegation's domain, which the relay keeps. */
+  /** The carried delegation's domain: the relay's too, unless it is the DAO (`relayDomain`). */
   domainId: Hex;
   /** The cap per quest the wallet carries: the lowest of its chain. */
   cap: bigint;
@@ -119,15 +121,22 @@ function loops(voice: RelayableVoice, delegate: Address): boolean {
  * owner or into its chain) or whose cap rounds to zero at a share is skipped
  * whole, with its reason (ADR 0018): anyone can publish such a voice, so it
  * must not block the rest.
+ *
+ * A voice given on the DAO is passed on for the quests: its new relays are
+ * signed on them, and a live one is kept on either, since one on the DAO,
+ * signed by other means, keeps working (ADRs 0155, 0193). `levels` tells the
+ * DAO from the other domains.
  */
 export function planRelayChanges<R extends LiveRelay>({
   voices,
   shares,
   live,
+  levels,
 }: {
   voices: readonly RelayableVoice[];
   shares: readonly DelegateShare[];
   live: readonly R[];
+  levels: DomainLevels;
 }): RelayChanges<R> {
   const kept = new Set<string>();
   const sign: RelayToSign[] = [];
@@ -147,6 +156,8 @@ export function planRelayChanges<R extends LiveRelay>({
     const keptHere: string[] = [];
     const signHere: RelayToSign[] = [];
     let tooSmall: Address | null = null;
+    const domainId = relayDomain(levels, voice.domainId);
+    const domains = [domainId.toLowerCase(), voice.domainId.toLowerCase()];
     for (const { delegate, percent } of shares) {
       // a relay is signed at exactly capOf(voice cap, share): any other cap is a changed share (PR #21 review, finding 9)
       const same = live.find(
@@ -155,7 +166,7 @@ export function planRelayChanges<R extends LiveRelay>({
           !keptHere.includes(r.hash.toLowerCase()) &&
           r.parent.toLowerCase() === parent &&
           isAddressEqual(r.delegate, delegate) &&
-          r.domainId.toLowerCase() === voice.domainId.toLowerCase() &&
+          domains.includes(r.domainId.toLowerCase()) &&
           r.cap === capOf(voice.cap, percent),
       );
       if (same) {
@@ -170,7 +181,7 @@ export function planRelayChanges<R extends LiveRelay>({
       signHere.push({
         parent: voice.hash,
         delegate: getAddress(delegate),
-        domainId: voice.domainId,
+        domainId,
         cap,
       });
     }
@@ -237,12 +248,15 @@ export function planSave<T extends CurrentDelegation, R extends LiveRelay>({
   current,
   voices,
   relays,
+  levels,
 }: {
   total: bigint;
   rows: readonly DelegateRow[];
   current: readonly T[];
   voices: readonly RelayableVoice[];
   relays: readonly R[];
+  /** The deployment's levels: no relay is signed on the DAO (`planRelayChanges`). */
+  levels: DomainLevels;
 }): SavePlan<T, R> {
   const own = planDelegateChanges({ total, rows, current });
   if (own.kind === "invalid") return own;
@@ -250,6 +264,7 @@ export function planSave<T extends CurrentDelegation, R extends LiveRelay>({
     voices,
     shares: sharesByDelegate(rows),
     live: relays,
+    levels,
   });
   const revokeOp = own.revoke.length > 0 ? 1 : 0;
   const signed = own.sign.length + passed.sign.length;

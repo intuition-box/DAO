@@ -9,7 +9,7 @@ import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
  * EntryPoint, HybridDeleGator and MultiSigDeleGator. ADRs 0036-0039, 0051,
  * 0054, 0055 and 0057 for D; ADRs 0041, 0044 and 0047 for E.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8575 --fork-block-number 9950000
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8575 --fork-block-number 10630000
  *   FORK_RPC_URL=http://127.0.0.1:8575 bunx vitest run scenarios-keys.fork
  *
  * FORK_GAS_REPORT=<path> writes the gas each landed user operation used as JSON.
@@ -52,6 +52,7 @@ import { INTUITION_NETWORKS, intuitionTestnet } from "../intuition/network";
 import { matchDelegatedCasts } from "../quests/resolution";
 import { readDelegationEvents } from "../quests/resolution-reads";
 import type { GraphqlRequest, ScheduleCandidate } from "../quests/schedule";
+import { scheduleOnFork } from "../test/fork-schedule";
 import * as world from "../test/manager-world";
 import {
   buildAddSignerUserOp,
@@ -80,6 +81,7 @@ import {
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
+import { readVotePath } from "./domain-tree";
 import { planFollow, runFollow } from "./follow";
 import { FRAMEWORK } from "./framework";
 import { deriveManagers } from "./manager-attribution";
@@ -122,7 +124,7 @@ import {
 } from "./published-delegations";
 import {
   decodeEnforcerTerms,
-  encodeLinkedTerms,
+  encodeTreeTerms,
   readEntryWitness,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -157,9 +159,10 @@ const SLIPPAGE_BPS = 100n;
 
 /**
  * Quests of the collection and their entry A's `(entry, best of, quest)` term
- * id, from 13579's indexer on 2026-12-08; the schedule atoms are held by the
- * enforcer's admin 0x0478…0F74. Both open to delegates from 2026-12-05 00:00
- * to 2026-12-10 23:59:59 UTC.
+ * id, from 13579's indexer on 2026-12-08. The enforcer's admin 0x0478…0F74
+ * scheduled them, then withdrew the schedules at block 9953419: the suite
+ * schedules them again on its fork, and files them under the quests. Both open
+ * to delegates from 2026-12-05 00:00 to 2026-12-10 23:59:59 UTC.
  */
 const QUESTS = {
   E2E: {
@@ -175,6 +178,13 @@ const QUESTS = {
 } as const satisfies Record<string, Quest>;
 type Quest = { id: Hex; entryA: Hex };
 const SCHEDULE_ADMIN: Address = "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74";
+
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
+const votePathOf = (
+  client: PublicClient,
+  config: QuestVoteEnforcerConfig,
+  questId: Hex,
+) => readVotePath(client, { config, questId, admins: [SCHEDULE_ADMIN] });
 const STARTS_ON = "1796169600";
 const ENDS_ON = "1797033599";
 /** 2026-12-06 23:33 UTC: inside both quests' delegation windows; the fork's clock is set here (`evm_setTime`). */
@@ -245,7 +255,6 @@ describe.skipIf(!RPC)(
     let client: PublicClient;
     let anvil: ReturnType<typeof createTestClient>;
     let config: QuestVoteEnforcerConfig;
-    let deployBlock: bigint;
     let startBlock: bigint;
     let window: DelegationWindow & { kind: "scheduled" };
     let curveId: bigint;
@@ -389,7 +398,6 @@ describe.skipIf(!RPC)(
       client,
       keys,
       links,
-      fromBlock: deployBlock,
     });
 
     /** Runs `planSetup`'s steps as the app does, for `wallet` (a fresh one by default). */
@@ -524,6 +532,7 @@ describe.skipIf(!RPC)(
         slippageBps: SLIPPAGE_BPS,
         deposits: [{ termId: quest.entryA, assets: VOTE }],
         questId: quest.id,
+        votePath: await votePathOf(client, config, quest.id),
         entryOf: await entryOf([quest.entryA]),
         window,
         now: await now(),
@@ -576,6 +585,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([quest.entryA]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,
@@ -615,6 +625,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([quest.entryA]),
         },
       });
@@ -693,7 +704,15 @@ describe.skipIf(!RPC)(
       if (deployment.kind !== "deployed")
         throw new Error(`No QuestVoteEnforcer on 13579: ${deployment.kind}`);
       config = deployment.config;
-      deployBlock = deployment.deployBlock;
+      for (const quest of Object.values(QUESTS))
+        await scheduleOnFork(client, anvil, {
+          transport: transport(),
+          config,
+          admin: SCHEDULE_ADMIN,
+          questId: quest.id,
+          startsOn: STARTS_ON,
+          endsOn: ENDS_ON,
+        });
       startBlock = await client.getBlockNumber();
       ({ defaultCurveId: curveId } = await client.readContract({
         address: config.multivault,
@@ -816,6 +835,7 @@ describe.skipIf(!RPC)(
       const ownInput = {
         wallet: m.address,
         questId: quest.id,
+        votePath: await votePathOf(client, config, quest.id),
         entryOf: await entryOf([quest.entryA]),
         slippageBps: SLIPPAGE_BPS,
         entries: [{ termId: quest.entryA, side: "for" as const, amount: VOTE }],
@@ -1290,6 +1310,7 @@ describe.skipIf(!RPC)(
         {
           wallet: m.address,
           questId: QUESTS.E2E.id,
+          votePath: await votePathOf(client, config, QUESTS.E2E.id),
           entryOf: await entryOf([QUESTS.E2E.entryA]),
           slippageBps: SLIPPAGE_BPS,
           entries: [{ termId: QUESTS.E2E.entryA, side: "for", amount: VOTE }],
@@ -1404,7 +1425,7 @@ describe.skipIf(!RPC)(
           caveats: [
             {
               ...honest.caveats[0],
-              terms: encodeLinkedTerms({ ...terms, wallet: z.address }),
+              terms: encodeTreeTerms({ ...terms, wallet: z.address }),
             },
           ],
         },
@@ -1717,6 +1738,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([quest.entryA]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,

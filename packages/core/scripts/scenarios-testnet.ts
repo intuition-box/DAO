@@ -56,6 +56,8 @@ import {
   parseEther,
   slice,
   toHex,
+  zeroAddress,
+  zeroHash,
   type Address,
   type Hex,
 } from "viem";
@@ -105,6 +107,7 @@ import {
   removeSignerCallData,
   type DelegationAccount,
 } from "../src/delegation/delegation-account";
+import { maxDepthFor } from "../src/delegation/delegation-domain";
 import {
   buildDelegation,
   buildRelay,
@@ -166,7 +169,7 @@ import {
 import { askPublisher, askUnpublish } from "../src/delegation/publisher-client";
 import {
   decodeEnforcerTerms,
-  encodeLinkedTerms,
+  encodeTreeTerms,
   readUsedFlags,
 } from "../src/delegation/quest-vote-enforcer";
 import {
@@ -212,6 +215,7 @@ import {
   DrySkip,
   RPC,
   SLIPPAGE_BPS,
+  appFetch,
   assertTestnet,
   cliFlags,
   client,
@@ -253,6 +257,9 @@ const LINK_CAP = parseEther("0.005");
 /** The fixed call gas of a redemption: 500,000 plus 1,000,000 per chain (ADR 0046, `vote.ts`). */
 const REDEEM_BASE_GAS = 500_000n;
 const GAS_PER_CHAIN = 1_000_000n;
+/** On top of it: each link of a chain past the third, and each entry of a voice past the first (ADR 0190). */
+const GAS_PER_LINK = 200_000n;
+const GAS_PER_ENTRY = 110_000n;
 
 /**
  * Quests and entries, `(entry, best of, quest)` term ids from 13579's indexer
@@ -624,6 +631,7 @@ const plan = async (
     slippageBps: SLIPPAGE_BPS,
     deposits: split,
     questId: q.id,
+    votePath: q.votePath,
     entryOf: q.entryOf,
     window: q.window,
     now: await now(),
@@ -647,6 +655,7 @@ const forcedCall = (
     quest: {
       config,
       questId: q.id,
+      votePath: q.votePath,
       entryOf: q.entryOf,
       startsOn: q.window.startsOn,
       endsOn: q.window.endsOn,
@@ -670,7 +679,12 @@ const ownCall = (
         deposits: [{ termId, assets: VOTE, minShares: 0n }],
       },
     ],
-    quest: { config, questId: q.id, entryOf: q.entryOf },
+    quest: {
+      config,
+      questId: q.id,
+      entryOf: q.entryOf,
+      votePath: q.votePath,
+    },
   });
 
 /** The DA of `redeemer` runs `call` through `key`: simulated first; a refusal sends nothing. */
@@ -854,6 +868,7 @@ async function ownVote(
     {
       wallet: m.wallet,
       questId: q.id,
+      votePath: q.votePath,
       entryOf: q.entryOf,
       slippageBps: SLIPPAGE_BPS,
       entries,
@@ -1144,7 +1159,6 @@ async function setUp(
     client,
     keys,
     links,
-    fromBlock: deployBlock,
   };
   const amounts = { budget: parseEther("0.01"), float: FLOAT };
   const planned = planSetup(
@@ -1274,29 +1288,6 @@ async function withdrawBudget(
 const lower = (h: string) => h.toLowerCase();
 
 /**
- * The browser's `fetch` of the app's relative routes, sent to the app served
- * locally against 13579 (`--app`) with the wallet cookie the browser sets on
- * connect (`bp-wallet`).
- */
-function appFetch(wallet: Address): typeof fetch {
-  const base = APP_URL;
-  if (!base)
-    throw new Error(
-      "--app=<the app served locally against 13579> is required for the R steps",
-    );
-  const call = (input: RequestInfo | URL, init?: RequestInit) =>
-    fetch(new URL(input instanceof Request ? input.url : input, base), {
-      ...init,
-      headers: {
-        ...Object.fromEntries(new Headers(init?.headers)),
-        cookie: `bp-wallet=${wallet}`,
-      },
-    });
-  // the publisher client only calls it, never `fetch.preconnect`
-  return call as typeof fetch;
-}
-
-/**
  * The hooks' order (ADR 0027): the Quest publisher first when the manifest
  * names one. The local app runs without QUEST_PUBLISHER_WALLET, so it must
  * answer `unavailable`: the signer's wallet then publishes.
@@ -1309,7 +1300,7 @@ async function askPublisherFirst(
     note("the manifest names no publisher: the wallet publishes");
     return;
   }
-  const asked = await askPublisher(publication, appFetch(by.wallet));
+  const asked = await askPublisher(publication, appFetch(APP_URL, by.wallet));
   assert(
     `wallet ${by.n}: askPublisher (payload v2, ${publication.kind}) answers unavailable (no QUEST_PUBLISHER_WALLET): the wallet publishes`,
     asked.kind === "unavailable",
@@ -1368,7 +1359,14 @@ async function saveDelegates(
   label: string,
   stopAfter?: number,
 ): Promise<SaveRun> {
-  const planned = planSave({ total, rows, current, voices: [], relays: [] });
+  const planned = planSave({
+    total,
+    rows,
+    current,
+    voices: [],
+    relays: [],
+    levels: config,
+  });
   if (planned.kind === "invalid") throw new Error(planned.reason);
   const edges = await delegationEdgesThroughManager(published);
   for (const { delegate } of planned.sign)
@@ -1396,7 +1394,7 @@ async function saveDelegates(
       }
       askUnpublish(
         planned.revoke.map((d) => d.tripleId),
-        appFetch(m.wallet),
+        appFetch(APP_URL, m.wallet),
       );
       saved.done += 1;
     }
@@ -1682,7 +1680,7 @@ async function main(): Promise<void> {
 
   await step(
     "B1",
-    "depth: Max → D1 → … → D5; each depth votes (fresh first link each), gas per depth within the per-chain limit",
+    "depth: Max → D1 → … → D5; each depth votes (fresh first link each), gas per depth within its call gas",
     async () => {
       const owner = M(6);
       const ds = DEPTH.map(M);
@@ -1696,8 +1694,11 @@ async function main(): Promise<void> {
         const line = state.gas.find((g) => g.hash === hash);
         if (!line) throw new Error("No gas line");
         assert(
-          `${label}: call limit 500,000 + 1,000,000`,
-          BigInt(line.callLimit) === REDEEM_BASE_GAS + GAS_PER_CHAIN,
+          `${label}: call limit 500,000 + 1,000,000, and 200,000 per link past the third`,
+          BigInt(line.callLimit) ===
+            REDEEM_BASE_GAS +
+              GAS_PER_CHAIN +
+              GAS_PER_LINK * BigInt(Math.max(0, k - 1)),
           line.callLimit,
         );
         used.push(BigInt(line.callUsed));
@@ -1726,9 +1727,10 @@ async function main(): Promise<void> {
       assert("two casts", both.planned.casts.length === 2);
       const line = state.gas.find((g) => g.hash === both.hash);
       assert(
-        "call limit 500,000 + 2 × 1,000,000",
+        "call limit 500,000 + 2 × (1,000,000 + 3 × 200,000)",
         !!line &&
-          BigInt(line.callLimit) === REDEEM_BASE_GAS + 2n * GAS_PER_CHAIN,
+          BigInt(line.callLimit) ===
+            REDEEM_BASE_GAS + 2n * (GAS_PER_CHAIN + 3n * GAS_PER_LINK),
         line?.callLimit,
       );
     },
@@ -1799,6 +1801,7 @@ async function main(): Promise<void> {
         {
           wallet: carrier.wallet,
           questId: Z.id,
+          votePath: Z.votePath,
           entryOf: Z.entryOf,
           slippageBps: SLIPPAGE_BPS,
           ownEntries: terms.map((termId) => ({
@@ -1821,8 +1824,9 @@ async function main(): Promise<void> {
         json(planned.carried.notCast),
       );
       assert(
-        "call gas 500,000 + 4 × 1,000,000",
-        planned.call.callGasLimit === REDEEM_BASE_GAS + 4n * GAS_PER_CHAIN,
+        "call gas 500,000 + 4 × (1,000,000 + 110,000): four chains on two entries each",
+        planned.call.callGasLimit ===
+          REDEEM_BASE_GAS + 4n * (GAS_PER_CHAIN + GAS_PER_ENTRY),
       );
       const before = await Promise.all(
         owners.map((o) =>
@@ -2254,7 +2258,7 @@ async function main(): Promise<void> {
           chain,
           Z,
           "out-of-domain",
-          `QuestNotInDomain(${Z.id}, ${Y.id})`,
+          `DomainNotOnPath(${Y.id})`,
           { termId: at(Z, 2) },
         );
       const scoped = await delegate(max, saulo, { domainId: Y.id });
@@ -2308,12 +2312,14 @@ async function main(): Promise<void> {
             isAddressEqual(c.enforcer, config.enforcer)
               ? {
                   ...c,
-                  terms: encodeLinkedTerms({
+                  terms: encodeTreeTerms({
                     wallet: max.wallet,
                     domainId: config.collectionId,
                     capPerQuest: 3n * VOTE,
-                    manager: "0x0000000000000000000000000000000000000000",
-                    delegateLink: `0x${"00".repeat(32)}`,
+                    manager: zeroAddress,
+                    delegateLink: zeroHash,
+                    maxDepth: maxDepthFor(config, config.collectionId),
+                    snapshotRoot: zeroHash,
                   }),
                 }
               : c,
@@ -2475,6 +2481,7 @@ async function main(): Promise<void> {
           {
             wallet: max.wallet,
             questId: IMPL.id,
+            votePath: IMPL.votePath,
             entryOf: IMPL.entryOf,
             slippageBps: SLIPPAGE_BPS,
             entries: [{ termId: at(IMPL, 4), side: "for", amount: vote }],
@@ -2621,6 +2628,7 @@ async function main(): Promise<void> {
         {
           wallet: max.wallet,
           questId: Z.id,
+          votePath: Z.votePath,
           entryOf: Z.entryOf,
           slippageBps: SLIPPAGE_BPS,
           entries: [
@@ -2830,6 +2838,7 @@ async function main(): Promise<void> {
         {
           wallet: w9.wallet,
           questId: IMPL.id,
+          votePath: IMPL.votePath,
           entryOf: IMPL.entryOf,
           slippageBps: SLIPPAGE_BPS,
           entries: [{ termId: at(IMPL, 5), side: "for", amount: VOTE }],
@@ -3260,10 +3269,7 @@ async function main(): Promise<void> {
           detected.kind,
         );
         const setup = planSetup(
-          await readSetupState(
-            { config, client, keys, links, fromBlock: deployBlock },
-            m.wallet,
-          ),
+          await readSetupState({ config, client, keys, links }, m.wallet),
           DEFAULT_SETUP_OPTIONS,
         );
         assert(
@@ -3433,10 +3439,7 @@ async function main(): Promise<void> {
           active.kind,
         );
         const setup = planSetup(
-          await readSetupState(
-            { config, client, keys, links, fromBlock: deployBlock },
-            m.wallet,
-          ),
+          await readSetupState({ config, client, keys, links }, m.wallet),
           DEFAULT_SETUP_OPTIONS,
         );
         assert(
@@ -3459,6 +3462,7 @@ async function main(): Promise<void> {
           {
             wallet: m.wallet,
             questId: IMPL.id,
+            votePath: IMPL.votePath,
             entryOf: IMPL.entryOf,
             slippageBps: SLIPPAGE_BPS,
             entries: [{ termId: at(IMPL, 6), side: "for", amount: VOTE }],
@@ -3604,7 +3608,7 @@ async function main(): Promise<void> {
           caveats: [
             {
               ...honest.caveats[0],
-              terms: encodeLinkedTerms({ ...terms, wallet: zet.wallet }),
+              terms: encodeTreeTerms({ ...terms, wallet: zet.wallet }),
             },
           ],
         },
@@ -3991,6 +3995,7 @@ async function main(): Promise<void> {
         quest: {
           config,
           questId: Y.id,
+          votePath: Y.votePath,
           entryOf: Y.entryOf,
           startsOn: Y.window.startsOn,
           endsOn: Y.window.endsOn,
@@ -4076,7 +4081,6 @@ async function main(): Promise<void> {
             wallet: max.wallet,
             votingAccount: max.va,
             multivault: config.multivault,
-            fromBlock: deployBlock,
           })
         ).approval;
       assert(
@@ -4276,7 +4280,14 @@ async function main(): Promise<void> {
         { delegate: b.wallet, percent: 50, domainId: every },
         { delegate: c.wallet, percent: 50, domainId: every },
       ];
-      const whole = planSave({ total, rows, current, voices: [], relays: [] });
+      const whole = planSave({
+        total,
+        rows,
+        current,
+        voices: [],
+        relays: [],
+        levels: config,
+      });
       assert(
         "the edit plans one revocation and two signatures",
         whole.kind === "ok" &&
@@ -4334,6 +4345,7 @@ async function main(): Promise<void> {
         current: after,
         voices: [],
         relays: [],
+        levels: config,
       });
       assert(
         "left: one signature (wallet 7), no revocation, no relay",

@@ -6,6 +6,7 @@ import {
   getAddress,
   hexToBigInt,
   parseEther,
+  size,
   zeroAddress,
   zeroHash,
   type Address,
@@ -13,13 +14,17 @@ import {
 } from "viem";
 import { describe, expect, it } from "vitest";
 
+import { olderTerms } from "../test/older-terms";
 import { deriveDelegationAccount } from "./delegation-account";
 import {
   buildDelegation,
   buildRelay,
+  DELEGATION_LIFETIME,
+  delegationEndsAt,
   delegationTerms,
   expiryCaveat,
   expiryOf,
+  hasEnded,
   validAfterOf,
 } from "./delegations";
 import { FRAMEWORK } from "./framework";
@@ -32,9 +37,8 @@ import {
 } from "./manager-link";
 import {
   decodeEnforcerTerms,
-  encodeLinkedTerms,
-  encodeQuestVoteTerms,
-  LINKED_TERMS_LENGTH,
+  encodeTreeTerms,
+  TREE_TERMS_LENGTH,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
 import { deriveVotingAccount } from "./voting-account";
@@ -123,16 +127,18 @@ describe('buildDelegation: the owner’s delegation account to the delegate’s 
     ]);
   });
 
-  it("signs 160-byte QuestVoteEnforcer terms: the owner’s wallet, the domain, the cap, no manager, the delegate’s link", () => {
+  it("signs the 224-byte QuestVoteEnforcer terms: the owner’s wallet, the domain, the cap, no manager, the delegate’s link, the domain’s depth, the live tree (ADRs 0039, 0159, 0168)", () => {
     const d = delegation({ domainId: QUEST, capPerQuest: parseEther("1") });
     expect(d.caveats.map((c) => c.enforcer)).toEqual([CONFIG.enforcer]);
     expect(d.caveats[0].terms).toBe(
-      encodeLinkedTerms({
+      encodeTreeTerms({
         wallet: A,
         domainId: QUEST,
         capPerQuest: parseEther("1"),
         manager: zeroAddress,
         delegateLink: linkHashB,
+        maxDepth: 0n,
+        snapshotRoot: zeroHash,
       }),
     );
     expect(decodeEnforcerTerms(d.caveats[0].terms)?.kind).toBe("linked");
@@ -142,12 +148,14 @@ describe('buildDelegation: the owner’s delegation account to the delegate’s 
   it("signs a delegation on the DAO in the same terms, the DAO’s id as its domain (ADR 0112)", () => {
     const d = delegation({ config: WITH_DAO, domainId: DAO });
     expect(d.caveats[0].terms).toBe(
-      encodeLinkedTerms({
+      encodeTreeTerms({
         wallet: A,
         domainId: DAO,
         capPerQuest: TWO,
         manager: zeroAddress,
         delegateLink: linkHashB,
+        maxDepth: 8n,
+        snapshotRoot: zeroHash,
       }),
     );
   });
@@ -255,10 +263,14 @@ describe('buildDelegation: the owner’s delegation account to the delegate’s 
       caveats: [
         {
           ...linkA.caveats[0],
-          terms: encodeQuestVoteTerms({
+          terms: encodeTreeTerms({
             wallet: A,
             domainId: CONFIG.collectionId,
             capPerQuest: TWO,
+            manager: zeroAddress,
+            delegateLink: zeroHash,
+            maxDepth: 8n,
+            snapshotRoot: zeroHash,
           }),
         },
       ],
@@ -267,6 +279,108 @@ describe('buildDelegation: the owner’s delegation account to the delegate’s 
     expect(() =>
       delegation({ managerLink: { ...linkA, delegate: dmB.address } }),
     ).toThrow(/manager link/);
+  });
+});
+
+/** A's manager link on the DAO at depth 8 (ADRs 0152, 0159). */
+const daoLinkA = await buildManagerLink({
+  config: WITH_DAO,
+  wallet: A,
+  capPerQuest: TWO,
+  manager: dmA,
+});
+
+describe("the end of a delegation or a relay the app signs (ADR 0205)", () => {
+  it("is a year after its signature: 365 days of the chain's clock", () => {
+    expect(DELEGATION_LIFETIME).toBe(31_536_000n);
+    expect(delegationEndsAt(SIGNED)).toBe(SIGNED + 31_536_000n);
+    const d = delegation({ expiresAt: delegationEndsAt(SIGNED) });
+    expect(expiryOf(d)).toBe(SIGNED + 31_536_000n);
+    expect(expiryOf(relay(d, { expiresAt: delegationEndsAt(SIGNED) }))).toBe(
+      SIGNED + 31_536_000n,
+    );
+  });
+
+  it("has ended from its last second on, as TimestampEnforcer refuses it then; one signed with no end never ends", () => {
+    const end = delegationEndsAt(SIGNED);
+    const d = delegation({ expiresAt: end });
+    expect(hasEnded(d, end - 1n)).toBe(false);
+    expect(hasEnded(d, end)).toBe(true);
+    expect(hasEnded(d, end + 1n)).toBe(true);
+    expect(hasEnded(delegation(), end * 2n)).toBe(false);
+  });
+});
+
+describe("the depth a delegation and a relay sign (ADRs 0159, 0168)", () => {
+  const onDao = (domainId: Hex, over: Parameters<typeof delegation>[0] = {}) =>
+    delegation({ config: WITH_DAO, managerLink: daoLinkA, domainId, ...over });
+  const terms = (domainId: Hex, maxDepth: bigint, delegateLink: Hex) =>
+    encodeTreeTerms({
+      wallet: A,
+      domainId,
+      capPerQuest: TWO,
+      manager: zeroAddress,
+      delegateLink,
+      maxDepth,
+      snapshotRoot: zeroHash,
+    });
+
+  it("a delegation on every quest signs depth 8, on one quest depth 0: that quest alone", () => {
+    const d = onDao(CONFIG.collectionId);
+    expect(d.caveats.map((c) => c.enforcer)).toEqual([CONFIG.enforcer]);
+    expect(d.caveats[0].terms).toBe(terms(CONFIG.collectionId, 8n, linkHashB));
+    expect(d.authority).toBe(managerLinkHash(daoLinkA));
+    expect(onDao(QUEST).caveats[0].terms).toBe(terms(QUEST, 0n, linkHashB));
+  });
+
+  it("names a zero delegate link when the delegate has not onboarded, and keeps an expiry", () => {
+    const d = onDao(CONFIG.collectionId, {
+      delegateLink: null,
+      expiresAt: SIGNED + 60n,
+    });
+    expect(d.caveats[0].terms).toBe(terms(CONFIG.collectionId, 8n, zeroHash));
+    expect(expiryOf(d)).toBe(SIGNED + 60n);
+  });
+
+  it("a relay signs the depth of its own domain: kept at 8, narrowed to one quest at 0", () => {
+    const parent = onDao(CONFIG.collectionId);
+    const kept = relay(parent, { config: WITH_DAO });
+    const narrowed = relay(parent, { config: WITH_DAO, domainId: QUEST });
+    const relayed = (domainId: Hex, maxDepth: bigint) =>
+      encodeTreeTerms({
+        wallet: A,
+        domainId,
+        capPerQuest: TWO,
+        manager: zeroAddress,
+        delegateLink: linkHashC,
+        maxDepth,
+        snapshotRoot: zeroHash,
+      });
+    expect(kept.caveats[0].terms).toBe(relayed(CONFIG.collectionId, 8n));
+    expect(narrowed.caveats[0].terms).toBe(relayed(QUEST, 0n));
+  });
+
+  it("signs the depth it is given instead, as the follow does with the old link’s (ADR 0168)", () => {
+    expect(onDao(CONFIG.collectionId, { maxDepth: 5n }).caveats[0].terms).toBe(
+      terms(CONFIG.collectionId, 5n, linkHashB),
+    );
+    const r = relay(onDao(CONFIG.collectionId), {
+      config: WITH_DAO,
+      maxDepth: 3n,
+    });
+    expect(decodeEnforcerTerms(r.caveats[0].terms)?.maxDepth).toBe(3n);
+  });
+
+  it("keeps a given depth of 0 on a wider domain", () => {
+    expect(onDao(CONFIG.collectionId, { maxDepth: 0n }).caveats[0].terms).toBe(
+      terms(CONFIG.collectionId, 0n, linkHashB),
+    );
+  });
+
+  it("refuses a depth past MAX_PATH_HOPS: the enforcer would revert InvalidMaxDepth on every vote", () => {
+    expect(() => onDao(CONFIG.collectionId, { maxDepth: 9n })).toThrow(
+      "A link’s depth is 0 to 8, not 9",
+    );
   });
 });
 
@@ -284,7 +398,7 @@ describe("buildRelay: a carrier’s DA passes a voice on to the next DA (ADR 000
 
   it("keeps the owner’s wallet, the parent’s domain and cap by default, and names the next DA’s link", () => {
     const r = relay(delegation());
-    expect(r.caveats[0].terms.length).toBe(2 + 2 * LINKED_TERMS_LENGTH);
+    expect(size(r.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
     expect(delegationTerms(r, CONFIG)).toEqual({
       wallet: A,
       domainId: CONFIG.collectionId,
@@ -441,60 +555,57 @@ describe("buildRelay: a carrier’s DA passes a voice on to the next DA (ADR 000
 });
 
 describe("delegationTerms", () => {
-  it("returns null on legacy 96-byte terms (ADR 0047)", () => {
-    const legacy = {
-      ...delegation(),
-      caveats: [
-        {
-          enforcer: CONFIG.enforcer,
-          terms: encodeQuestVoteTerms({
-            wallet: A,
-            domainId: QUEST,
-            capPerQuest: TWO,
-          }),
-          args: "0x" as Hex,
-        },
-      ],
-    };
-    expect(delegationTerms(legacy, CONFIG)).toBeNull();
+  /** A delegation whose terms are a layout the enforcer read before v3 (ADR 0186). */
+  const older = (bytes: 96 | 160) => ({
+    ...delegation(),
+    caveats: [
+      {
+        enforcer: CONFIG.enforcer,
+        terms: olderTerms(bytes, {
+          wallet: A,
+          domainId: QUEST,
+          capPerQuest: TWO,
+          delegateLink: linkHashB,
+        }),
+        args: "0x" as Hex,
+      },
+    ],
   });
 
-  it("buildRelay refuses a legacy 96-byte parent (ADR 0047)", () => {
-    const legacy = {
-      ...delegation(),
-      caveats: [
-        {
-          enforcer: CONFIG.enforcer,
-          terms: encodeQuestVoteTerms({
-            wallet: A,
-            domainId: QUEST,
-            capPerQuest: TWO,
-          }),
-          args: "0x" as Hex,
-        },
-      ],
-    };
-    expect(() =>
-      buildRelay({
-        config: CONFIG,
-        parent: legacy,
-        carrierManager: dmB.address,
-        nextManager: dmC.address,
-        delegateLink: null,
-      }),
-    ).toThrow(
-      "The parent carries no QuestVoteEnforcer delegation terms of this deployment",
-    );
-  });
+  it.each([96, 160] as const)(
+    "returns null on %i-byte terms: the enforcer reads none (ADR 0196)",
+    (bytes) => {
+      expect(delegationTerms(older(bytes), CONFIG)).toBeNull();
+    },
+  );
 
-  it("reads no delegation terms from a manager link, or from 160-byte terms naming a delegation account", () => {
+  it.each([96, 160] as const)(
+    "buildRelay refuses a parent of %i-byte terms (ADR 0196)",
+    (bytes) => {
+      expect(() =>
+        buildRelay({
+          config: CONFIG,
+          parent: older(bytes),
+          carrierManager: dmB.address,
+          nextManager: dmC.address,
+          delegateLink: null,
+        }),
+      ).toThrow(
+        "The parent carries no QuestVoteEnforcer delegation terms of this deployment",
+      );
+    },
+  );
+
+  it("reads no delegation terms from a manager link, or from terms naming both a delegation account and a delegate link", () => {
     expect(delegationTerms(linkA, CONFIG)).toBeNull();
-    const terms = encodeLinkedTerms({
+    const terms = encodeTreeTerms({
       wallet: A,
       domainId: QUEST,
       capPerQuest: TWO,
       manager: dmA.address,
       delegateLink: linkHashB,
+      maxDepth: 0n,
+      snapshotRoot: zeroHash,
     });
     expect(
       delegationTerms(

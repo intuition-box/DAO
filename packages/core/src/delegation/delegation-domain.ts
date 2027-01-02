@@ -1,6 +1,11 @@
 import type { Hex } from "viem";
 
-import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import {
+  MAX_PATH_HOPS,
+  type DomainPath,
+  type EnforcerTerms,
+  type QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 
 /**
  * A delegation's domain (spec/CONTEXT.md "Domain", ADRs 0031, 0112), as
@@ -36,16 +41,19 @@ function depthOf({ daoId, collectionId }: DomainLevels, domainId: Hex): number {
 }
 
 /**
- * Whether a link on `domainId` covers `questId`: the domain is the DAO, the
- * collection or the quest itself, as the enforcer's `_validateDomain` decides
- * once the quest is in the collection.
+ * Whether a link on `domainId`, signed at `maxDepth`, reaches `questId`: its
+ * domain is the quest or lies on the vote's path, at most `maxDepth` levels
+ * above it, as the enforcer's `_depthOf` counts (ADR 0153). A link past it
+ * reverts `SessionTooDeep`, and with it every other voice of the same call,
+ * so the vote's plan leaves its voice out (ADR 0194).
  */
-export function coversQuest(
-  levels: DomainLevels,
-  domainId: Hex,
+export function reachesQuest(
+  { domainId, maxDepth }: Pick<EnforcerTerms, "domainId" | "maxDepth">,
   questId: Hex,
+  { path }: DomainPath,
 ): boolean {
-  return depthOf(levels, domainId) < QUEST_DEPTH || same(domainId, questId);
+  const levels = [questId, ...path].findIndex((id) => same(id, domainId));
+  return levels >= 0 && BigInt(levels) <= maxDepth;
 }
 
 /**
@@ -64,4 +72,26 @@ export function keepsOrNarrows(
     same(parentId, domainId) ||
     depthOf(levels, domainId) > depthOf(levels, parentId)
   );
+}
+
+/**
+ * The depth the app signs on a link on `domainId`, until members choose one
+ * (ADR 0159): `MAX_PATH_HOPS` on the DAO and on the collection, so a link on
+ * every quest also reaches what is filed under the quests, and 0 on one
+ * quest, that quest alone.
+ */
+export function maxDepthFor(levels: DomainLevels, domainId: Hex): bigint {
+  return depthOf(levels, domainId) === QUEST_DEPTH ? 0n : BigInt(MAX_PATH_HOPS);
+}
+
+/**
+ * The domain a relay of a voice on `domainId` is signed on: the voice's own,
+ * or the quests when the voice was given on the DAO. The app never signs a
+ * delegation or a relay on the DAO (ADR 0155), and the quests are the one
+ * domain under it the app delegates on (ADR 0193).
+ */
+export function relayDomain(levels: DomainLevels, domainId: Hex): Hex {
+  return depthOf(levels, domainId) === DAO_DEPTH
+    ? levels.collectionId
+    : domainId;
 }

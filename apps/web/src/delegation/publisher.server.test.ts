@@ -1,4 +1,9 @@
 import {
+  delegationEndsAt,
+  expiryOf,
+} from "@intuition-box/core/delegation/delegations";
+import {
+  decodeManagerPublication,
   encodeManagerPublication,
   type ManagerPublication,
 } from "@intuition-box/core/delegation/publication";
@@ -57,6 +62,10 @@ const state = vi.hoisted(() => ({
   sent: [] as string[],
   pinned: [] as string[],
   owsAddress: "0x0bCA5Bd498d089e4585c6e2D02dD73AAaE28A234",
+  /** The derivation path the OWS vault gives the wallet's EVM account. */
+  owsPath: "m/44'/60'/0'/0/0",
+  /** The HD index each `signAndSend` was given, in order. */
+  signedAt: [] as (number | null | undefined)[],
   /** The publisher's shares per triple id (lowercase). */
   shares: {} as Record<string, bigint>,
 }));
@@ -96,10 +105,23 @@ vi.mock("node:module", () => ({
     getWallet: () => ({
       id: "w",
       name: "publisher",
-      accounts: [{ chainId: "eip155:13579", address: state.owsAddress }],
+      accounts: [
+        {
+          chainId: "eip155:13579",
+          address: state.owsAddress,
+          derivationPath: state.owsPath,
+        },
+      ],
     }),
-    signAndSend: (_wallet: string, _chain: string, txHex: string) => {
+    signAndSend: (
+      _wallet: string,
+      _chain: string,
+      txHex: string,
+      _passphrase?: string | null,
+      index?: number | null,
+    ) => {
       state.sent.push(txHex);
+      state.signedAt.push(index);
       return { txHash: keccak256(txHex as Hex) }; // the serialized transaction is hex
     },
   }),
@@ -152,7 +174,11 @@ function chain(
         case "isTermCreated":
           return existing.includes(args[0] as Hex); // the term id
         case "previewAtomCreate":
+          return [0n, 0n, 0n];
         case "previewTripleCreate":
+          // The deployed MultiVault takes the triple's three atoms and the
+          // assets, and reverts on the old (termId, assets) form.
+          if (args.length !== 4) throw new Error("execution reverted");
           return [0n, 0n, 0n];
         case "getShares":
           return state.shares[(args[1] as Hex).toLowerCase()] ?? 0n; // the term id
@@ -251,6 +277,8 @@ beforeEach(() => {
   state.sent = [];
   state.pinned = [];
   state.owsAddress = world.PUBLISHER;
+  state.owsPath = "m/44'/60'/0'/0/0";
+  state.signedAt = [];
   state.shares = {};
 });
 afterEach(() => {
@@ -410,6 +438,40 @@ describe("publishThroughManager: a delegation or relay", () => {
     }
   });
 
+  it("publishes a delegation and a relay that each end a year after they are signed, and pins each end as signed (ADR 0205)", async () => {
+    const end = delegationEndsAt(1_800_000_000n);
+    const given = await world.delegate(a, b, { expiresAt: end });
+    setup({ rows: [linkRow(a)] });
+    const first = await publishThroughManager(
+      payload(world.publication("delegation", a, b, given)),
+      a.wallet,
+    );
+    if (!first.ok) throw new Error(first.message);
+    // signed an hour later, the relay ends an hour after the voice it passes on
+    const relayEnd = delegationEndsAt(1_800_003_600n);
+    const passed = await world.relay(b, given, c, { expiresAt: relayEnd });
+    setup({
+      rows: [
+        linkRow(a),
+        world.row(world.publication("delegation", a, b, given), {
+          creator: world.PUBLISHER,
+          holders: [world.PUBLISHER],
+        }),
+      ],
+    });
+    const second = await publishThroughManager(
+      payload(world.publication("relay", b, c, passed)),
+      b.wallet,
+    );
+    if (!second.ok) throw new Error(second.message);
+    expect(
+      state.pinned.map((description) => {
+        const pinned = decodeManagerPublication(description);
+        return pinned && expiryOf(pinned.delegation);
+      }),
+    ).toEqual([end, relayEnd]);
+  });
+
   it("refuses a version-1 payload as unreadable (ADR 0047), and anything else that is not a v2 payload", async () => {
     setup({ rows: [linkRow(a)] });
     const v1 = JSON.stringify({
@@ -524,6 +586,37 @@ describe("publishThroughManager: unavailable is not a refusal (ADR 0027)", () =>
     await expect(
       publishThroughManager(payload(linkOf(a)), a.wallet),
     ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("throws a 503 PublisherError, and sends nothing, when the wallet’s derivation path ends in no plain index", async () => {
+    setup();
+    state.owsPath = "m/44'/60'/0'/0/0'";
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(
+      publishThroughManager(payload(linkOf(a)), a.wallet),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(state.sent).toEqual([]);
+  });
+});
+
+describe("publishThroughManager: the OWS wallet signs at its own HD index", () => {
+  // wallets can share one seed, and OWS signs at index 0 unless told
+  it("passes the last segment of its EVM derivation path to every transaction", async () => {
+    setup();
+    state.owsPath = "m/44'/60'/0'/0/10";
+    const outcome = await publishThroughManager(payload(linkOf(a)), a.wallet);
+    if (!outcome.ok) throw new Error(outcome.message);
+    expect(state.sent.length).toBeGreaterThan(0);
+    expect(state.signedAt).toEqual(state.sent.map(() => 10));
+  });
+
+  it("signs at index 0 for a wallet imported from a private key, whose derivation path is empty (ADR 0027)", async () => {
+    setup();
+    state.owsPath = "";
+    const outcome = await publishThroughManager(payload(linkOf(a)), a.wallet);
+    if (!outcome.ok) throw new Error(outcome.message);
+    expect(state.sent.length).toBeGreaterThan(0);
+    expect(state.signedAt).toEqual(state.sent.map(() => 0));
   });
 });
 

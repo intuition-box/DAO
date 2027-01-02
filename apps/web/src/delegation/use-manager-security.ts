@@ -1,6 +1,9 @@
 import { useCallback } from "react";
 
-import { activeManager } from "@intuition-box/core/delegation/active-manager";
+import {
+  activeManager,
+  liveLinksOf,
+} from "@intuition-box/core/delegation/active-manager";
 import { delegationTerms } from "@intuition-box/core/delegation/delegations";
 import {
   loadManagerKey,
@@ -28,12 +31,13 @@ import {
 } from "@intuition-box/core/delegation/publication";
 import { listSignedByThroughManager } from "@intuition-box/core/delegation/published-delegations";
 import { askPublisher } from "@intuition-box/core/delegation/publisher-client";
-import { revokeManagerLink } from "@intuition-box/core/delegation/revocation";
+import { revokeManagerLinks } from "@intuition-box/core/delegation/revocation";
 import { failedCall } from "@intuition-box/core/delegation/vote";
 import { useQuery } from "@tanstack/react-query";
 import type { Address, Hex } from "viem";
 
 import { hashDataToIPFS } from "@/intuition/ipfs-utils";
+import logger from "@/lib/logger";
 
 import {
   DELEGATION_CHAIN_ID,
@@ -80,8 +84,10 @@ export type SecurityView = {
    * says whether that is worth doing. Empty while the delegation account is not deployed.
    */
   keys: KeyWithGas[];
-  /** A live manager link, or several: "revoke everything" has something to revoke. */
+  /** A live link the wallet signed from its voting account, or several: "revoke everything" has something to revoke (ADR 0197). */
   revocable: boolean;
+  /** One of them is not a link the app accepts: signed for an earlier version of the app, it still lets its delegates vote (ADR 0197). */
+  hasEarlierLink: boolean;
 };
 
 /** How far back a published delegation counts as recent (ADR 0057). */
@@ -115,6 +121,7 @@ export function useManagerSecurity() {
     scanFrom,
     keys,
     managerLinks,
+    everyManagerLink,
     published,
     ready,
     send,
@@ -128,13 +135,28 @@ export function useManagerSecurity() {
     queryFn: async (): Promise<SecurityView> => {
       if (!wallet || !client || deployment.kind !== "deployed")
         throw new Error("Connect a wallet first");
-      const links = await managerLinks();
+      const [links, every] = await Promise.all([
+        managerLinks(),
+        everyManagerLink(),
+      ]);
       const ctx = { config: deployment.config, client, keys, links };
-      const [recovery, active, stored] = await Promise.all([
+      const [recovery, active, stored, live] = await Promise.all([
         detectRecovery(ctx, wallet),
         activeManager(ctx, wallet),
         loadManagerKey(DELEGATION_CHAIN_ID, wallet, keys),
+        liveLinksOf(
+          { config: deployment.config, client, links: every },
+          wallet,
+        ),
       ]);
+      // the links the app accepts, by their hash
+      const accepted = (
+        active.kind === "linked"
+          ? [active]
+          : active.kind === "ambiguous"
+            ? active.links
+            : []
+      ).map((link) => link.delegateLink.toLowerCase());
       const deployed =
         recovery.kind !== "not-set-up" &&
         recovery.kind !== "ambiguous-manager-link";
@@ -158,7 +180,10 @@ export function useManagerSecurity() {
       return {
         recovery,
         keys: keyList.map((key, index) => ({ ...key, gas: gas[index] })),
-        revocable: active.kind !== "default",
+        revocable: live.length > 0,
+        hasEarlierLink: live.some(
+          (link) => !accepted.includes(link.hash.toLowerCase()),
+        ),
       };
     },
     enabled: !!wallet && !!client && deployment.kind === "deployed",
@@ -166,37 +191,37 @@ export function useManagerSecurity() {
   });
 
   /**
-   * "Revoke everything" (ADRs 0039, 0060): the voting account disables the
-   * manager link, the wallet signing, then sending the operation. Every
-   * delegation the wallet gave and every voice entrusted to it stop.
+   * "Revoke everything" (ADRs 0039, 0060, 0197, 0206): the voting account
+   * disables every live manager link the app finds for the wallet (ADR 0211) in
+   * one operation, the wallet signing, then sending, whatever their number.
+   * Every delegation the wallet gave and every voice entrusted to it stop,
+   * those under a link signed for an earlier version of the app too. The
+   * operation is all or nothing: when it fails, every link is still live.
    */
   const revokeEverything = useCallback(async () => {
     const { wallet: owner, client: c, walletClient } = await ready();
     if (deployment.kind !== "deployed")
       throw new Error("Delegation is not available on this network");
-    const active = await activeManager(
-      { config: deployment.config, client: c, links: await managerLinks() },
+    const links = await liveLinksOf(
+      { config: deployment.config, client: c, links: await everyManagerLink() },
       owner,
     );
-    const links =
-      active.kind === "linked"
-        ? [active.link]
-        : active.kind === "ambiguous"
-          ? active.links.map((l) => l.link)
-          : [];
     if (links.length === 0) throw new Error("No live manager link to revoke");
-    for (const link of links) {
-      const result = await revokeManagerLink(c, {
-        chainId: DELEGATION_CHAIN_ID,
-        link,
-        wallet: walletClient,
-        submitter: await walletSubmitter(),
-      });
-      if (!result.ok) throw new Error(`Revoking failed: ${result.message}`);
-    }
-    await forgetKeptManagerLink(DELEGATION_CHAIN_ID, owner, keys);
+    const result = await revokeManagerLinks(c, {
+      chainId: DELEGATION_CHAIN_ID,
+      links,
+      wallet: walletClient,
+      submitter: await walletSubmitter(),
+    });
+    if (!result.ok) throw new Error(`Revoking failed: ${result.message}`);
+    // every link is disabled already, so the readers drop the kept one: failing
+    // to forget it changes nothing on chain
+    await forgetKeptManagerLink(DELEGATION_CHAIN_ID, owner, keys).catch(
+      (error: unknown) =>
+        logger("Forgetting the revoked manager link failed", error),
+    );
     await refresh();
-  }, [ready, deployment, managerLinks, walletSubmitter, keys, refresh]);
+  }, [ready, deployment, everyManagerLink, walletSubmitter, keys, refresh]);
 
   /**
    * The delegation account's live delegations a key change can void, for the user to tick

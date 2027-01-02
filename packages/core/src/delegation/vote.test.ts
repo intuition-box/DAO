@@ -21,6 +21,7 @@ import {
   parseEther,
   sliceHex,
   hexToBigInt,
+  toHex,
   type Address,
   type Hex,
   type PublicClient,
@@ -28,13 +29,14 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { multivaultV2Abi } from "../intuition/abi";
+import { olderTerms } from "../test/older-terms";
+import { maxDepthFor } from "./delegation-domain";
 import { buildDelegation, buildRelay, expiryCaveat } from "./delegations";
 import { FRAMEWORK } from "./framework";
 import { frameworkCaveats } from "./manager-link";
 import {
-  encodeLinkedTerms,
-  encodeManagerLinkTerms,
   encodeQuestVoteArgs,
+  encodeTreeTerms,
   questVoteEnforcerErrorsAbi,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -42,6 +44,7 @@ import type { SignedDelegation } from "./signing";
 import {
   buildVotesCall,
   chainCap,
+  isManagerLink,
   isOwnVote,
   percentOf,
   preflightCall,
@@ -174,12 +177,17 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
   const ADMIN: Address = "0x9999999999999999999999999999999999999999";
   const startsOn = { timestamp: "1796688000", admin: ADMIN };
   const endsOn = { timestamp: "1797292799", admin: ADMIN };
+  const votePath = {
+    path: [CONFIG.collectionId, `0x${"da".repeat(32)}` as const],
+    hopAdmins: [ADMIN, ADMIN],
+  };
   const quest = {
     config: CONFIG,
     questId: QUEST,
     entryOf: (termId: Hex) => ENTRY[termId],
     startsOn,
     endsOn,
+    votePath,
   };
 
   const A = getAddress("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
@@ -206,11 +214,14 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
         caveats: [
           {
             enforcer: CONFIG.enforcer,
-            terms: encodeManagerLinkTerms({
+            terms: encodeTreeTerms({
               wallet: owner,
               domainId: CONFIG.collectionId,
               capPerQuest: parseEther("100"),
               manager,
+              delegateLink: zeroHash,
+              maxDepth: maxDepthFor(CONFIG, CONFIG.collectionId),
+              snapshotRoot: zeroHash,
             }),
             args: "0x",
           },
@@ -286,6 +297,7 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
       entryIds: termIds.map((t) => ENTRY[t]),
       startsOn,
       endsOn,
+      votePath,
     });
 
   it("sends every voice in one redeemDelegations, each chain leaf to root", () => {
@@ -323,7 +335,7 @@ describe("buildVotesCall: one chain per voice the delegate carries (ADRs 0005, 0
     ]);
   });
 
-  it("hands QuestVoteEnforcer on every link the quest, the entries and the schedule witnesses (ADR 0008)", () => {
+  it("hands QuestVoteEnforcer on every link the quest, the entries, the schedule witnesses and the path up to the DAO (ADRs 0008, 0154)", () => {
     const { chains } = decodeVote(buildVotesCall(plan).data);
     const expected = [delegatedArgs([T3]), delegatedArgs([T2, T1])];
     chains.forEach((chain, i) => {
@@ -451,12 +463,17 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
   const ADMIN: Address = "0x9999999999999999999999999999999999999999";
   const startsOn = { timestamp: "1796688000", admin: ADMIN };
   const endsOn = { timestamp: "1797292799", admin: ADMIN };
+  const votePath = {
+    path: [CONFIG.collectionId, `0x${"da".repeat(32)}` as const],
+    hopAdmins: [ADMIN, ADMIN],
+  };
   const quest = {
     config: CONFIG,
     questId: QUEST,
     entryOf: (termId: Hex) => ENTRY[termId],
     startsOn,
     endsOn,
+    votePath,
   };
   const ROOT: Hex = `0x${"ff".repeat(32)}`;
 
@@ -498,11 +515,14 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
       va,
       dm,
       ROOT,
-      encodeManagerLinkTerms({
+      encodeTreeTerms({
         wallet,
         domainId: CONFIG.collectionId,
         capPerQuest: cap,
         manager: dm,
+        delegateLink: zeroHash,
+        maxDepth: maxDepthFor(CONFIG, CONFIG.collectionId),
+        snapshotRoot: zeroHash,
       }),
       n,
     );
@@ -524,12 +544,14 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
       delegator,
       delegate,
       getDelegationHashOffchain(from),
-      encodeLinkedTerms({
+      encodeTreeTerms({
         wallet: A,
         domainId,
         capPerQuest: cap,
         manager: zeroAddress,
         delegateLink,
+        maxDepth: maxDepthFor(CONFIG, domainId),
+        snapshotRoot: zeroHash,
       }),
       n,
     );
@@ -592,6 +614,7 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
       entryIds: termIds.map((t) => ENTRY[t]),
       startsOn,
       endsOn,
+      votePath,
     });
 
   it("own vote: the manager link alone, redeemed by the DA it names, crediting the wallet", () => {
@@ -627,6 +650,43 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
         ]),
       ),
     ).not.toThrow();
+  });
+
+  it("reads a manager link and a delegation by their 224-byte terms (ADR 0159)", () => {
+    expect(isManagerLink(mlA, CONFIG)).toBe(true);
+    expect(isManagerLink(aToC, CONFIG)).toBe(false);
+    expect(isOwnVote([aToC, mlA], DM_C, CONFIG)).toBe(false);
+  });
+
+  it("reads no shorter layout, as the enforcer: 128 bytes naming the DA are no manager link, and 160 bytes carry no cap (ADR 0196)", () => {
+    const fields = {
+      wallet: A,
+      domainId: CONFIG.collectionId,
+      capPerQuest: parseEther("2"),
+    };
+    const olderLink = {
+      ...mlA,
+      caveats: [
+        {
+          ...mlA.caveats[0],
+          terms: olderTerms(128, { ...fields, manager: DM_A }),
+        },
+        ...mlA.caveats.slice(1),
+      ],
+    };
+    const olderDelegation = link(
+      DM_A,
+      DM_C,
+      getDelegationHashOffchain(mlA),
+      olderTerms(160, {
+        ...fields,
+        delegateLink: getDelegationHashOffchain(mlC),
+      }),
+      "17",
+    );
+    expect(isManagerLink(olderLink, CONFIG)).toBe(false);
+    expect(isOwnVote([olderLink], DM_A, CONFIG)).toBe(false);
+    expect(chainCap([olderDelegation, mlA], CONFIG)).toBe(0n);
   });
 
   it("a chain through a delegation is delegated, even when it ends on the owner’s manager link", () => {
@@ -723,7 +783,7 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
     ]);
   });
 
-  it("reads the caps of 160-byte linked terms and of the manager link: the lowest binds a delegated vote", () => {
+  it("reads the caps of a delegation and of the manager link: the lowest binds a delegated vote", () => {
     expect(chainCap([aToC, mlA], CONFIG)).toBe(parseEther("1"));
     expect(chainCap([bToC, aToB, mlA], CONFIG)).toBe(parseEther("0.5"));
     expect(() =>
@@ -815,6 +875,90 @@ describe('buildVotesCall: the delegation account redeems (spec/plan/delegation-a
       1_500_000n,
       2_500_000n,
     ]);
+  });
+
+  describe("the call gas of a voice grows with its links and its entries (ADRs 0190, 0200)", () => {
+    // every term stands for its own entry: the gas counts entries, whatever they are
+    const term = (n: number): Hex => pad(toHex(n + 1));
+    const entries = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        termId: term(i),
+        assets: 1n,
+        minShares: 1n,
+      }));
+    const votes = (
+      voices: { chain: Delegation[]; deposits: ReturnType<typeof entries> }[],
+    ) =>
+      buildVotesCall({
+        ...plan([]),
+        quest: { ...quest, entryOf: (termId: Hex) => termId },
+        voices: voices.map((voice) => ({ ...voice, wallet: A })),
+      });
+    // A's voice relayed from one delegation account to the next, down to C's: six links with the manager link
+    const [DM_D, DM_E, DM_F] = ["d2", "e2", "f2"].map(at);
+    const hop = (from: Delegation, delegate: Address, n: string) =>
+      linked(
+        from,
+        from.delegate,
+        delegate,
+        CONFIG.collectionId,
+        parseEther("1"),
+        zeroHash,
+        n,
+      );
+    const bToD = hop(aToB, DM_D, "21");
+    const dToE = hop(bToD, DM_E, "22");
+    const eToF = hop(dToE, DM_F, "23");
+    const fToC = hop(eToF, DM_C, "24");
+    const sixLinks = [fToC, eToF, dToE, bToD, aToB, mlA];
+
+    it("110,000 more for each entry past the first: a relayed voice on 7 entries used 1,544,766 gas on v3, above the 1,500,000 it had", () => {
+      expect(
+        votes([{ chain: [bToC, aToB, mlA], deposits: entries(7) }])
+          .callGasLimit,
+      ).toBe(2_160_000n);
+    });
+
+    it("200,000 more for each link past the third: six links on one entry needed more than 1,500,000 on v3", () => {
+      expect(
+        votes([{ chain: sixLinks, deposits: entries(1) }]).callGasLimit,
+      ).toBe(2_100_000n);
+    });
+
+    it("5,000 more for each link past the third on each entry past the first: every link checks every entry (ADR 0200)", () => {
+      // six links on 7 entries: three links past the third, six entries past the first
+      expect(
+        votes([{ chain: sixLinks, deposits: entries(7) }]).callGasLimit,
+      ).toBe(500_000n + 1_000_000n + 600_000n + 660_000n + 3n * 6n * 5_000n);
+    });
+
+    it("nothing more for a voice of three links or fewer on one entry", () => {
+      expect(
+        [[mlA], [aToC, mlA], [bToC, aToB, mlA]].map(
+          (chain) => votes([{ chain, deposits: entries(1) }]).callGasLimit,
+        ),
+      ).toEqual([1_500_000n, 1_500_000n, 1_500_000n]);
+    });
+
+    it("each voice of the call counts its own links and its own entries", () => {
+      expect(
+        votes([
+          { chain: [aToC, mlA], deposits: entries(7) },
+          { chain: sixLinks, deposits: entries(2) },
+        ]).callGasLimit,
+      ).toBe(
+        500_000n + (1_000_000n + 660_000n) + (1_000_000n + 710_000n + 15_000n),
+      );
+    });
+
+    it("a voice that deposits nothing adds no gas: it is left out of the call", () => {
+      expect(
+        votes([
+          { chain: [aToC, mlA], deposits: entries(3) },
+          { chain: sixLinks, deposits: [] },
+        ]).callGasLimit,
+      ).toBe(500_000n + 1_000_000n + 220_000n);
+    });
   });
 });
 

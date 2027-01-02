@@ -31,6 +31,8 @@ export type ControlView = {
 export type ControlFacts = {
   /** The delegation account exists. */
   manager: boolean;
+  /** A manager link of the wallet is live, and the app reads no delegation account for it (ADR 0197). */
+  hasLinkWithoutAccount?: boolean;
   /** The wallet was removed from the delegation account's signers by a browser key. */
   takenOver: boolean;
   /** The delegation account's browser keys. */
@@ -116,7 +118,9 @@ export function controlView(
         return {
           title: "Delegation account",
           chips: [wallet("will sign", false), { ...browser, live: false }],
-          text: "Not created yet. Once set up, your wallet and this browser’s key sign for it: delegations, relays and your own votes.",
+          text: facts.hasLinkWithoutAccount
+            ? "The app reads no delegation account for your wallet, and a manager link your wallet signed is still live. Your wallet can cut it by revoking everything."
+            : "Not created yet. Once set up, your wallet and this browser’s key sign for it: delegations, relays and your own votes.",
           related: ["wallet", "browser"],
           link: false,
         };

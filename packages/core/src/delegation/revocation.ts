@@ -47,9 +47,12 @@ import { deriveVotingAccount, type WalletCall } from "./voting-account";
  * `DeleGatorCore.disableDelegation` on the delegator account:
  * - `revokeDelegation`: a DA disables a delegation or relay it signed; the
  *   browser key signs and sends, no popup.
- * - `revokeManagerLink` ("revoke everything"): the voting account disables
- *   its manager link; the wallet signs and sends. Every chain through the link
- *   stops, and every delegation naming it as `delegateLink` (ADR 0039).
+ * - `revokeManagerLink`: the voting account disables its manager link; the
+ *   wallet signs and sends. Every chain through the link stops, and every
+ *   delegation naming it as `delegateLink` (ADR 0039).
+ * - `revokeManagerLinks` ("revoke everything"): the voting account disables
+ *   the live links it is given, those the app finds for the wallet (ADR
+ *   0211), in one operation (ADR 0206).
  *
  * `buildRevokeRelayCall` and `buildRevocationUserOp` serve the pre-manager
  * model (spec/plan/quest-delegation.md, ADRs 0004, 0012) until the hooks
@@ -169,10 +172,11 @@ export async function revokeDelegation(
 }
 
 /**
- * "Revoke everything": the wallet's voting account disables its manager link,
- * the wallet signing on the HybridDeleGator domain. Every chain through the
- * link stops, own votes included, and every delegation naming it as
- * `delegateLink` (ADR 0039). The browser key cannot sign it (ADR 0033).
+ * One manager link: the wallet's voting account disables it, the wallet
+ * signing on the HybridDeleGator domain. Every chain through the link stops,
+ * own votes included, and every delegation naming it as `delegateLink` (ADR
+ * 0039). The browser key cannot sign it (ADR 0033). "Revoke everything" sends
+ * this operation when one live link is left (`revokeManagerLinks`, ADR 0206).
  * @returns the operation's outcome and `handleOps` hash, or the preflight's refusal.
  */
 export async function revokeManagerLink(
@@ -209,6 +213,118 @@ export async function revokeManagerLink(
       }),
     submitter,
   });
+}
+
+/**
+ * How "revoke everything" ended: the links its one operation disabled, or why
+ * it disabled none.
+ */
+export type ManagerLinksRevocation =
+  | {
+      ok: true;
+      /**
+       * The hashes the operation disabled; empty when each link was disabled
+       * already.
+       */
+      revoked: Hex[];
+      /** The `handleOps` transaction; null when nothing was left to send. */
+      hash: Hex | null;
+    }
+  | { ok: false; reason: string; message: string; hash?: Hex };
+
+/**
+ * "Revoke everything" (ADR 0206): the wallet's voting account disables
+ * `links` in one user operation, the wallet signing once on the
+ * HybridDeleGator domain and sending once, whatever their number. Two links
+ * or more go in one batch of the account's own `disableDelegation`, which
+ * reverts whole when one call reverts: a link already disabled is left out
+ * before the batch is built, and a link listed twice is refused. One link
+ * alone is the operation `revokeManagerLink` sends.
+ * @returns the hashes disabled and the `handleOps` hash, or the refusal: the
+ *   preflight's before anything is signed, the operation's once sent.
+ */
+export async function revokeManagerLinks(
+  client: Pick<PublicClient, "readContract" | "call">,
+  {
+    chainId,
+    links,
+    wallet,
+    submitter,
+  }: {
+    chainId: number;
+    links: Delegation[];
+    wallet: WalletClient<Transport, Chain | undefined, Account>;
+    submitter: Submitter;
+  },
+): Promise<ManagerLinksRevocation> {
+  votingEnvironment(chainId);
+  if (links.length === 0) throw new Error("Nothing to revoke");
+  const votingAccount = (
+    await deriveVotingAccount(chainId, wallet.account.address)
+  ).address;
+  const hashes = new Set<string>();
+  const listed = links.map((link) => {
+    assertDelegator(link, votingAccount);
+    if (!isRoot(link))
+      throw new Error(
+        "This delegation is not a manager link: a manager link is a root delegation",
+      );
+    const hash = getDelegationHashOffchain(link);
+    if (hashes.has(hash.toLowerCase()))
+      throw new Error(
+        `Delegation ${hash} is listed twice: the second disable would revert`,
+      );
+    hashes.add(hash.toLowerCase());
+    return { link, hash };
+  });
+  const disabled = await Promise.all(
+    listed.map(({ hash }) => isDisabled(client, hash)),
+  );
+  const live = listed.filter((_, i) => !disabled[i]);
+  if (live.length === 0) return { ok: true, revoked: [], hash: null };
+
+  const preflight = await preflightRevocation(client, {
+    delegator: votingAccount,
+    delegations: live.map(({ link }) => link),
+  });
+  if (!preflight.ok) return preflight;
+  const callData =
+    live.length === 1
+      ? accountDisableCalldata(live[0].link)
+      : encodeFunctionData({
+          abi: accountAbi,
+          functionName: "execute",
+          args: [
+            ExecutionMode.BatchDefault,
+            encodeBatchExecution(
+              live.map(({ link }) => ({
+                target: votingAccount,
+                value: 0n,
+                callData: accountDisableCalldata(link),
+              })),
+            ),
+          ],
+        });
+  const op = await buildUserOp(client, {
+    chainId,
+    sender: votingAccount,
+    callData,
+    callGasLimit:
+      DISABLE_CALL_GAS + CALL_GAS_PER_DISABLE * BigInt(live.length - 1),
+  });
+  const result = await runUserOp({
+    chainId,
+    op,
+    sign: (unsigned) =>
+      signUserOpWithWallet(wallet, unsigned, {
+        chainId,
+        accountName: "HybridDeleGator",
+      }),
+    submitter,
+  });
+  return result.ok
+    ? { ok: true, revoked: live.map(({ hash }) => hash), hash: result.hash }
+    : result;
 }
 
 /** Whether the DelegationManager refuses every chain holding the delegation `hash`. */

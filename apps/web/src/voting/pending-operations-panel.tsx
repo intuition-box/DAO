@@ -15,12 +15,12 @@ import { StepMark, type StepState } from "@/components/step-mark";
 const AUTO_CLOSE_MS = 1500;
 
 export type OpStatus =
-  | "queued" // waiting for an earlier step
+  | "queued" // waiting for its turn
   | "signing" // preparing + waiting for the wallet signature
   | "confirming" // broadcast, waiting for the block
   | "done"
   | "failed"
-  | "skipped"; // not run because an earlier step failed, or not needed
+  | "skipped"; // not run because another step failed, or not needed
 
 export interface OpLine {
   label: string;

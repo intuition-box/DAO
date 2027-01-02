@@ -10,7 +10,6 @@ import {
   parseAbi,
   size,
   stringToHex,
-  zeroAddress,
   type Address,
   type Hex,
   type PublicClient,
@@ -21,13 +20,13 @@ import { multivaultV2Abi } from "../intuition/abi";
 import { GET_ATOMS_BY_LABEL } from "../intuition/queries";
 import { MANAGER_VERSIONS } from "../quests/resolution";
 import type { GraphqlRequest } from "../quests/schedule";
+import { acceptedTerms } from "./chain-verification";
 import {
   deriveDelegationAccount,
   multiSigDeleGatorAbi,
 } from "./delegation-account";
 import { delegateLinkOf, type DelegateLinkResult } from "./manager-link";
 import {
-  decodeEnforcerTerms,
   type AccountPredicates,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -211,7 +210,7 @@ export function decodeManagerPublication(
 
 export type ManagerPublicationFault =
   | { kind: "other-chain"; chainId: number }
-  /** A delegation or relay without 160-byte `QuestVoteEnforcer` terms of this deployment (ADR 0039). */
+  /** A delegation or relay whose `QuestVoteEnforcer` terms or caveats the chain checks refuse (`acceptedTerms`, ADR 0168). */
   | { kind: "terms" }
   /** A manager link `delegateLinkOf` refuses for its wallet. */
   | {
@@ -291,11 +290,12 @@ async function delegatorAccepts(
 /**
  * Whether a version-2 publication is what it says (ADR 0041), before its
  * chain is rebuilt: for this chain; a manager link `delegateLinkOf` accepts
- * for `from`, naming `from` as object; a delegation or relay with 160-byte
- * terms, whose delegate is a DA of `to`, whose delegator is a DA of `from`
- * (the owner its terms name, for a delegation), and whose signature the
- * delegator DA accepts. The manager link's signature by the wallet is
- * `activeManager`'s and the chain verifier's check.
+ * for `from`, naming `from` as object; a delegation or relay with the terms
+ * and the caveats the chain checks accept (`acceptedTerms`, ADR 0168), whose
+ * delegate is a DA of `to`, whose delegator is a DA of `from` (the owner its
+ * terms name, for a delegation), and whose signature the delegator DA
+ * accepts. The manager link's signature by the wallet is `activeManager`'s
+ * and the chain verifier's check.
  */
 export async function checkManagerPublication(
   client: Pick<PublicClient, "readContract">,
@@ -321,13 +321,10 @@ export async function checkManagerPublication(
     }
     return { ok: true };
   }
-  const [caveat] = delegation.caveats;
-  const terms =
-    caveat && isAddressEqual(caveat.enforcer, config.enforcer)
-      ? decodeEnforcerTerms(caveat.terms)
-      : null;
-  if (terms?.kind !== "linked" || !isAddressEqual(terms.manager, zeroAddress))
-    return fail({ kind: "terms" });
+  // the chain check's own rule, so no page counts a voice the vote refuses (ADRs 0162, 0168)
+  const read = acceptedTerms(delegation, 0, false, config);
+  if (!read.ok) return fail({ kind: "terms" });
+  const { terms } = read;
   if (kind === "delegation" && !isAddressEqual(terms.wallet, from))
     return fail({
       kind: "not-the-owner",
@@ -408,7 +405,10 @@ export async function resolveDelegatesTo(
 
 const previewAbi = parseAbi([
   "function previewAtomCreate(bytes32 termId, uint256 assets) view returns (uint256 shares, uint256 assetsAfterFixedFees, uint256 assetsAfterFees)",
-  "function previewTripleCreate(bytes32 termId, uint256 assets) view returns (uint256 shares, uint256 assetsAfterFixedFees, uint256 assetsAfterFees)",
+  // The deployed MultiVault, on 1155 and on 13579, previews a triple from its
+  // three atoms: it has no (termId, assets) form, and a call to that form
+  // reverts with no data.
+  "function previewTripleCreate(bytes32 subjectId, bytes32 predicateId, bytes32 objectId, uint256 assets) view returns (uint256 shares, uint256 assetsAfterFixedFees, uint256 assetsAfterFees)",
 ]);
 
 /** What each publishing call creates, in the order of `calls`. */
@@ -555,7 +555,7 @@ async function prepareClaim(
     await client.readContract({
       ...preview,
       functionName: "previewTripleCreate",
-      args: [tripleId, tripleCost + stake],
+      args: [subjectId, predicateId, objectId, tripleCost + stake],
     });
   }
 
@@ -699,7 +699,12 @@ export async function prepareAccountLinks({
     await client.readContract({
       ...preview,
       functionName: "previewTripleCreate",
-      args: [tripleIds[i], tripleCost + stake],
+      args: [
+        idOf(triples[i].subject),
+        triples[i].predicateId,
+        idOf(triples[i].object),
+        tripleCost + stake,
+      ],
     });
   }
 

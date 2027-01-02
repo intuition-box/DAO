@@ -43,21 +43,21 @@ The domain you set is kept all the way down the [chain](/docs/delegation/chains)
 
 ## Expiry
 
-| Domain      | Ends                                                                          |
-| ----------- | ----------------------------------------------------------------------------- |
-| Every quest | When you revoke it. Nothing to sign again from week to week.                  |
-| One quest   | With the quest in practice: delegates vote only inside its delegation window. |
+| Domain      | Ends                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| Every quest | A year after you sign it, or sooner when you revoke it. Nothing to sign again from week to week. |
+| One quest   | With the quest in practice: delegates vote only inside its delegation window.                    |
 
 <Callout type="info">
-  The contracts accept an optional expiry date, but the app has no field for it
-  in this version. [Revoking](/docs/delegation/revoke-and-recover) is the way
-  out.
+  The app sets the end itself, a year after the signature, with no date to pick.
+  [Revoking](/docs/delegation/revoke-and-recover) ends a delegation sooner. To
+  keep delegating after the end, add your delegates again and save.
 </Callout>
 
-A delegate gets no notice: a voice that was revoked, or that does not cover the quest it looks at, is no longer in its list.
+A delegate gets no notice: a voice that was revoked or has ended, or that does not cover the quest it looks at, is no longer in its list.
 
 ## Seeing the domains at work
 
 On the "Delegations" page of the app, the menu beside the search keeps "All quests", the delegations for every quest, or one quest: those for every quest plus those signed for that quest alone, marked "This quest only".
 
-Sources: `spec/CONTEXT.md`; `spec/plan/quest-delegation.md`; `spec/plan/profile.md`; `spec/plan/delegate-phase.md`; ADRs 0004, 0012, 0017, 0018, 0031; `apps/web/src/delegation/my-delegates.tsx`, `apps/web/src/delegation/delegations-page.tsx`, `apps/web/src/routes/profile.tsx`, `apps/web/src/onboarding/vote-flow-scene.tsx`; `packages/core/src/delegation/delegate-split.ts`.
+Sources: `spec/CONTEXT.md`; `spec/plan/quest-delegation.md`; `spec/plan/profile.md`; `spec/plan/delegate-phase.md`; ADRs 0004, 0012, 0017, 0018, 0031, 0205; `apps/web/src/delegation/my-delegates.tsx`, `apps/web/src/delegation/delegations-page.tsx`, `apps/web/src/routes/profile.tsx`, `apps/web/src/onboarding/vote-flow-scene.tsx`; `packages/core/src/delegation/delegate-split.ts`.

@@ -259,8 +259,67 @@ describe("ManagerSecurity: the recovery’s tick list (ADR 0057)", () => {
       />,
     ); // the same hook, refreshed
     await screen.findByText(
-      "Revoked: your delegations and the voices entrusted to you no longer count.",
+      "Revoked: your delegations and the voices entrusted to you no longer count. To delegate again, set up again.",
     );
+  });
+});
+
+/** The same hook once its view changed: a link revoked, another one found. */
+const viewOf = (hook: ReturnType<typeof securityHook>, view: object) =>
+  ({ ...hook, data: hook.data && { ...hook.data, ...view } }) as typeof hook; // the same hook, read again
+
+describe("RevokeEverything: every live link, and where focus goes (ADR 0197)", () => {
+  it("moves focus to the line that says it revoked, the button being gone", async () => {
+    const hook = securityHook();
+    const { rerender } = render(<RevokeEverything security={hook} />);
+    fireEvent.click(screen.getByRole("button", { name: "Revoke everything" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Yes, revoke everything" }),
+    );
+    await waitFor(() => expect(hook.revokeEverything).toHaveBeenCalled());
+    rerender(
+      <RevokeEverything security={viewOf(hook, { revocable: false })} />,
+    );
+    const said = await screen.findByText(
+      "Revoked: your delegations and the voices entrusted to you no longer count. To delegate again, set up again.",
+    );
+    expect(document.activeElement).toBe(said);
+  });
+
+  it.each(["not-set-up", "ambiguous-manager-link"])(
+    "says that every live link the app finds is revoked, in one transaction, when the app reads no delegation account (%s) (ADRs 0206, 0211)",
+    (kind) => {
+      render(
+        <RevokeEverything
+          security={viewOf(securityHook(), { recovery: { kind } })}
+        />,
+      );
+      const zone = within(screen.getByRole("region", { name: "Danger zone" }));
+      expect(
+        zone.getByText(
+          "Revokes every live manager link the app finds for your wallet: every delegation you gave and the voices entrusted to you stop. Your wallet signs, then sends one transaction.",
+        ),
+      ).toBeTruthy();
+      expect(zone.queryByText(/this delegation account/)).toBeNull();
+    },
+  );
+
+  it("adds that a link of an earlier version is revoked too, in the same transaction, when one is live beside the delegation account’s (ADRs 0206, 0211)", () => {
+    render(
+      <RevokeEverything
+        security={viewOf(securityHook(), { hasEarlierLink: true })}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /Your wallet signs, then sends the transaction\. Any link the app finds that you signed for an earlier version of the app is revoked too, in the same transaction\.$/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of an earlier link when none is live", () => {
+    render(<RevokeEverything security={securityHook()} />);
+    expect(screen.queryByText(/earlier version of the app/)).toBeNull();
   });
 });
 

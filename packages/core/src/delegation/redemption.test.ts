@@ -27,8 +27,12 @@ import { describe, expect, it, vi } from "vitest";
 import { FRAMEWORK } from "./framework";
 import { questVoteEnforcerErrorsAbi } from "./quest-vote-enforcer";
 import { redeemThroughManager, simulateRedemption } from "./redemption";
-import { BUDGET_SHORT_MESSAGE } from "./revert-messages";
 import {
+  BUDGET_SHORT_MESSAGE,
+  CALL_GAS_SHORT_MESSAGE,
+} from "./revert-messages";
+import {
+  intrinsicGas,
   userOpHash,
   type PackedUserOp,
   type Submitter,
@@ -58,29 +62,42 @@ const disabledDelegation = encodeErrorResult({
   errorName: "CannotUseADisabledDelegation",
 });
 
+/** How a simulated call ends: a revert payload, `'empty'` for a revert with no data (as viem reports the node's `execution reverted` with data `0x`), or an error thrown as it is. */
+type Failure = Hex | "empty" | Error;
+
+function fail(failure: Failure): never {
+  if (failure instanceof Error) throw failure;
+  if (failure === "empty")
+    throw new BaseError("call reverted", {
+      cause: new ExecutionRevertedError({}),
+    });
+  throw new BaseError("call reverted", {
+    cause: Object.assign(new Error("raw"), { data: failure }),
+  });
+}
+
 /**
- * The chain at the network boundary: the simulated call (reverting with
- * `revert` when given, `'empty'` for a revert with no data, as viem reports
- * the node's `execution reverted` with data `0x`), the DA's reads and the
+ * The chain at the network boundary: the simulated call as the DA makes it
+ * (failing with `revert` when given), the same call under the operation's
+ * call gas (failing with `underTheLimit` when given), the DA's reads and the
  * voting accounts' balances.
  */
-function chain(revert?: Hex | "empty", balances: Record<Address, bigint> = {}) {
+function chain(
+  revert?: Failure,
+  balances: Record<Address, bigint> = {},
+  underTheLimit?: Failure,
+) {
   const call = vi.fn<
     (call: {
       account: Address;
       to: Address;
       data: Hex;
-      value: bigint;
+      value?: bigint;
+      gas?: bigint;
     }) => Promise<{ data: Hex }>
-  >(async (_call) => {
-    if (revert === "empty")
-      throw new BaseError("call reverted", {
-        cause: new ExecutionRevertedError({}),
-      });
-    if (revert)
-      throw new BaseError("call reverted", {
-        cause: Object.assign(new Error("raw"), { data: revert }),
-      });
+  >(async ({ gas }) => {
+    const failure = gas === undefined ? revert : underTheLimit;
+    if (failure) fail(failure);
     return { data: "0x" as Hex };
   });
   const getBalance = vi.fn<(call: { address: Address }) => Promise<bigint>>(
@@ -183,6 +200,74 @@ describe("simulateRedemption: the DelegationManager call as the DA makes it", ()
   });
 });
 
+describe("simulateRedemption: the call again, under the gas the operation gives it (ADR 0190)", () => {
+  it("runs it as the EntryPoint runs the operation’s call: from the EntryPoint, on the DA, with the call’s gas limit on top of its data’s intrinsic gas", async () => {
+    const { client, call } = chain();
+    expect(await simulateRedemption(client, CALL)).toEqual({ ok: true });
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenLastCalledWith({
+      account: FRAMEWORK.entryPoint,
+      to: DA,
+      data: CALL.data,
+      gas: intrinsicGas(CALL.data) + CALL.callGasLimit,
+    });
+  });
+
+  it.each([
+    ["with no data", "empty" as const],
+    // a nested signature check that runs out of gas reads as an invalid signature
+    [
+      "with another error’s data",
+      encodeErrorResult({
+        abi: parseAbi(["error InvalidERC1271Signature()"]),
+        errorName: "InvalidERC1271Signature",
+      }),
+    ],
+    // the two wordings read on 2026-12-29 from a call given too little gas
+    [
+      "at its first frame, in the words of 1155’s node",
+      new BaseError("call failed", {
+        cause: new Error("out of gas: out of gas"),
+      }),
+    ],
+    [
+      "at its first frame, in anvil’s words",
+      new BaseError("call failed", { cause: new Error("EVM error OutOfGas") }),
+    ],
+    [
+      "at its first frame, under a wrapper that does not repeat its cause",
+      new Error("call failed", { cause: new Error("out of gas") }),
+    ],
+  ])(
+    "refuses a vote that passes with no limit and runs out under the operation’s: it reverts %s",
+    async (_how, underTheLimit) => {
+      const { client } = chain(undefined, {}, underTheLimit);
+      expect(await simulateRedemption(client, CALL)).toEqual({
+        ok: false,
+        reason: "call-gas-short",
+        message: CALL_GAS_SHORT_MESSAGE,
+      });
+    },
+  );
+
+  it("keeps the node’s own message when the second call could not be read: the gas is not known to be short", async () => {
+    const { client } = chain(undefined, {}, new Error("fetch failed"));
+    expect(await simulateRedemption(client, CALL)).toEqual({
+      ok: false,
+      reason: "fetch failed",
+      message: "fetch failed",
+    });
+  });
+
+  it("does not run it for a call the chain already refuses: the first revert names the cause", async () => {
+    const { client, call } = chain(disabledDelegation, {}, "empty");
+    expect(await simulateRedemption(client, CALL)).toMatchObject({
+      reason: "CannotUseADisabledDelegation",
+    });
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+});
+
 const VA_1: Address = "0x1111111111111111111111111111111111111111";
 const VA_2: Address = "0x2222222222222222222222222222222222222222";
 const redeemAbi = parseAbi([
@@ -273,6 +358,25 @@ describe("redeemThroughManager: simulated, then a user operation the browser key
       ok: false,
       reason: `DelegateLinkDisabled(${LINK})`,
       message: expect.any(String),
+      hash: null,
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(readContract).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the vote runs out of gas under the operation’s call gas (ADR 0190)", async () => {
+    const { client, readContract } = chain(undefined, {}, "empty");
+    const { submitter: s, send } = submitter();
+    const result = await redeemThroughManager(client, {
+      chainId: CHAIN_ID,
+      call: CALL,
+      key: KEY,
+      submitter: s,
+    });
+    expect(result).toEqual({
+      ok: false,
+      reason: "call-gas-short",
+      message: CALL_GAS_SHORT_MESSAGE,
       hash: null,
     });
     expect(send).not.toHaveBeenCalled();

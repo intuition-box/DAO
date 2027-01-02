@@ -29,6 +29,7 @@ Two lists must agree.
 - Kept on chain. It decides whether a schedule counts for **delegates**.
 - Its owner changes it with `setAdmin`.
 - The admins listed at deployment are recorded in the `admins` field of `packages/core/deployments/<chainId>.json`.
+- The app tries a vote's path with the admins of that field, and the contract confirms each. When the list changes, update the field and release the app.
 
 </Side>
 </Compare>

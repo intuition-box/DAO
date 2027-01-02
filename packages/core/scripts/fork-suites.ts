@@ -44,21 +44,20 @@ interface SuiteSetup {
 
 const GAS_LIMIT = ["--gas-limit", "30000000"];
 /**
- * The admin withdrew the E2E, Y and Z quests' schedules on 13579 at block
- * 9953419 (2026-12-15); the scenarios set the fork's clock into their windows.
+ * After the deployment of the enforcer `deployments/13579.json` names (block
+ * 10620761). The suites' quests are no longer scheduled there: each suite
+ * schedules them on its fork and sets the fork's clock into their windows.
  */
-const SCHEDULED = 9_950_000;
-/** Also inside those delegation windows, which delegation-account needs live. */
-const IN_WINDOW = 9_700_000;
+const ENFORCER_DEPLOYED = 10_630_000;
 
 /** By file name. A suite not listed forks the latest block with no flag. */
 const SETUP: Record<string, SuiteSetup> = {
   "agent-account.fork.test.ts": { flags: ["--hardfork", "prague"] },
   "browser-key.fork.test.ts": { flags: GAS_LIMIT },
-  "delegation-account.fork.test.ts": { block: IN_WINDOW },
-  "scenarios-keys.fork.test.ts": { block: SCHEDULED },
-  "scenarios-loop.fork.test.ts": { block: SCHEDULED },
-  "scenarios-rules.fork.test.ts": { block: SCHEDULED },
+  "delegation-account.fork.test.ts": { block: ENFORCER_DEPLOYED },
+  "scenarios-keys.fork.test.ts": { block: ENFORCER_DEPLOYED },
+  "scenarios-loop.fork.test.ts": { block: ENFORCER_DEPLOYED },
+  "scenarios-rules.fork.test.ts": { block: ENFORCER_DEPLOYED },
   "voting-account.fork.test.ts": { flags: GAS_LIMIT },
   "DelegationManager.fork.t.sol": { flags: GAS_LIMIT },
   "DeployQuestVoteEnforcer.fork.t.sol": { flags: GAS_LIMIT },

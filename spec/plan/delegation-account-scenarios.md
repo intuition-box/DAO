@@ -22,7 +22,7 @@ The fork suites run on an anvil fork of 13579 with throwaway wallets. The core l
 
 | # | Scenario | Expected | 13579 |
 |---|---|---|---|
-| B1 | Depth: Max → D1 → D2 → D3 → D4 → D5, D5 votes | lands on Max's wallet; gas recorded per depth; within the 500k + 1M per chain limit of the user operation (ADR 0046); depth 5 is the practical edge (1.07M call gas for one 6-link chain) | pass 2026-12-08 |
+| B1 | Depth: Max → D1 → D2 → D3 → D4 → D5, D5 votes | lands on Max's wallet; gas recorded per depth; within the user operation's call gas, 500k + 1M per chain (ADR 0046) and 200k for each link past the third (ADR 0190); on the first enforcer one 6-link chain used 1.07M call gas, on v3 it needs 1.53M and gets 2.1M | pass 2026-12-08 |
 | B2 | Fan-out: Max delegates to Saulo, Ana and Bob; each votes the same quest | each delegation used once; caps independent; three positions on Max's wallet | pass 2026-12-08 |
 | B3 | Fan-in: Saulo carries Max's, Ana's and Bob's voices and votes all of them with his own in one redemption | one transaction; each owner's wallet credited; Saulo's own vote reads `own` | pass 2026-12-08 |
 | B4 | Two paths from one owner to one carrier: Max → Saulo and Max → Ana → Saulo | each delegation usable once per quest; the planner offers both | pass 2026-12-08 |

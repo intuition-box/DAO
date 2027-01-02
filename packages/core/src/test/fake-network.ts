@@ -2,13 +2,19 @@ import {
   concat,
   createWalletClient,
   custom,
+  decodeAbiParameters,
   decodeFunctionData,
   encodeAbiParameters,
+  encodeErrorResult,
   encodeEventTopics,
+  getAbiItem,
   getAddress,
+  hexToBigInt,
   isAddressEqual,
   keccak256,
   recoverAddress,
+  size,
+  slice,
   stringToHex,
   verifyTypedData,
   zeroAddress,
@@ -25,6 +31,7 @@ import {
   type DelegationAccount,
 } from "../delegation/delegation-account";
 import { buildDelegation, buildRelay } from "../delegation/delegations";
+import { loadQuestVoteEnforcer } from "../delegation/deployments";
 import { FRAMEWORK } from "../delegation/framework";
 import {
   signDelegationWithKey,
@@ -41,11 +48,18 @@ import {
   encodeManagerPublication,
   type PublicationKind,
 } from "../delegation/publication";
-import type { QuestVoteEnforcerConfig } from "../delegation/quest-vote-enforcer";
+import {
+  MAX_PATH_HOPS,
+  questVoteEnforcerAbi,
+  questVoteEnforcerErrorsAbi,
+  TREE_TERMS_LENGTH,
+  type QuestVoteEnforcerConfig,
+} from "../delegation/quest-vote-enforcer";
 import { REDEEMED_DELEGATION } from "../delegation/redeemed-votes";
 import type { SignedDelegation } from "../delegation/signing";
 import { userOpHash } from "../delegation/user-operation";
 import { deriveVotingAccount } from "../delegation/voting-account";
+import { INTUITION } from "../intuition/network";
 
 /**
  * The network the delegation code talks to, faked for its tests. The chain is a public client
@@ -55,6 +69,12 @@ import { deriveVotingAccount } from "../delegation/voting-account";
 
 export const CHAIN = 13579;
 export const PREDICATE: Hex = `0x${"d7".repeat(32)}`;
+/** The tree's settings the stand-in enforcer answers, v3's (ADRs 0150, 0166, 0168). Placeholders. */
+export const DAO: Hex = `0x${"da".repeat(32)}`;
+/** The testnet's deployment, the one the app's hooks read in their tests. */
+const TESTNET = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
+export const IS_DOMAIN_OF: Hex = `0x${"d0".repeat(32)}`;
+export const SUBDOMAIN_OF: Hex = `0x${"5d".repeat(32)}`;
 
 // Throwaway keys, used only to sign typed data offline in these tests.
 export const OWNER = privateKeyToAccount(
@@ -183,6 +203,7 @@ export function resetNet(wallet: Address | undefined) {
     callError: null,
     sent: [],
     pinned: [],
+    block: 1_800_000_000n,
     stored: new Map<string, string>(),
     signers: {},
     managerLinkRows: [],
@@ -284,6 +305,75 @@ const ownerOf = (account: Address) =>
   Object.entries(net.owners).find(([va]) =>
     isAddressEqual(va as Address, account),
   )?.[1]; // keys are addresses
+
+/** The fields of `QuestVoteEnforcer.Terms`, as the app's ABI lists them. */
+const TERMS_FIELDS = getAbiItem({
+  abi: questVoteEnforcerAbi,
+  name: "getTermsInfo",
+}).outputs[0].components;
+
+/**
+ * The enforcer's revert of a read, as viem reports one. The helper that builds
+ * it is loaded here and not with this file: it imports the delegation client's
+ * module, which the hook tests replace with a mock that is built on this file.
+ */
+async function revertOf(data: Hex): Promise<Error> {
+  const { failedRead } = await import("./failed-read");
+  return failedRead({ reverts: data });
+}
+
+/** The words of `Terms` that hold an address: the wallet and the manager. */
+const ADDRESS_WORDS = [0, 3];
+
+/**
+ * `getTermsInfo` as the enforcer v3 answers it (ADR 0186): the 224-byte terms
+ * decoded, and the contract's own revert on any other length, on an address
+ * word whose upper bytes are not zero (Solidity's `abi.decode` reverts there
+ * with no data, where viem reads the address) and on a depth past
+ * `MAX_PATH_HOPS`.
+ */
+async function termsInfo(terms: Hex) {
+  if (size(terms) !== TREE_TERMS_LENGTH)
+    throw await revertOf(
+      encodeErrorResult({
+        abi: questVoteEnforcerErrorsAbi,
+        errorName: "InvalidTermsLength",
+        args: [BigInt(size(terms))],
+      }),
+    );
+  if (
+    ADDRESS_WORDS.some(
+      (word) => hexToBigInt(slice(terms, word * 32, word * 32 + 12)) !== 0n,
+    )
+  )
+    throw await revertOf("0x");
+  const [
+    wallet,
+    domainId,
+    capPerSession,
+    manager,
+    delegateLink,
+    maxDepth,
+    snapshotRoot,
+  ] = decodeAbiParameters(TERMS_FIELDS, terms);
+  if (maxDepth > BigInt(MAX_PATH_HOPS))
+    throw await revertOf(
+      encodeErrorResult({
+        abi: questVoteEnforcerErrorsAbi,
+        errorName: "InvalidMaxDepth",
+        args: [maxDepth, BigInt(MAX_PATH_HOPS)],
+      }),
+    );
+  return {
+    wallet,
+    domainId,
+    capPerSession,
+    manager,
+    delegateLink,
+    maxDepth,
+    snapshotRoot,
+  };
+}
 
 /** The chain: answers the reads the delegation services make, by function name. */
 export const fakeClient = {
@@ -389,11 +479,29 @@ export const fakeClient = {
         return 0n;
       case "isTermCreated":
         return true;
+      // the enforcer is v3, the only one the app speaks to (ADR 0168)
+      case "IS_DOMAIN_OF_ID":
+        return IS_DOMAIN_OF;
+      case "DAO_ID":
+        // the testnet's enforcer answers the DAO level its manifest names, as the deployed proxy does (ADR 0203)
+        return TESTNET.kind === "deployed" &&
+          TESTNET.config.daoId !== null &&
+          isAddressEqual(r.address, TESTNET.config.enforcer)
+          ? TESTNET.config.daoId
+          : DAO;
+      case "SUBDOMAIN_OF_ID":
+        return SUBDOMAIN_OF;
+      case "getTermsInfo":
+        return termsInfo(args[0] as Hex); // the terms argument
       case "getAtomCost":
       case "getTripleCost":
         return 10n ** 15n;
       case "previewAtomCreate":
+        return [1n, 1n, 1n];
       case "previewTripleCreate":
+        // The deployed MultiVault takes the triple's three atoms and the
+        // assets, and reverts on the old (termId, assets) form.
+        if (args.length !== 4) throw new Error("execution reverted");
         return [1n, 1n, 1n];
       default:
         throw new Error(`unexpected read ${r.functionName}`);
@@ -628,7 +736,11 @@ export async function publishRelay(
   carrier: PrivateKeyAccount,
   parent: SignedDelegation,
   next: Address,
-  { cap, domainId }: { cap?: bigint; domainId?: Hex } = {},
+  {
+    cap,
+    domainId,
+    expiresAt,
+  }: { cap?: bigint; domainId?: Hex; expiresAt?: bigint } = {},
 ): Promise<SignedDelegation> {
   const from = await onboard(config, carrier);
   const to = await delegateSide(config, next);
@@ -642,6 +754,7 @@ export async function publishRelay(
       delegateLink: to.delegateLink,
       capPerQuest: cap,
       domainId,
+      expiresAt,
     }),
     CHAIN,
   );

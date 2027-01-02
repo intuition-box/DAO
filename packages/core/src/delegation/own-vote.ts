@@ -17,13 +17,18 @@ import { readManagerState, type DelegationAccount } from "./delegation-account";
 import { keyAccount } from "./manager-key";
 import { loadManagerKey, type KeyStorage } from "./manager-key-store";
 import { delegateLinkOf, isManagerLinkLive } from "./manager-link";
-import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import type {
+  DomainPath,
+  QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
+import { isTheContractsAnswer } from "./read-failure";
 import { redeemThroughManager, type RedemptionResult } from "./redemption";
 import type { SignedDelegation } from "./signing";
 import {
   buildHandleOpsCall,
   buildUserOp,
   floatCovers,
+  postingGas,
   type Submitter,
 } from "./user-operation";
 import {
@@ -64,7 +69,15 @@ export type WalletReason =
   /** The key holds too little TRUST to pay the user operation's gas. */
   | "float-low"
   /** The VA holds less than the vote stakes. */
-  | "budget-low";
+  | "budget-low"
+  /** The enforcer cannot give the path up to the DAO, as one from before the DAO's tree (ADR 0191). */
+  | "no-vote-path";
+
+/** The reasons the manager link or the key give (`resolveManagerAccess`). */
+export type AccessReason = Exclude<
+  WalletReason,
+  "float-low" | "budget-low" | "no-vote-path"
+>;
 
 /** A line neither path can cast: the MultiVault would refuse the whole batch. */
 export type BlockedEntry =
@@ -89,10 +102,7 @@ export type ManagerAccess =
       link: SignedDelegation;
       key: LocalAccount;
     }
-  | {
-      kind: "wallet";
-      reason: Exclude<WalletReason, "float-low" | "budget-low">;
-    };
+  | { kind: "wallet"; reason: AccessReason };
 
 export type OwnVotePlan =
   | (Lines & {
@@ -105,10 +115,7 @@ export type OwnVotePlan =
       /** The VA's balance before this vote. */
       budget: bigint;
     })
-  | (Lines & {
-      kind: "wallet";
-      reason: Exclude<WalletReason, "float-low" | "budget-low">;
-    })
+  | (Lines & { kind: "wallet"; reason: AccessReason | "no-vote-path" })
   | (Lines & {
       kind: "wallet";
       reason: "float-low" | "budget-low";
@@ -126,11 +133,19 @@ export type OwnVoteContext = {
     | "getBalance"
     | "getCode"
     | "estimateFeesPerGas"
+    | "call"
   >;
   links: ManagerLinkReader;
   /** Where this browser keeps its key; IndexedDB when left out. */
   storage?: KeyStorage;
 };
+
+/**
+ * The path up to the DAO (`readVotePath`): read already, or how to read it.
+ * Given how to read it, a planner reads it only when it needs it, and hands
+ * the vote to the wallet when the enforcer cannot give it (ADR 0191).
+ */
+export type VotePathSource = DomainPath | (() => Promise<DomainPath>);
 
 export type OwnVoteInput = {
   wallet: Address;
@@ -139,13 +154,23 @@ export type OwnVoteInput = {
   entryOf: (termId: Hex) => Hex | undefined;
   slippageBps: bigint;
   entries: readonly OwnVoteEntry[];
+  /** The path up to the DAO, in every link's args (ADR 0154). */
+  votePath: VotePathSource;
+  /**
+   * The terms the wallet withdraws whole before this vote, the side a line
+   * takes the place of: they block no line, since the deposits land after
+   * them (ADR 0191).
+   */
+  withdrawnFirst?: readonly Hex[];
 };
 
 /**
  * Plans the owner's vote: `blocked` when a line cannot be cast on any path,
  * else `manager` when the DA can cast it, else `wallet` with the first reason
  * it cannot. Every outcome but `blocked` carries the deposits, so the
- * fallback votes the same lines from the wallet.
+ * fallback votes the same lines from the wallet. The path up to the DAO is
+ * read last of the reasons, once the DA would cast: the wallet's vote needs
+ * none (ADR 0191).
  */
 export async function planOwnVote(
   ctx: OwnVoteContext,
@@ -171,12 +196,20 @@ export async function planOwnVote(
       have: budget,
     };
 
+  const votePath = await votePathOf(input.votePath);
+  if (!votePath) return { ...lines, kind: "wallet", reason: "no-vote-path" };
+
   const call = buildVotesCall({
     multivault: config.multivault,
     curveId: lines.curveId,
     voices: [{ chain: [link], wallet, deposits: lines.deposits }],
     // an own vote: the enforcer checks no window, so no schedule witness is given (ADR 0033)
-    quest: { config, questId: input.questId, entryOf: input.entryOf },
+    quest: {
+      config,
+      questId: input.questId,
+      entryOf: input.entryOf,
+      votePath,
+    },
   });
   const float = await floatCovers(client, {
     key: key.address,
@@ -192,6 +225,24 @@ export async function planOwnVote(
     };
 
   return { ...lines, kind: "manager", call, manager, link, key, budget };
+}
+
+/**
+ * The path `source` gives, read now when it was not yet. Null when the
+ * enforcer cannot give it, a contract from before the DAO's tree: no vote
+ * goes through the DA there. A node or a network that fails says nothing of
+ * the enforcer, so its error is thrown as it is.
+ */
+export async function votePathOf(
+  source: VotePathSource,
+): Promise<DomainPath | null> {
+  if (typeof source !== "function") return source;
+  try {
+    return await source();
+  } catch (cause) {
+    if (isTheContractsAnswer(cause)) return null;
+    throw cause;
+  }
 }
 
 /**
@@ -257,11 +308,19 @@ export function castOwnVote(
 
 /**
  * The lines with their floor, read as the first deposits of their call, or
- * the lines the vault would refuse.
+ * the lines the vault would refuse. A line whose other side is withdrawn
+ * whole before the vote (`withdrawnFirst`) is not refused for it.
  */
 export async function readOwnLines(
   { config, client }: OwnVoteContext,
-  { wallet, questId, entryOf, slippageBps, entries }: OwnVoteInput,
+  {
+    wallet,
+    questId,
+    entryOf,
+    slippageBps,
+    entries,
+    withdrawnFirst = [],
+  }: Omit<OwnVoteInput, "votePath">,
 ): Promise<OwnLines> {
   if (entries.length === 0) throw new Error("Nothing to vote");
   const terms = entries.map((e) => e.termId.toLowerCase());
@@ -287,12 +346,18 @@ export async function readOwnLines(
         `Term ${entry.termId} is the ${side.holds === "for" ? "against" : "for"} side of its entry`,
       );
   }
+  const withdrawn = new Set(withdrawnFirst.map((id) => id.toLowerCase()));
+  const isOtherSideWithdrawn = (termId: Hex) => {
+    const opposite = sides.get(termId.toLowerCase())?.opposite;
+    return !!opposite && withdrawn.has(opposite.toLowerCase());
+  };
   const stakes = await readCounterStakes(client, {
     multivault: config.multivault,
     curveId,
     sides,
     owner: wallet,
-    terms: termIds,
+    // a side withdrawn whole is not held any more when the deposits land (ADR 0191)
+    terms: termIds.filter((termId) => !isOtherSideWithdrawn(termId)),
   });
 
   const blocked: BlockedEntry[] = entries.flatMap((entry): BlockedEntry[] => {
@@ -341,12 +406,21 @@ async function hasDisabledLink(
   return checked.some(Boolean);
 }
 
-/** A 65-byte stand-in: the `handleOps` gas depends on the operation's limits, not on its signature. */
-const UNSIGNED: Hex = `0x${"00".repeat(65)}`;
+/**
+ * A 65-byte stand-in for the signature the key adds, with no zero byte: the
+ * `handleOps` gas counts the data's intrinsic gas, where a zero byte costs 4
+ * and any other 16, so zeros would count up to 780 gas less than the signed
+ * transaction carries, and the float check would pass a key that is short.
+ */
+const UNSIGNED: Hex = `0x${"ff".repeat(65)}`;
 
-/** The gas of the `handleOps` transaction the key will send for `call`, as `runUserOp` sends it. */
+/**
+ * The gas of the `handleOps` transaction the key will send for `call`: what
+ * `runUserOp` gives it to run, and what the key's node takes for posting its
+ * data, which the key adds when it sends (ADR 0202).
+ */
 export async function handleOpsGas(
-  client: Pick<PublicClient, "readContract">,
+  client: Pick<PublicClient, "readContract" | "call">,
   chainId: number,
   call: RedeemCall,
   key: Address,
@@ -357,5 +431,9 @@ export async function handleOpsGas(
     callData: call.data,
     callGasLimit: call.callGasLimit,
   });
-  return buildHandleOpsCall({ ...op, signature: UNSIGNED }, key).gas;
+  const { to, data, gas } = buildHandleOpsCall(
+    { ...op, signature: UNSIGNED },
+    key,
+  );
+  return gas + (await postingGas(client, { from: key, to, data }));
 }

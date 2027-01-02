@@ -62,8 +62,6 @@ export type SetupContext = {
   keys: KeyStorage;
   /** The wallet's published manager links, as `activeManager` reads them. */
   links: ManagerLinkReader;
-  /** First block of the approval scan: the enforcer's deployment block (`readVotingAccountState`). */
-  fromBlock: bigint;
 };
 
 export type SetupState = {
@@ -107,7 +105,6 @@ export async function readSetupState(
       wallet,
       votingAccount: votingAccount.address,
       multivault,
-      fromBlock: ctx.fromBlock,
     }),
     readManagerState(ctx.client, {
       dm: manager.address,

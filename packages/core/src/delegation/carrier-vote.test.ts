@@ -9,6 +9,7 @@ import {
   encodeEventTopics,
   getAddress,
   hexToBigInt,
+  isAddressEqual,
   parseAbi,
   parseEther,
   sliceHex,
@@ -24,6 +25,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it, vi } from "vitest";
 
 import { multivaultV2Abi } from "../intuition/abi";
+import { failedRead } from "../test/failed-read";
 import type { ManagerLinkReader } from "./active-manager";
 import {
   castCarrierVote,
@@ -43,9 +45,15 @@ import {
   signManagerLink,
 } from "./manager-link";
 import type { OwnVoteContext, OwnVoteEntry } from "./own-vote";
-import { ARGS_ABI, type QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import {
+  ARGS_ABI,
+  type DomainPath,
+  type QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 import type { SignedDelegation } from "./signing";
 import {
+  callReserve,
+  HANDLE_OPS_OVERHEAD,
   userOpHash,
   type PackedUserOp,
   type Submitter,
@@ -328,6 +336,15 @@ async function world(w: World = {}) {
   return { ctx, client, carrierDm, carrierLink, carried, call };
 }
 
+/** The path up to the DAO the caller read (`readVotePath`): every link's args carry it (ADR 0154). */
+const VOTE_PATH: DomainPath = {
+  path: [CONFIG.collectionId, `0x${"da".repeat(32)}`],
+  hopAdmins: [
+    "0x7777777777777777777777777777777777777777",
+    "0x7777777777777777777777777777777777777777",
+  ],
+};
+
 const plan = (
   ctx: OwnVoteContext,
   carried: CarriedChain[],
@@ -342,12 +359,16 @@ const plan = (
     window: OPEN,
     now: NOW,
     carried,
+    votePath: VOTE_PATH,
     ...over,
   });
 
 const redeemAbi = parseAbi([
   "function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)",
 ]);
+
+/** Arbitrum's NodeInterface, which the node itself answers. */
+const NODE_INTERFACE: Address = "0x00000000000000000000000000000000000000C8";
 
 /** Each execution of a call: its chain, the wallet credited, and the lines with their floors. */
 function executionsOf(data: Hex) {
@@ -376,6 +397,7 @@ function executionsOf(data: Hex) {
         minShares: minShares[j],
       })),
       startsOn: voteArgs.startsOn.timestamp,
+      votePath: { path: voteArgs.path, hopAdmins: voteArgs.hopAdmins },
     };
   });
 }
@@ -393,8 +415,8 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
     if (!result.call) throw new Error("no call");
     expect(result.own.kind).toBe("in-call");
     expect(result.call.redeemer).toBe(carrierDm.address);
-    // ADR 0046: 500,000 plus 1,000,000 per chain, the own chain counted
-    expect(result.call.callGasLimit).toBe(3_500_000n);
+    // ADR 0046: 500,000 plus 1,000,000 per chain, the own chain counted; ADR 0190: 110,000 more for each voice's second line
+    expect(result.call.callGasLimit).toBe(3_830_000n);
 
     const [own, x, y] = executionsOf(result.call.data);
     expect(own.chain.map(managerLinkHash)).toEqual([
@@ -444,11 +466,29 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
     expect([own, x, y].map((e) => e.startsOn)).toEqual(
       Array(3).fill(stringToHex(OPEN.startsOn.timestamp)),
     );
+    // and the path up to the DAO, the own part included (ADR 0154)
+    expect([own, x, y].map((e) => e.votePath)).toEqual(
+      Array(3).fill(VOTE_PATH),
+    );
     expect(result.carried.casts.map((c) => c.deposits)).toEqual([
       x.lines,
       y.lines,
     ]);
     expect(result.carried.notCast).toEqual([]);
+  });
+
+  it("simulates the carried voices with the path up to the DAO, so a refusal is the vault’s, not the enforcer’s (ADR 0154)", async () => {
+    const { ctx, carried, call } = await world();
+    await plan(ctx, carried);
+    // the plan also asks the node's own interface what posting the transaction takes (ADR 0202): not a simulation
+    const simulations = call.mock.calls.filter(
+      ([asked]) => !isAddressEqual(asked.to, NODE_INTERFACE),
+    );
+    expect(simulations.length).toBeGreaterThan(0);
+    for (const [simulated] of simulations)
+      expect(executionsOf(simulated.data).map((e) => e.votePath)).toEqual(
+        executionsOf(simulated.data).map(() => VOTE_PATH),
+      );
   });
 
   it("a blocked own line: the own part is named and left out, the call carries the voices alone, floored as the first deposits", async () => {
@@ -470,7 +510,8 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
       ],
     });
     if (!result.call) throw new Error("no call");
-    expect(result.call.callGasLimit).toBe(2_500_000n);
+    // two chains of two lines each (ADR 0190)
+    expect(result.call.callGasLimit).toBe(2_720_000n);
     const [x, y] = executionsOf(result.call.data);
     expect([x.receiver, y.receiver]).toEqual([X_KEY.address, Y_KEY.address]);
     expect(x.lines[0].minShares).toBe(floorAfter(0n, parseEther("0.3"), 0));
@@ -503,13 +544,15 @@ describe("planCarrierVote: the carrier’s own voice and the voices it carries i
       "window-not-open",
     ]);
     if (!result.call) throw new Error("no call");
-    expect(result.call.callGasLimit).toBe(1_500_000n);
+    // one chain of two lines (ADR 0190)
+    expect(result.call.callGasLimit).toBe(1_610_000n);
     const [own, ...rest] = executionsOf(result.call.data);
     expect(rest).toEqual([]);
     expect(own.chain.map(managerLinkHash)).toEqual([
       managerLinkHash(carrierLink),
     ]);
     expect(own.startsOn).toBe("0x");
+    expect(own.votePath).toEqual(VOTE_PATH);
   });
 
   it("nothing to send: the own part blocked and no voice castable", async () => {
@@ -536,6 +579,7 @@ describe("planCarrierVote: the DA cannot run the vote", () => {
       reason: "no-key",
       own: { kind: "lines", total: parseEther("0.5") },
     });
+    if (!result.carried) throw new Error("no carried voice planned");
     expect(result.carried.casts.map((c) => c.owner)).toEqual([
       X_KEY.address,
       Y_KEY.address,
@@ -549,14 +593,134 @@ describe("planCarrierVote: the DA cannot run the vote", () => {
   it("float-low: the key cannot pay the gas of all chains", async () => {
     const { ctx, carried } = await world({ float: 1n });
     const result = await plan(ctx, carried);
-    // handleOps gas (verification 300k + call 3.5M + pre-verification 60k + overhead 150k) at 10 wei
     expect(result).toMatchObject({
       kind: "wallet",
       reason: "float-low",
-      need: 4_010_000n * 10n,
       have: 1n,
       own: { kind: "lines" },
     });
+    // handleOps gas at 10 wei: verification 300k, the call's 3.83M (three chains of two lines) through both holdbacks, pre-verification 60k, overhead 150k, and the data's intrinsic gas
+    const need =
+      result.kind === "wallet" && result.reason === "float-low"
+        ? result.need
+        : 0n;
+    expect(need % 10n).toBe(0n);
+    const intrinsic =
+      need / 10n -
+      (300_000n + callReserve(3_830_000n) + 60_000n + HANDLE_OPS_OVERHEAD);
+    expect(intrinsic).toBeGreaterThan(21_000n);
+    expect(intrinsic).toBeLessThan(200_000n);
+  });
+});
+
+/** The read of an enforcer that has no tree: the getter is not there, so the call reverts. */
+const noTree = () => failedRead({ reverts: "0x" });
+
+/** A node's internal error on that read. viem gives it the error of a revert. */
+const nodeFails = () =>
+  failedRead({ error: { code: -32603, message: "Internal error" } });
+
+describe("planCarrierVote: the path up to the DAO, read by the planner (ADR 0191)", () => {
+  it("reads it once, for the own voice and the voices carried", async () => {
+    const { ctx, carried } = await world();
+    const votePath = vi.fn<() => Promise<DomainPath>>(async () => VOTE_PATH);
+    const result = managerPlan(await plan(ctx, carried, { votePath }));
+    expect(votePath).toHaveBeenCalledTimes(1);
+    if (!result.call) throw new Error("no call");
+    expect(executionsOf(result.call.data).map((e) => e.votePath)).toEqual([
+      VOTE_PATH,
+      VOTE_PATH,
+      VOTE_PATH,
+    ]);
+  });
+
+  it("no-vote-path: the enforcer cannot give it, so the wallet votes the own lines and no carried voice is planned", async () => {
+    const { ctx, carried } = await world();
+    const votePath = async () => {
+      throw await noTree();
+    };
+    expect(await plan(ctx, carried, { votePath })).toEqual({
+      kind: "wallet",
+      reason: "no-vote-path",
+      own: {
+        kind: "lines",
+        curveId: CURVE,
+        deposits: [
+          {
+            termId: FOR_A,
+            assets: parseEther("0.3"),
+            minShares: floorAfter(0n, parseEther("0.3"), 0),
+          },
+          {
+            termId: AGAINST_B,
+            assets: parseEther("0.2"),
+            minShares: floorAfter(0n, parseEther("0.2"), 0),
+          },
+        ],
+        total: parseEther("0.5"),
+      },
+      carried: null,
+    });
+  });
+
+  it("no-vote-path keeps an own line the vault would refuse", async () => {
+    const { ctx, carried } = await world({
+      held: [`${CARRIER}:${AGAINST_A}`],
+    });
+    const votePath = async () => {
+      throw await noTree();
+    };
+    expect(await plan(ctx, carried, { votePath })).toMatchObject({
+      kind: "wallet",
+      reason: "no-vote-path",
+      own: { kind: "blocked", blocked: [{ termId: FOR_A }] },
+      carried: null,
+    });
+  });
+
+  it("keeps a node's own failure, which says nothing of the enforcer", async () => {
+    const { ctx, carried } = await world();
+    const failure = await nodeFails();
+    const votePath = async () => {
+      throw failure;
+    };
+    await expect(plan(ctx, carried, { votePath })).rejects.toBe(failure);
+  });
+});
+
+describe("planCarrierVote: a side the carrier withdraws whole before the vote (ADR 0191)", () => {
+  it("does not block its own line, which goes first in the call", async () => {
+    const { ctx, carried } = await world({
+      held: [`${CARRIER}:${AGAINST_A}`],
+    });
+    const result = managerPlan(
+      await plan(ctx, carried, { withdrawnFirst: [AGAINST_A] }),
+    );
+    expect(result.own.kind).toBe("in-call");
+    if (!result.call) throw new Error("no call");
+    expect(executionsOf(result.call.data).map((e) => e.receiver)).toEqual([
+      CARRIER,
+      X_KEY.address,
+      Y_KEY.address,
+    ]);
+  });
+
+  it("says nothing of the voices carried: an owner who holds the other side keeps it", async () => {
+    const { ctx, carried } = await world({
+      held: [`${X_KEY.address}:${AGAINST_A}`],
+    });
+    const result = managerPlan(
+      await plan(ctx, carried, { withdrawnFirst: [AGAINST_A] }),
+    );
+    // X's line on A is left out, as without the withdrawal (ADR 0013)
+    expect(result.carried.dropped).toEqual([
+      {
+        owner: X_KEY.address,
+        termId: FOR_A,
+        entryId: ENTRY_A,
+        holds: "against",
+      },
+    ]);
   });
 });
 

@@ -9,12 +9,12 @@ import { getDelegationHashOffchain } from "@metamask/smart-accounts-kit/utils";
  * DelegationAccount, EntryPoint and DeleGators. Every call is built by the
  * app's services; nothing here hand-builds calldata.
  *
- *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8573 --fork-block-number 9950000
+ *   anvil --fork-url https://testnet.rpc.intuition.systems/http --port 8573 --fork-block-number 10630000
  *   FORK_RPC_URL=http://127.0.0.1:8573 bunx vitest run scenarios-loop.fork
  *
  * The fork's clock is set inside the quests' delegation windows first, so the
  * suite does not depend on the day it runs. FORK_GAS_REPORT=<path> writes the
- * call gas of each redemption against its limit as JSON (ADR 0046).
+ * call gas of each redemption against its limit as JSON (ADRs 0046, 0190).
  * Skipped without FORK_RPC_URL.
  * Writes only to the fork.
  */
@@ -42,6 +42,7 @@ import { INTUITION_NETWORKS, intuitionTestnet } from "../intuition/network";
 import { matchDelegatedCasts } from "../quests/resolution";
 import { readDelegationEvents } from "../quests/resolution-reads";
 import type { ScheduleCandidate } from "../quests/schedule";
+import { scheduleOnFork } from "../test/fork-schedule";
 import {
   buildAddSignerUserOp,
   buildSetupCall,
@@ -64,6 +65,7 @@ import {
 } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { loadQuestVoteEnforcer } from "./deployments";
+import { readVotePath } from "./domain-tree";
 import { FRAMEWORK } from "./framework";
 import { deriveManagers } from "./manager-attribution";
 import {
@@ -107,6 +109,9 @@ const SETUP: SetupOptions = { floatFirst: true, deployByInitCode: true };
 /** The fixed call gas of one redeemed chain, beside the 500,000 base (ADR 0046, `vote.ts`). */
 const GAS_PER_CHAIN = 1_000_000n;
 const REDEEM_BASE_GAS = 500_000n;
+/** On top of it: each link of a chain past the third, and each entry of a voice past the first (ADR 0190). */
+const GAS_PER_LINK = 200_000n;
+const GAS_PER_ENTRY = 110_000n;
 
 type Quest = {
   id: Hex;
@@ -120,6 +125,9 @@ type Quest = {
  * Quests of the collection and two entries each, `(entry, best of, quest)`
  * term ids and schedule timestamps from 13579's indexer on 2026-12-08
  * (scratchpad q-entries-out.json). E2E, Y and Z share one schedule; W has its own.
+ * The admin 0x0478…0F74 withdrew E2E's, Y's and Z's at block 9953419, and
+ * filed none of them under the quests: the suite schedules and files them on
+ * its fork.
  */
 const QUESTS = {
   E2E: {
@@ -164,6 +172,13 @@ const SCHEDULE_ADMINS: Address[] = [
   "0x0478C3b20204AB3ab93241dFF3a04fA178Ae0F74",
   "0x868fE5943fc9F1f515b72601951eFA20B693Daf0",
 ];
+
+/** The path a vote's args carry, read as the app reads it (ADR 0154). */
+const votePathOf = (
+  client: PublicClient,
+  config: QuestVoteEnforcerConfig,
+  questId: Hex,
+) => readVotePath(client, { config, questId, admins: SCHEDULE_ADMINS });
 /**
  * 2026-12-07 01:33:20 UTC: inside every quest's delegate window above
  * (start + 3 days to end - 1 day; W's closes 2026-12-07 23:59:59).
@@ -228,7 +243,6 @@ describe.skipIf(!RPC)(
     let client: PublicClient;
     let anvil: ReturnType<typeof createTestClient>;
     let config: QuestVoteEnforcerConfig;
-    let deployBlock: bigint;
     let startBlock: bigint;
     let curveId: bigint;
     const windows = new Map<Hex, DelegationWindow & { kind: "scheduled" }>();
@@ -289,7 +303,6 @@ describe.skipIf(!RPC)(
       client,
       keys,
       links,
-      fromBlock: deployBlock,
     });
 
     /** A fresh wallet through `planSetup`'s steps, as the app runs them. */
@@ -471,6 +484,7 @@ describe.skipIf(!RPC)(
         slippageBps: SLIPPAGE_BPS,
         deposits: [{ termId, assets: amount }],
         questId: quest.id,
+        votePath: await votePathOf(client, config, quest.id),
         entryOf: await entryOf([termId]),
         window: windowOf(quest),
         now: await now(),
@@ -497,6 +511,7 @@ describe.skipIf(!RPC)(
         quest: {
           config,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([quest.entryA]),
           startsOn: window.startsOn,
           endsOn: window.endsOn,
@@ -581,6 +596,7 @@ describe.skipIf(!RPC)(
         {
           wallet: owner.address,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf([termId]),
           slippageBps: SLIPPAGE_BPS,
           entries: [{ termId, side: "for", amount: VOTE }],
@@ -713,7 +729,15 @@ describe.skipIf(!RPC)(
       if (deployment.kind !== "deployed")
         throw new Error(`No QuestVoteEnforcer on 13579: ${deployment.kind}`);
       config = deployment.config;
-      deployBlock = deployment.deployBlock;
+      for (const quest of Object.values(QUESTS))
+        await scheduleOnFork(client, anvil, {
+          transport: transport(),
+          config,
+          admin: SCHEDULE_ADMINS[0],
+          questId: quest.id,
+          startsOn: quest.startsOn,
+          endsOn: quest.endsOn,
+        });
       startBlock = await client.getBlockNumber();
       ({ defaultCurveId: curveId } = await client.readContract({
         address: config.multivault,
@@ -925,7 +949,7 @@ describe.skipIf(!RPC)(
 
     // ------------------------------------------------------------------ B. chain shapes
 
-    it("B1. depth: Max → D1 → … → D5; each depth votes, D5 last, gas per depth within the per-chain limit", async () => {
+    it("B1. depth: Max → D1 → … → D5; each depth votes, D5 last, gas per depth within its call gas", async () => {
       const owner = await setUp("B1 Max");
       const ds: Party[] = [];
       for (let i = 1; i <= 5; i++) ds.push(await setUp(`D${i}`));
@@ -960,8 +984,12 @@ describe.skipIf(!RPC)(
         expect(await shares(ds[k].address, quest.entryA)).toBe(0n);
         const line = gasLines[gasLines.length - 1];
         expect(line.label).toBe(`B1 depth ${k + 1} (${k + 2} links)`);
-        // one chain's operation has 500,000 + 1,000,000 call gas (ADR 0046); recordGas checks it holds
-        expect(line.callLimit).toBe(REDEEM_BASE_GAS + GAS_PER_CHAIN);
+        // one chain's operation has 500,000 + 1,000,000 call gas (ADR 0046), and 200,000 more for each of its k + 2 links past the third (ADR 0190); recordGas checks it holds
+        expect(line.callLimit).toBe(
+          REDEEM_BASE_GAS +
+            GAS_PER_CHAIN +
+            GAS_PER_LINK * BigInt(Math.max(0, k - 1)),
+        );
         depthGas.push(line);
         if (last) kept = { casts: await castsOn(quest, [owner]), hash };
         if (snapshot) await anvil.revert({ id: snapshot });
@@ -974,7 +1002,7 @@ describe.skipIf(!RPC)(
       for (let k = 1; k < 5; k++)
         expect(depthGas[k].callUsed).toBeGreaterThan(depthGas[k - 1].callUsed);
 
-      // two depth-5 chains in one call: the per-chain formula must still cover them
+      // two depth-5 chains in one call: each gets the gas of its own links
       const second = await setUp("B1 Max 2");
       const pair: SignedDelegation[] = [
         await delegate(second, ds[0]),
@@ -992,8 +1020,9 @@ describe.skipIf(!RPC)(
         "B1 two depth-5 chains (6 links each)",
       );
       expect(both.planned.casts).toHaveLength(2);
+      // each chain has six links, three past the third
       expect(gasLines[gasLines.length - 1].callLimit).toBe(
-        REDEEM_BASE_GAS + 2n * GAS_PER_CHAIN,
+        REDEEM_BASE_GAS + 2n * (GAS_PER_CHAIN + 3n * GAS_PER_LINK),
       );
     });
 
@@ -1078,6 +1107,7 @@ describe.skipIf(!RPC)(
         {
           wallet: carrier.address,
           questId: quest.id,
+          votePath: await votePathOf(client, config, quest.id),
           entryOf: await entryOf(terms),
           slippageBps: SLIPPAGE_BPS,
           ownEntries: terms.map((termId) => ({
@@ -1095,8 +1125,9 @@ describe.skipIf(!RPC)(
       expect(planned.own.kind).toBe("in-call");
       expect(planned.carried.notCast).toEqual([]);
       expect(planned.carried.casts).toHaveLength(3);
+      // four chains, each on the quest's two entries
       expect(planned.call.callGasLimit).toBe(
-        REDEEM_BASE_GAS + 4n * GAS_PER_CHAIN,
+        REDEEM_BASE_GAS + 4n * (GAS_PER_CHAIN + GAS_PER_ENTRY),
       );
 
       const before = await Promise.all(

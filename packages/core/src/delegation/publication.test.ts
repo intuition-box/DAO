@@ -1,9 +1,12 @@
 // @vitest-environment node
+import type { Caveat } from "@metamask/smart-accounts-kit";
 import {
   concat,
   decodeFunctionData,
   getAddress,
   keccak256,
+  size,
+  sliceHex,
   stringToHex,
   type Address,
   type Hex,
@@ -32,7 +35,10 @@ import {
   signsForDelegator,
   type ManagerPublication,
 } from "./publication";
-import type { QuestVoteEnforcerConfig } from "./quest-vote-enforcer";
+import {
+  TREE_TERMS_LENGTH,
+  type QuestVoteEnforcerConfig,
+} from "./quest-vote-enforcer";
 import type { SignedDelegation } from "./signing";
 
 const CHAIN = 13579;
@@ -135,7 +141,13 @@ const vaultReads = (existing: Hex[] = []) => {
         case "isTermCreated":
           return existing.includes(args[0] as Hex); // the term id
         case "previewAtomCreate":
+          previews.push({ functionName, args });
+          return [0n, 0n, 0n];
         case "previewTripleCreate":
+          // The deployed MultiVault previews a triple from its subject,
+          // predicate and object, then the assets, and reverts on the old
+          // (termId, assets) form.
+          if (args.length !== 4) throw new Error("execution reverted");
           previews.push({ functionName, args });
           return [0n, 0n, 0n];
         default:
@@ -250,7 +262,9 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
   });
 
   describe("checkManagerPublication", () => {
-    it("accepts a delegation, a relay and a manager link that name the delegate’s wallet", async () => {
+    it("accepts a delegation, a relay and a manager link of 224-byte terms that name the delegate’s wallet (ADR 0168)", async () => {
+      for (const link of [a.link, aToB, bToC])
+        expect(size(link.caveats[0].terms)).toBe(TREE_TERMS_LENGTH);
       expect(await check(world.publication("delegation", a, b, aToB))).toEqual({
         ok: true,
       });
@@ -261,6 +275,48 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
         await check(world.publication("manager-link", a, a, a.link)),
       ).toEqual({ ok: true });
     });
+
+    // the pages and the picker count what this accepts, and the vote refuses all three (ADRs 0162, 0168)
+    it.each<[string, (questVote: Caveat) => Caveat[]]>([
+      [
+        "in the 160-byte layout",
+        (questVote) => [
+          { ...questVote, terms: sliceHex(questVote.terms, 0, 160) },
+        ],
+      ],
+      [
+        "under a snapshot root",
+        (questVote) => [
+          {
+            ...questVote,
+            terms: concat([
+              sliceHex(questVote.terms, 0, 192),
+              `0x${"5a".repeat(32)}`,
+            ]),
+          },
+        ],
+      ],
+      [
+        "with a second caveat the app does not sign",
+        (questVote) => [
+          questVote,
+          { enforcer: world.PUBLISHER, terms: "0x", args: "0x" },
+        ],
+      ],
+    ])(
+      "refuses a delegation %s, as the chain checks do",
+      async (_label, change) => {
+        const honest = await world.delegate(a, b);
+        const signed = await signDelegationWithKey(
+          a.key,
+          { ...honest, caveats: change(honest.caveats[0]) },
+          world.CHAIN,
+        );
+        expect(
+          await check(world.publication("delegation", a, b, signed)),
+        ).toEqual({ ok: false, fault: { kind: "terms" } });
+      },
+    );
 
     it("accepts a delegate named by a DA of a later version (v1..MANAGER_VERSIONS)", async () => {
       const v3 = await deriveDelegationAccount(CHAIN, b.wallet, 3);
@@ -520,6 +576,12 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
         "previewAtomCreate",
         "previewTripleCreate",
       ]);
+      expect(previews[2].args).toEqual([
+        walletAtom,
+        HAS_DM,
+        linkAtom,
+        TRIPLE_COST + 7n,
+      ]);
     });
 
     it("refuses a delegation or relay: they go under delegates to", async () => {
@@ -623,6 +685,12 @@ describe("payload version 2: chains through the delegation account (ADRs 0041, 0
       expect(previews.map((p) => p.functionName)).toEqual([
         "previewAtomCreate",
         "previewTripleCreate",
+      ]);
+      expect(previews[1].args).toEqual([
+        walletAtom,
+        HAS_VA,
+        vaAtom,
+        TRIPLE_COST + 3n,
       ]);
       const vaTriple = keccak256(concat([walletAtom, HAS_VA, vaAtom]));
       expect(

@@ -1,5 +1,6 @@
 import { loadQuestVoteEnforcer } from "@intuition-box/core/delegation/deployments";
 import { FRAMEWORK } from "@intuition-box/core/delegation/framework";
+import { ARGS_ABI } from "@intuition-box/core/delegation/quest-vote-enforcer";
 import { deriveVotingAccount } from "@intuition-box/core/delegation/voting-account";
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import type { ScheduleTriple } from "@intuition-box/core/quests/schedule";
@@ -13,9 +14,13 @@ import {
   resetNet,
   tripleOf,
 } from "@intuition-box/core/test/fake-network";
+import { decodePermissionContexts } from "@metamask/smart-accounts-kit/utils";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import {
+  decodeAbiParameters,
+  decodeFunctionData,
   encodeErrorResult,
+  isAddressEqual,
   keccak256,
   parseAbi,
   parseEther,
@@ -66,6 +71,8 @@ const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
 if (deployment.kind !== "deployed")
   throw new Error("the testnet manifest ships with the app");
 const config = deployment.config;
+// the path's links are tried with the admins the manifest names, here its first (ADR 0192)
+const [PATH_ADMIN] = deployment.admins;
 
 const DAY = 86_400n;
 const NOW = 1_800_000_000n;
@@ -96,10 +103,11 @@ function quest({ own }: { own: bigint }) {
   net.block = NOW;
   net.reads = {
     getBondingCurveConfig: () => ({ registry: ADMIN, defaultCurveId: 1n }),
-    isAdmin: ({ args }) => args?.[0] === ADMIN,
+    isAdmin: ({ args }) => args?.[0] === ADMIN || args?.[0] === PATH_ADMIN,
     getShares: ({ args }) => {
       const [account, term] = args as [Address, Hex]; // getShares(account, term, curve)
-      if (account === ADMIN) return 1n;
+      // the setting's admin holds the schedule; both hold the path's links
+      if (account === ADMIN || account === PATH_ADMIN) return 1n;
       if (account === DELEGATE.address && term === T1) return own;
       return 0n;
     },
@@ -173,6 +181,38 @@ describe("useDelegateVote: the delegate’s carried voices on a quest (spec/plan
     expect(result.current.lastCast?.casts).toEqual([
       { owner: OWNER.address, amount: parseEther("0.3") },
     ]);
+  });
+
+  it("gives the enforcer the path the app reads on it, on every link of the voice: up to the DAO, each hop a listed admin the manifest names (ADRs 0154, 0192)", async () => {
+    quest({ own: 5n });
+    await publishDelegation(config, OWNER, DELEGATE.address);
+    const { result } = render(OPEN);
+    await waitFor(() => expect(result.current.data?.kind).toBe("open"));
+    const data = result.current.data;
+    if (data?.kind !== "open" || !data.plan.call)
+      throw new Error("no voice to cast");
+    const redeem = decodeFunctionData({
+      abi: parseAbi([
+        "function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)",
+      ]),
+      data: data.plan.call.data,
+    });
+    const [chain] = decodePermissionContexts([...redeem.args[0]]);
+    const paths = chain.map((link) => {
+      const caveat = link.caveats.find((c) =>
+        isAddressEqual(c.enforcer, config.enforcer),
+      );
+      if (!caveat) throw new Error("a link carries no QuestVoteEnforcer");
+      const [args] = decodeAbiParameters(ARGS_ABI, caveat.args);
+      return { path: args.path, hopAdmins: args.hopAdmins };
+    });
+    // the setting's admin holds each link too: the hops name the manifest's (ADR 0192)
+    expect(paths).toEqual(
+      chain.map(() => ({
+        path: [config.collectionId, config.daoId],
+        hopAdmins: [PATH_ADMIN, PATH_ADMIN],
+      })),
+    );
   });
 
   it("sends nothing when the browser key cannot pay the cast’s gas, and says so", async () => {

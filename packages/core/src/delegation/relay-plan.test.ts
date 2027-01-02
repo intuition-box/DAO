@@ -14,8 +14,11 @@ import {
   type RelayableVoice,
 } from "./relay-plan";
 
+const DAO: Hex = `0x${"da".repeat(32)}`;
 const COLLECTION: Hex = `0x${"c0".repeat(32)}`;
 const QUEST: Hex = `0x${"0a".repeat(32)}`;
+/** The levels of a deployment with a DAO level, as on 1155. */
+const levels = { daoId: DAO, collectionId: COLLECTION };
 const ALICE = getAddress("0xa11ce00000000000000000000000000000000001");
 const BOB = getAddress("0xb0b0000000000000000000000000000000000002");
 const ZET: Address = "0x1111111111111111111111111111111111111111";
@@ -93,7 +96,7 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
       cap: parseEther("2"),
     });
     expect(
-      planRelayChanges({ voices: [voice(), quest], shares, live: [] }),
+      planRelayChanges({ levels, voices: [voice(), quest], shares, live: [] }),
     ).toEqual({
       kind: "ok",
       revoke: [],
@@ -140,7 +143,9 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
     const live = thirds.map((t, i) =>
       relay(String(i + 1), v.hash, t.delegate, capOf(v.cap, t.percent)),
     );
-    expect(planRelayChanges({ voices: [v], shares: thirds, live })).toEqual({
+    expect(
+      planRelayChanges({ levels, voices: [v], shares: thirds, live }),
+    ).toEqual({
       kind: "ok",
       revoke: [],
       sign: [],
@@ -158,7 +163,12 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
       { delegate: SAULO, percent: 33.31 },
       { delegate: MAX, percent: 33.34 },
     ];
-    const plan = planRelayChanges({ voices: [v], shares: edited, live });
+    const plan = planRelayChanges({
+      levels,
+      voices: [v],
+      shares: edited,
+      live,
+    });
     expect(plan.revoke).toEqual([live[0], live[1]]);
     expect(plan.sign).toEqual([
       {
@@ -181,6 +191,7 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
     const zet = relay("1", v.hash, ZET, parseEther("5"));
     const saulo = relay("2", v.hash, SAULO, parseEther("5"));
     const plan = planRelayChanges({
+      levels,
       voices: [v],
       shares: [
         { delegate: ZET, percent: 50 },
@@ -206,7 +217,9 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
   it("revokes every relay when the wallet has no delegate left", () => {
     const v = voice();
     const zet = relay("1", v.hash, ZET, parseEther("10"));
-    expect(planRelayChanges({ voices: [v], shares: [], live: [zet] })).toEqual({
+    expect(
+      planRelayChanges({ levels, voices: [v], shares: [], live: [zet] }),
+    ).toEqual({
       kind: "ok",
       revoke: [zet],
       sign: [],
@@ -220,6 +233,7 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
     const first = relay("2", v.hash, SAULO, parseEther("10"));
     const twice = relay("3", v.hash, SAULO, parseEther("10"));
     const plan = planRelayChanges({
+      levels,
       voices: [v],
       shares: [
         { delegate: ZET, percent: 50 },
@@ -252,6 +266,7 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
     const other = relay("1", hash("f"), ZET, parseEther("1"));
     expect(
       planRelayChanges({
+        levels,
         voices: [voice()],
         shares: [{ delegate: ZET, percent: 100 }],
         live: [other],
@@ -274,6 +289,7 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
   it("skips a voice whose owner is a delegate: it would loop back", () => {
     expect(
       planRelayChanges({
+        levels,
         voices: [voice()],
         shares: [{ delegate: ALICE, percent: 100 }],
         live: [],
@@ -291,6 +307,7 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
     const other = voice({ hash: hash("b") });
     expect(
       planRelayChanges({
+        levels,
         voices: [relayed, other],
         shares: [{ delegate: ZET, percent: 100 }],
         live: [],
@@ -313,6 +330,7 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
   it("skips a voice whose cap rounds to zero at a share, whole: none of its relays is signed", () => {
     const trap = voice({ cap: 10n });
     const plan = planRelayChanges({
+      levels,
       voices: [trap, voice({ hash: hash("b") })],
       shares: [
         { delegate: ZET, percent: 99.99 },
@@ -332,6 +350,7 @@ describe("planRelayChanges: passing on every carried voice at the same split (AD
     const trap = voice({ cap: 10n });
     const live = relay("1", trap.hash, ZET, 9n);
     const plan = planRelayChanges({
+      levels,
       voices: [trap],
       shares: [
         { delegate: ZET, percent: 99.99 },
@@ -376,6 +395,7 @@ describe('planSave: what saving "My delegates" asks for (ADR 0017)', () => {
       voice({ hash: hash("c") }),
     ];
     const plan = planSave({
+      levels,
       total: parseEther("10"),
       rows: [
         { delegate: ZET, percent: 70, domainId: COLLECTION },
@@ -398,6 +418,7 @@ describe('planSave: what saving "My delegates" asks for (ADR 0017)', () => {
     const zet = current("1", ZET, parseEther("5"));
     const saulo = current("2", SAULO, parseEther("5"));
     const plan = planSave({
+      levels,
       total: parseEther("10"),
       rows: [
         {
@@ -436,6 +457,7 @@ describe('planSave: what saving "My delegates" asks for (ADR 0017)', () => {
     const v = voice();
     const zet = current("1", ZET, parseEther("5"));
     const plan = planSave({
+      levels,
       total: parseEther("8"),
       rows: [
         {
@@ -460,6 +482,7 @@ describe('planSave: what saving "My delegates" asks for (ADR 0017)', () => {
   it("refuses the delegations’ split, but only skips a voice that would loop (ADR 0018)", () => {
     expect(
       planSave({
+        levels,
         total: parseEther("1"),
         rows: [{ delegate: ZET, percent: 60, domainId: COLLECTION }],
         current: [],
@@ -472,6 +495,7 @@ describe('planSave: what saving "My delegates" asks for (ADR 0017)', () => {
     });
     expect(
       planSave({
+        levels,
         total: parseEther("1"),
         rows: [{ delegate: ALICE, percent: 100, domainId: COLLECTION }],
         current: [],
@@ -503,5 +527,67 @@ describe('relayCost: what "Pass on to my delegates" asks the wallet for (ADR 001
     expect(relayCost(changes, { publisher: true })).toEqual({
       transactions: 0,
     });
+  });
+});
+
+describe("planRelayChanges: a voice given on the DAO is passed on for the quests (ADRs 0155, 0193)", () => {
+  const shares = [{ delegate: ZET, percent: 100 }];
+  const onDao = voice({ domainId: DAO });
+  const onQuests = {
+    parent: onDao.hash,
+    delegate: ZET,
+    domainId: COLLECTION,
+    cap: parseEther("10"),
+  };
+
+  it("signs its relay on the quests, never on the DAO", () => {
+    expect(
+      planRelayChanges({ levels, voices: [onDao], shares, live: [] }).sign,
+    ).toEqual([onQuests]);
+  });
+
+  it("keeps its live relay on the quests", () => {
+    const live = [relay("1", onDao.hash, ZET, parseEther("10"), COLLECTION)];
+    expect(planRelayChanges({ levels, voices: [onDao], shares, live })).toEqual(
+      { kind: "ok", revoke: [], sign: [], skipped: [] },
+    );
+  });
+
+  it("leaves alone a live relay on the DAO, signed by other means, while its share holds", () => {
+    const live = [relay("1", onDao.hash, ZET, parseEther("10"), DAO)];
+    expect(planRelayChanges({ levels, voices: [onDao], shares, live })).toEqual(
+      { kind: "ok", revoke: [], sign: [], skipped: [] },
+    );
+  });
+
+  it("replaces a live relay on the DAO by one on the quests when its share changes", () => {
+    const live = [relay("1", onDao.hash, ZET, parseEther("4"), DAO)];
+    const plan = planRelayChanges({ levels, voices: [onDao], shares, live });
+    expect(plan.revoke).toEqual(live);
+    expect(plan.sign).toEqual([onQuests]);
+  });
+
+  it("keeps the DAO’s id as any other term where the deployment has no DAO level", () => {
+    expect(
+      planRelayChanges({
+        levels: { daoId: null, collectionId: COLLECTION },
+        voices: [onDao],
+        shares,
+        live: [],
+      }).sign,
+    ).toEqual([{ ...onQuests, domainId: DAO }]);
+  });
+
+  it("is planned the same by a save", () => {
+    const plan = planSave({
+      levels,
+      total: parseEther("10"),
+      rows: [{ delegate: ZET, percent: 100, domainId: COLLECTION }],
+      current: [],
+      voices: [onDao],
+      relays: [],
+    });
+    if (plan.kind !== "ok") throw new Error(plan.reason);
+    expect(plan.signRelays).toEqual([onQuests]);
   });
 });

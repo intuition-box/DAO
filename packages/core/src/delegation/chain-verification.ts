@@ -11,7 +11,6 @@ import {
   parseAbi,
   recoverTypedDataAddress,
   size,
-  sliceHex,
   zeroAddress,
   zeroHash,
   type Address,
@@ -23,8 +22,8 @@ import { FRAMEWORK } from "./framework";
 import { hasFrameworkCaveats, isManagerLinkLive } from "./manager-link";
 import {
   decodeEnforcerTerms,
-  LINKED_TERMS_LENGTH,
-  MANAGER_TERMS_LENGTH,
+  hasCanonicalAddresses,
+  TREE_TERMS_LENGTH,
   type EnforcerTerms,
   type QuestVoteEnforcerConfig,
 } from "./quest-vote-enforcer";
@@ -86,9 +85,6 @@ export type ChainCheck =
 /** The framework's ANY_DELEGATE. */
 const ANY_DELEGATE = ANY_BENEFICIARY;
 const ERC1271_MAGIC = "0x1626ba7e";
-const WORD = 32;
-/** The address words of manager-link and linked terms: `wallet` (word 0) and `manager` (word 3). */
-const ADDRESS_WORDS = [0, 3];
 
 const readAbi = parseAbi([
   "function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)",
@@ -142,22 +138,18 @@ type LinkTerms =
   | { ok: true; terms: ManagerLinkTermsOf | LinkedTermsOf }
   | { ok: false; fault: ChainFault };
 
-/** Whether every address word of `terms` has zero upper 12 bytes, as Solidity's `abi.decode` requires. */
-function hasCanonicalAddresses(terms: Hex): boolean {
-  return ADDRESS_WORDS.every(
-    (word) => BigInt(sliceHex(terms, word * WORD, word * WORD + 12)) === 0n,
-  );
-}
-
 /**
  * The `QuestVoteEnforcer` terms of link `index`, when its caveats are the set
- * the app signs: at the root, a manager link's first caveat with 128-byte
- * terms (ADR 0033), the framework's three after it left to
- * `checkManagerChainShape`, which reads them with the owner (ADR 0130); below
- * it, 160-byte terms with no manager (ADR 0039), optionally followed by
- * `TimestampEnforcer` (ADR 0012).
+ * the app signs, with the 224-byte terms, the only ones it signs (ADR 0168),
+ * on the live tree, since it gives no snapshot proofs (ADR 0162): at the root,
+ * a manager link's first caveat (ADR 0033), the framework's three after it
+ * left to `checkManagerChainShape`, which reads them with the owner (ADR
+ * 0130); below it, terms with no manager (ADR 0039), optionally followed by
+ * `TimestampEnforcer` (ADR 0012). The enforcer reads no other length (ADR
+ * 0186). The check of a publication asks this rule too, so no page counts a
+ * voice the vote refuses.
  */
-function linkTerms(
+export function acceptedTerms(
   link: Delegation,
   index: number,
   isRoot: boolean,
@@ -177,16 +169,15 @@ function linkTerms(
     )
       return caveats;
   }
-  const length = size(enforcer.terms);
-  if (length !== (isRoot ? MANAGER_TERMS_LENGTH : LINKED_TERMS_LENGTH))
-    return caveats;
+  if (size(enforcer.terms) !== TREE_TERMS_LENGTH) return caveats;
   if (!hasCanonicalAddresses(enforcer.terms))
     return { ok: false, fault: { kind: "non-canonical-terms", index } };
   const terms = decodeEnforcerTerms(enforcer.terms);
-  if (isRoot && terms?.kind === "manager-link") return { ok: true, terms };
+  if (terms?.snapshotRoot !== zeroHash) return caveats;
+  if (isRoot && terms.kind === "manager-link") return { ok: true, terms };
   if (
     !isRoot &&
-    terms?.kind === "linked" &&
+    terms.kind === "linked" &&
     isAddressEqual(terms.manager, zeroAddress)
   )
     return { ok: true, terms };
@@ -197,9 +188,9 @@ function linkTerms(
  * The chain's shape, from the delegations alone: the leaf names the redeeming
  * DA, each link stands on its parent (authority, delegator = parent's
  * delegate), the root is a manager link on `ROOT_AUTHORITY` whose delegate is
- * the DA it names, whose domain is the collection and whose framework caveats
- * bound every vote to deposits for the owner (ADR 0130), and every link
- * carries the Quest caveat set naming one owner.
+ * the DA it names, whose domain is the DAO or the collection (ADR 0152) and
+ * whose framework caveats bound every vote to deposits for the owner (ADR
+ * 0130), and every link carries the Quest caveat set naming one owner.
  */
 export function checkManagerChainShape(
   chain: Delegation[],
@@ -230,11 +221,11 @@ export function checkManagerChainShape(
 
   const terms: (ManagerLinkTermsOf | LinkedTermsOf)[] = [];
   for (const [index, link] of chain.entries()) {
-    const read = linkTerms(link, index, index === rootIndex, config);
+    const read = acceptedTerms(link, index, index === rootIndex, config);
     if (!read.ok) return read;
     terms.push(read.terms);
   }
-  const rootTerms = terms[rootIndex] as ManagerLinkTermsOf; // linkTerms reads only a manager link at the root
+  const rootTerms = terms[rootIndex] as ManagerLinkTermsOf; // acceptedTerms reads only a manager link at the root
   const owner = getAddress(rootTerms.wallet);
   const mixed = terms.findIndex((t) => !isAddressEqual(t.wallet, owner));
   if (mixed >= 0) return fail({ kind: "mixed-owners", index: mixed });

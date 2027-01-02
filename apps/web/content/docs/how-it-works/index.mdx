@@ -80,12 +80,12 @@ See [The delegation account](/docs/how-it-works/delegation-account).
 See [Security model](/docs/how-it-works/security).
 
 </Accordion>
-<Accordion title="QuestVoteEnforcer: the only contract Quest deploys">
+<Accordion title="QuestVoteEnforcer: the contract Quest deploys, behind a proxy">
 
 - Every link of every chain carries it as a caveat: the manager link, each delegation and each relay.
-- On each vote: the call is a MultiVault deposit on entries of one quest, credited to the owner's wallet, inside the link's domain.
-- On a delegated vote, also: the cap per quest, the delegation window, and that the delegation was not already used on that quest.
-- It is not upgradeable.
+- On each vote: the call is a MultiVault deposit on entries of one quest, on the default curve, credited to the owner's wallet, and the quest's path to the DAO reaches the link's domain within the link's depth.
+- On a delegated vote, also: the cap, the delegation window, and that the delegation was not already used on that quest.
+- Only a Timelock the DAO's Safe controls can upgrade it, and the Safe can pause it. Whatever its version, the manager link's three framework caveats keep a chain to deposits on the MultiVault for the owner's wallet.
 
 See [Delegations and the enforcer](/docs/how-it-works/delegations).
 

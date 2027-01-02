@@ -244,7 +244,6 @@ describe.skipIf(!RPC)(
           wallet: owner.address,
           votingAccount: account.address,
           multivault: MV,
-          fromBlock: 0n,
         });
       expect(setupStep(await read())).toBe("deploy");
       await send(buildDeployCall(account));
@@ -345,7 +344,6 @@ describe.skipIf(!RPC)(
         wallet: owner.address,
         votingAccount: account.address,
         multivault: MV,
-        fromBlock: 0n,
       });
       expect(setupStep(state)).toBe("approve");
       const result = await preflightCall(
