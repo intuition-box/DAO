@@ -58,6 +58,18 @@ describe("usePoint", () => {
     expect(onPoint).not.toHaveBeenCalled();
   });
 
+  it("reports nothing when the pointer leaves an element it never moved on", () => {
+    const { onPoint } = watch();
+    send(watched(), "pointerenter");
+    send(watched(), "pointerleave");
+    expect(onPoint).not.toHaveBeenCalled();
+    // the focus lit it: a resting pointer the page scrolls away leaves it lit
+    send(inside(), "focusin");
+    send(watched(), "pointerenter");
+    send(watched(), "pointerleave");
+    expect(onPoint.mock.calls).toEqual([[true]]);
+  });
+
   it("lights the element again when the pointer comes back and moves on it", () => {
     const { onPoint } = watch();
     send(inside(), "pointermove");

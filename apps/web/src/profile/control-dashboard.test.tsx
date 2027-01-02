@@ -1027,6 +1027,13 @@ describe("ControlDashboard: while the accounts are read", () => {
 
 describe("ControlDashboard: the control band follows the pointer (ADR 0097)", () => {
   const emphasis = (title: string) => card(title).getAttribute("data-emphasis");
+  /** The keyboard reaches the voting account card's button. */
+  const focusVoting = () =>
+    fireEvent.focusIn(
+      within(card("Voting account")).getByRole("button", {
+        name: "Manage Voting account",
+      }),
+    );
   /** The pointer comes onto a card and moves on it, or leaves it. */
   const point = (el: HTMLElement, on: boolean) =>
     act(() => {
@@ -1099,6 +1106,31 @@ describe("ControlDashboard: the control band follows the pointer (ADR 0097)", ()
     expect(emphasis("Voting account")).toBeNull();
     expect(emphasis("zet.box")).toBeNull();
     expect(screen.getByText(/Point at an account/)).toBeTruthy();
+  });
+
+  it("keeps the card the focus reached when it goes out from under a resting pointer (ADR 0214)", async () => {
+    render_();
+    focusVoting();
+    act(() => {
+      card("Voting account").dispatchEvent(new Event("pointerenter"));
+      card("Voting account").dispatchEvent(new Event("pointerleave"));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(emphasis("Voting account")).toBe("focus");
+  });
+
+  it("keeps the card the focus reached when the band goes out from under a resting pointer (ADR 0214)", async () => {
+    render_();
+    focusVoting();
+    const band = screen.getByRole("region", {
+      name: "MultiVault permission",
+    }).parentElement;
+    act(() => {
+      band?.dispatchEvent(new Event("pointerenter"));
+      band?.dispatchEvent(new Event("pointerleave"));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(emphasis("Voting account")).toBe("focus");
   });
 
   it("does not light the wallet for a delegation account it was removed from", () => {

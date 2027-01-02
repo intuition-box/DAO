@@ -6,9 +6,10 @@ import { useEffect, useRef, type RefObject } from "react";
  * (ADR 0097): it is not made a control, so the listeners are not React props.
  *
  * The pointer counts once it moves or presses on the element, not when the
- * element only comes under it: the page scrolls under a resting pointer on
- * arrival (ADR 0214), and the card it stopped on would light instead of the
- * one the focus reached.
+ * element only comes under it, and its leaving counts only after that: the
+ * page scrolls under a resting pointer on arrival (ADR 0214), and the card it
+ * stopped on, or carried away, would change the band in place of the card the
+ * focus reached.
  */
 export function usePoint<T extends HTMLElement>(
   onPoint: ((on: boolean) => void) | undefined,
@@ -21,14 +22,15 @@ export function usePoint<T extends HTMLElement>(
   useEffect(() => {
     const node = el.current;
     if (!node) return;
-    let pointed = false;
+    let isPointed = false;
     const point = () => {
-      if (pointed) return;
-      pointed = true;
+      if (isPointed) return;
+      isPointed = true;
       latest.current?.(true);
     };
     const leave = () => {
-      pointed = false;
+      if (!isPointed) return;
+      isPointed = false;
       latest.current?.(false);
     };
     const on = () => latest.current?.(true);
