@@ -1451,9 +1451,35 @@ describe.skipIf(!RPC)(
         ok: false,
         fault: { kind: "non-canonical-terms", index: 0 },
       });
+      // the app reads nothing in those terms (ADR 0196), so it builds no such vote
+      await expect(
+        forcedCall(m.address, [nonCanonical, mToS, m.link], quest),
+      ).rejects.toThrow(/within its chain's cap per quest/);
+      // on chain: the call built on the honest terms, with the forged ones put back in its data
+      const readable = await forcedCall(
+        m.address,
+        [{ ...nonCanonical, caveats: honest.caveats }, mToS, m.link],
+        quest,
+      );
+      const forged: Hex = `0x${readable.data
+        .slice(2)
+        .replace(honest.caveats[0].terms.slice(2), dirty.slice(2))}`;
+      expect(forged).not.toBe(readable.data);
+      const refusal = await simulateRedemption(client, {
+        ...readable,
+        data: forged,
+      });
+      expect(refusal).toMatchObject({ ok: false });
+      // Saulo's key signed the forged terms: the enforcer refuses them, not the signature check
+      expect(refusal).not.toMatchObject({ reason: "InvalidERC1271Signature" });
+      // the same vote on the honest terms passes: only the dirty word is refused
+      const signed = await signDelegationWithKey(s.key, honest, CHAIN);
       expect(
-        await tryCarried(z.key, m.address, [nonCanonical, mToS, m.link], quest),
-      ).toMatchObject({ ok: false, hash: null });
+        await simulateRedemption(
+          client,
+          await forcedCall(m.address, [signed, mToS, m.link], quest),
+        ),
+      ).toEqual({ ok: true });
 
       // forgery: Max's key signs a delegation to ANY_DELEGATE (buildDelegation refuses no delegate, the app never names it)
       const open = await signDelegationWithKey(
