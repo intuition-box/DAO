@@ -15,6 +15,7 @@ import type { Address } from "viem";
 
 import { shortAddress } from "@/components/account";
 
+import { firstFocus } from "./first-focus";
 import { usePoint } from "./use-point";
 
 /** How a card reads: live, not created yet (dashed), needing the user (amber) or not built (greyed). */
@@ -128,6 +129,7 @@ export function AccountCard({
 }: AccountCardProps) {
   const titleId = useId();
   const frame = usePoint<HTMLElement>(onPoint);
+  const popup = useRef<HTMLDivElement>(null);
   // the modal closed and the button that opened it went with what it managed: focus goes to the card
   const hasButton = !loading && !!(action ?? children);
   const wasOpen = useRef(false);
@@ -143,7 +145,7 @@ export function AccountCard({
       aria-busy={loading || undefined}
       data-emphasis={emphasis}
       ref={frame}
-      className={`flex min-w-0 scroll-mt-6 flex-col rounded-lg border motion-color focus-visible:outline-hidden ${FRAME[loading ? "live" : state]} ${emphasis ? EMPHASIS[emphasis] : ""}`}
+      className={`flex min-w-0 scroll-mt-6 flex-col rounded-lg border motion-color focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-hidden ${FRAME[loading ? "live" : state]} ${emphasis ? EMPHASIS[emphasis] : ""}`}
     >
       <div className="flex items-center gap-3 px-4 pt-4">
         {loading ? (
@@ -219,7 +221,11 @@ export function AccountCard({
       {children && !loading && (
         <Dialog open={!!open} onOpenChange={(next) => !next && onToggle?.()}>
           {/* the title, then the note right under it (ADR 0087); without the note, the settings' own alert describes the dialog */}
-          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogContent
+            ref={popup}
+            initialFocus={() => firstFocus(popup.current)}
+            className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+          >
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
               {noteInModal && (

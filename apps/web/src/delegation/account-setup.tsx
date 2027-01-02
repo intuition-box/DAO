@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 
 import { INTUITION } from "@intuition-box/core/intuition/network";
 
@@ -7,6 +8,7 @@ import { AmountInput } from "@/components/amount-input";
 import { Field, SubmitButton, TxError } from "@/components/forms";
 import { StepMark, type StepState } from "@/components/step-mark";
 import { useTxAction } from "@/components/use-tx-action";
+import { DELEGATION_ACCOUNT_ID } from "@/profile/control-dashboard";
 
 import type {
   SetupActor,
@@ -275,6 +277,24 @@ export function AccountSetup({
       </p>
     );
   }
+  // a link the app no longer reads still lets its delegates vote: no other is
+  // signed until it is revoked (ADRs 0197, 0207); a wallet whose own link
+  // counts is not told to set up again
+  if (security.data?.hasEarlierLink && state.managerLink === "missing") {
+    return (
+      <p role="alert" className="text-sm text-warning">
+        Your manager link was signed for an earlier version of the app and no
+        longer counts here. It stays live until you revoke everything on{" "}
+        <Link
+          to={`/profile#${DELEGATION_ACCOUNT_ID}`}
+          className="rounded-sm underline underline-offset-4 hover:text-contrast focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden"
+        >
+          your profile’s delegation account card
+        </Link>
+        : do that first, then set up again.
+      </p>
+    );
+  }
   if (status.setup.ready || needsRecovery(security)) return null;
   // whether this browser only lacks its key isn't known: the setup isn't offered on a guess
   if (security.error && !security.data)
@@ -299,14 +319,6 @@ export function AccountSetup({
         wallet popup. The cards below fill as each step lands. Every vote lands
         on your wallet.
       </p>
-      {/* a link the app no longer reads still lets its delegates vote (ADR 0197); a wallet whose own link counts is not told to set up again */}
-      {security.data?.hasEarlierLink && state.managerLink === "missing" && (
-        <p role="alert" className="mt-4 max-w-prose text-sm text-warning">
-          Your manager link was signed for an earlier version of the app and no
-          longer counts here. It stays live until you revoke everything: do that
-          first, then set up again.
-        </p>
-      )}
       <SetupSequence
         hook={hook}
         steps={steps}

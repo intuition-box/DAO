@@ -19,6 +19,7 @@ import {
   type SetupState,
   type SetupStepId,
 } from "@intuition-box/core/delegation/account-setup";
+import { liveLinksOf } from "@intuition-box/core/delegation/active-manager";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import {
   buildManagerLink,
@@ -151,6 +152,7 @@ export function useAccountSetup() {
     deployment,
     keys,
     managerLinks,
+    everyManagerLink,
     ready,
     send,
     runAccountOp,
@@ -250,6 +252,10 @@ export function useAccountSetup() {
         throw new Error(
           `Your manager link could not be pinned: ${plan.reason}`,
         );
+      let last: Hex | undefined;
+      for (const call of plan.calls) last = (await send(call, on)).hash;
+      // read once the link's calls landed: they may have created the wallet's
+      // atom, and the vault refuses an atom it holds
       const votingAccount = (
         await deriveVotingAccount(DELEGATION_CHAIN_ID, owner)
       ).address;
@@ -262,9 +268,7 @@ export function useAccountSetup() {
           votingAccount,
         }),
       });
-      let last: Hex | undefined;
-      for (const call of [...plan.calls, ...accountCalls])
-        last = (await send(call, on)).hash;
+      for (const call of accountCalls) last = (await send(call, on)).hash;
       await markKeptManagerLinkPublished(DELEGATION_CHAIN_ID, owner, keys);
       return last;
     },
@@ -289,6 +293,25 @@ export function useAccountSetup() {
             : "Two live manager links name your wallet: revoke everything, then set up again",
         );
       }
+      // read again here, whatever the view said: a live link the app no longer
+      // reads still lets its delegates vote, and no other is signed beside it
+      // (ADR 0207)
+      if (
+        plan.steps.some((step) => step.id === "sign-manager-link") &&
+        (
+          await liveLinksOf(
+            {
+              config: ctx.config,
+              client: ctx.client,
+              links: await everyManagerLink(),
+            },
+            owner,
+          )
+        ).length > 0
+      )
+        throw new Error(
+          "A manager link you signed for an earlier version of the app is still live: revoke everything on your profile’s delegation account card, then set up again",
+        );
       const steps = sequenceOf(
         plan,
         await loadKeptManagerLink(DELEGATION_CHAIN_ID, owner, keys),
@@ -438,6 +461,7 @@ export function useAccountSetup() {
     [
       ready,
       context,
+      everyManagerLink,
       keys,
       refresh,
       keySubmitter,

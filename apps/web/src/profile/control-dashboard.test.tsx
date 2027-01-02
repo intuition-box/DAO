@@ -65,6 +65,7 @@ const securityHook = (
   kind: string,
   agentSigns = false,
   revocable = kind !== "not-set-up",
+  hasEarlierLink = false,
 ) =>
   ({
     data: {
@@ -97,6 +98,7 @@ const securityHook = (
                 : []),
             ],
       revocable,
+      hasEarlierLink,
     },
     isLoading: false,
     error: null,
@@ -191,6 +193,7 @@ const tree = ({
   agent = "none" as "none" | "set-up" | "active",
   agentSigns = false,
   revocable = undefined as boolean | undefined,
+  hasEarlierLink = false,
 } = {}) => (
   <MemoryRouter initialEntries={["/profile"]}>
     <ControlDashboard
@@ -215,7 +218,7 @@ const tree = ({
               data: undefined,
               isLoading: loading,
             } as unknown as Props["security"])
-          : securityHook(recovery, agentSigns, revocable)
+          : securityHook(recovery, agentSigns, revocable, hasEarlierLink)
       }
       agent={
         failed
@@ -697,6 +700,82 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
     expect(dialog.queryByRole("region", { name: "Go to" })).toBeNull();
   });
 
+  it("opens a modal that holds only its danger zone on its close button, never on “Revoke everything” (ADR 0209)", async () => {
+    render_({ ready: false, recovery: "not-set-up", revocable: true });
+    const dialog = manage("Delegation account");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        dialog.getByRole("button", { name: "Close" }),
+      ),
+    );
+  });
+
+  it("opens an active agent’s modal on its close button, never on “Stop the agent” (ADR 0209)", async () => {
+    render_({ agent: "active" });
+    const dialog = manage("Agent");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        dialog.getByRole("button", { name: "Close" }),
+      ),
+    );
+  });
+
+  it("opens a modal on its first control when one stands before its danger zone", async () => {
+    render_();
+    const dialog = manage("Delegation account");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        section(dialog, "Details").getByRole("link", { name: new RegExp(DA) }),
+      ),
+    );
+  });
+
+  it("asks for attention when a link signed for an earlier version is live beside the one the app accepts, and says why (ADR 0210)", () => {
+    render_({ hasEarlierLink: true });
+    const note = within(card("Delegation account")).getByText(
+      "A manager link you signed for an earlier version of the app is still live, and its delegates can still vote with your budget. Revoke everything, then set up again.",
+    );
+    expect(note.className).toContain("warning");
+    // the account the app reads is still shown
+    expect(
+      within(card("Delegation account")).getByText(DA, { exact: false }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the taken-over account’s note first, an earlier live link beside it or not (ADR 0210)", () => {
+    render_({ recovery: "taken-over", hasEarlierLink: true });
+    expect(
+      within(card("Delegation account")).getByText(
+        "Your wallet no longer signs for this delegation account: a browser key removed it. Revoke everything, then set up again.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(card("Delegation account")).queryByText(
+        /signed for an earlier version of the app/,
+      ),
+    ).toBeNull();
+  });
+
+  it("is the place the setup links to (ADR 0208)", () => {
+    render_({ ready: false, recovery: "not-set-up", revocable: true });
+    expect(document.getElementById("delegation-account")).toBe(
+      card("Delegation account"),
+    );
+  });
+
+  it("rings the card a link leads to once the keyboard brings the focus there, the cards the addresses name taking it from a script (ADR 0214)", () => {
+    render_();
+    for (const [title, id] of [
+      ["Voting account", "voting-account"],
+      ["Delegation account", "delegation-account"],
+    ]) {
+      const named = card(title);
+      expect(named.id).toBe(id);
+      expect(named.tabIndex).toBe(-1);
+      expect(named.className).toContain("focus-visible:ring-3");
+    }
+  });
+
   it("offers “Revoke everything” when two live manager links name the wallet, as the setup asks", () => {
     render_({ ready: false, recovery: "ambiguous-manager-link" });
     expect(
@@ -708,7 +787,7 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
 
   describe("“Revoke everything” keeps its place while the modal is open (ADR 0197)", () => {
     const REVOKED =
-      "Revoked: your delegations and the voices entrusted to you no longer count.";
+      "Revoked: your delegations and the voices entrusted to you no longer count. To delegate again, set up again.";
 
     /** “Revoke everything” held until the test settles it, as the hook is between its sends. */
     const held = () => {
@@ -755,12 +834,13 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
       expect(document.activeElement).toBe(said);
     });
 
-    it("keeps the failure in view when a link of an earlier version fails after the accepted one was revoked", async () => {
+    it("keeps the failure in view when the view, read again while revoking, holds only a link of an earlier version", async () => {
       vi.spyOn(console, "error").mockImplementationOnce(() => {});
       const revocation = held();
       const { rerender } = render_();
       const dialog = await revokeInTheModal();
-      // the accepted link is revoked and the view read again: the earlier one is left
+      // the view read again holds only a link of an earlier version: the app
+      // reads no delegation account
       rerender(tree({ ready: false, recovery: "not-set-up", revocable: true }));
       await act(async () =>
         revocation.fail(new Error("Revoking failed: the node did not answer")),
@@ -773,7 +853,7 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
       ).toBeTruthy();
     });
 
-    it("keeps the failure in view when the second of two accepted links fails", async () => {
+    it("keeps the failure in view when the view, read again while revoking, holds one of the two accepted links", async () => {
       vi.spyOn(console, "error").mockImplementationOnce(() => {});
       const revocation = held();
       const { rerender } = render_({
@@ -781,7 +861,8 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
         recovery: "ambiguous-manager-link",
       });
       const dialog = await revokeInTheModal();
-      // one of the two is revoked and the view read again: the app reads the other's delegation account
+      // the view read again holds one accepted link: the app reads its
+      // delegation account
       rerender(tree());
       await act(async () =>
         revocation.fail(new Error("Revoking failed: the node did not answer")),
@@ -946,10 +1027,22 @@ describe("ControlDashboard: while the accounts are read", () => {
 
 describe("ControlDashboard: the control band follows the pointer (ADR 0097)", () => {
   const emphasis = (title: string) => card(title).getAttribute("data-emphasis");
-  /** The pointer enters or leaves a card. */
+  /** The keyboard reaches the voting account card's button. */
+  const focusVoting = () =>
+    fireEvent.focusIn(
+      within(card("Voting account")).getByRole("button", {
+        name: "Manage Voting account",
+      }),
+    );
+  /** The pointer comes onto a card and moves on it, or leaves it. */
   const point = (el: HTMLElement, on: boolean) =>
     act(() => {
-      el.dispatchEvent(new Event(on ? "pointerenter" : "pointerleave"));
+      if (!on) {
+        el.dispatchEvent(new Event("pointerleave"));
+        return;
+      }
+      el.dispatchEvent(new Event("pointerenter"));
+      el.dispatchEvent(new Event("pointermove", { bubbles: true }));
     });
 
   it("lights only the wallet for the voting account", () => {
@@ -1005,6 +1098,41 @@ describe("ControlDashboard: the control band follows the pointer (ADR 0097)", ()
     expect(emphasis("Delegation account")).toBe("related");
   });
 
+  it("lights no card that only comes under a resting pointer, as the page scrolls (ADR 0214)", () => {
+    render_();
+    act(() => {
+      card("Voting account").dispatchEvent(new Event("pointerenter"));
+    });
+    expect(emphasis("Voting account")).toBeNull();
+    expect(emphasis("zet.box")).toBeNull();
+    expect(screen.getByText(/Point at an account/)).toBeTruthy();
+  });
+
+  it("keeps the card the focus reached when it goes out from under a resting pointer (ADR 0214)", async () => {
+    render_();
+    focusVoting();
+    act(() => {
+      card("Voting account").dispatchEvent(new Event("pointerenter"));
+      card("Voting account").dispatchEvent(new Event("pointerleave"));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(emphasis("Voting account")).toBe("focus");
+  });
+
+  it("keeps the card the focus reached when the band goes out from under a resting pointer (ADR 0214)", async () => {
+    render_();
+    focusVoting();
+    const band = screen.getByRole("region", {
+      name: "MultiVault permission",
+    }).parentElement;
+    act(() => {
+      band?.dispatchEvent(new Event("pointerenter"));
+      band?.dispatchEvent(new Event("pointerleave"));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(emphasis("Voting account")).toBe("focus");
+  });
+
   it("does not light the wallet for a delegation account it was removed from", () => {
     render_({ recovery: "taken-over" });
     point(card("Delegation account"), true);
@@ -1014,9 +1142,11 @@ describe("ControlDashboard: the control band follows the pointer (ADR 0097)", ()
 });
 
 describe("ControlDashboard: the MultiVault permission (ADR 0100)", () => {
+  /** The pointer comes onto a card and moves on it. */
   const point = (el: HTMLElement) =>
     act(() => {
       el.dispatchEvent(new Event("pointerenter"));
+      el.dispatchEvent(new Event("pointermove", { bubbles: true }));
     });
   const vault = () =>
     screen.queryByRole("region", { name: "MultiVault permission" });
@@ -1043,6 +1173,7 @@ describe("ControlDashboard: the MultiVault permission (ADR 0100)", () => {
     act(() => {
       card("Voting account").dispatchEvent(new Event("pointerleave"));
       band?.dispatchEvent(new Event("pointerenter"));
+      band?.dispatchEvent(new Event("pointermove", { bubbles: true }));
     });
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(vault()).not.toBeNull();

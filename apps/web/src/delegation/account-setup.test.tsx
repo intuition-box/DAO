@@ -1,3 +1,5 @@
+import { MemoryRouter } from "react-router";
+
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -68,23 +70,31 @@ describe("AccountSetup", () => {
     );
   });
 
-  it("says why it asks again when the wallet’s live manager link is one of an earlier version, and still offers the setup (ADR 0197)", () => {
+  it("waits while the wallet’s live manager link is one of an earlier version, and leads to the card that revokes it (ADRs 0207, 0208)", () => {
     render(
-      <AccountSetup
-        hook={hook()}
-        security={security({
-          data: {
-            recovery: { kind: "not-set-up" },
-            keys: [],
-            hasEarlierLink: true,
-          },
-        })}
-      />,
+      <MemoryRouter>
+        <AccountSetup
+          hook={hook()}
+          security={security({
+            data: {
+              recovery: { kind: "not-set-up" },
+              keys: [],
+              hasEarlierLink: true,
+            },
+          })}
+        />
+      </MemoryRouter>,
     );
     expect(screen.getByRole("alert").textContent).toBe(
-      "Your manager link was signed for an earlier version of the app and no longer counts here. It stays live until you revoke everything: do that first, then set up again.",
+      "Your manager link was signed for an earlier version of the app and no longer counts here. It stays live until you revoke everything on your profile’s delegation account card: do that first, then set up again.",
     );
-    expect(setUp()).toBeTruthy();
+    const link = screen.getByRole("link", {
+      name: "your profile’s delegation account card",
+    });
+    expect(link.getAttribute("href")).toBe("/profile#delegation-account");
+    // the keyboard sees the ring most of the app's links use
+    expect(link.className).toContain("focus-visible:ring-2");
+    expect(setUp()).toBeNull();
   });
 
   it("does not say so to a wallet whose own manager link counts, though an earlier one is live too", () => {

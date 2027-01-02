@@ -54,13 +54,18 @@ be undone.
   delegation account for the wallet: a link signed for an earlier version of the app, two live
   links the app accepts, or an accepted link whose delegation account is not deployed. The card
   then asks for attention, says under its title that the app reads none, not that none exists,
-  and says that a manager link is still live, and its danger zone says
-  that every live manager link of the wallet is revoked, one wallet signature and one transaction
-  for each. With a delegation account the app reads, the danger zone adds that a link signed for
-  an earlier version is revoked too, when one is live (ADR 0197).
+  and says that a manager link is still live, and its danger zone says that every live manager
+  link the app finds for the wallet is revoked, in one wallet signature and one transaction. With
+  a delegation account the app reads, the danger zone adds that a link the app finds signed for
+  an earlier version is revoked too, in the same transaction, when one is live (ADRs 0197, 0206,
+  0211). The card then asks for attention too, and says that the earlier link's delegates can
+  still vote with the member's budget (ADR 0210).
+- One user operation of the voting account disables every live link, all or nothing (ADR 0206).
 - The control has one place in the modal, kept while the modal is open: a failure stays in view,
-  and once the last link is revoked the modal says so and that line takes the focus. When the
-  modal then closes and the card holds no button, the focus goes to the card (ADR 0197).
+  and once the last link is revoked the modal says so, and how to delegate again, and that line
+  takes the focus. When the modal then closes and the card holds no button, the focus goes to the
+  card (ADRs 0197, 0212). A card's modal opens with the focus on its first control outside the
+  danger zone, its close button when the danger zone is all it holds (ADR 0209).
 
 ## A wallet not set up
 
@@ -77,10 +82,10 @@ the accounts not yet created drawn dashed, "Not set up"; each card fills as its 
 
 A wallet with a live manager link of an earlier version of the app, and no link the app accepts,
 reads as not set up. The setup then says that this link no longer counts in the app and stays live
-until the member revokes everything, and it stays open. A wallet whose own link counts is not
-shown that sentence. Nine choices around "Revoke everything" are open, for the user, from whether
-the setup is blocked until the earlier link is revoked to the order of the revocations: ADR 0197
-lists them, with what the app does until each is answered.
+until the member revokes everything on the delegation account card, which it links to, and it
+offers no step until then; a run checks it again before its first step (ADRs 0207, 0208). A
+wallet whose own link counts is not shown that sentence. The user answered ADR 0197's nine choices
+on 2026-12-31 (ADRs 0206 to 0212).
 
 ## Done when
 
@@ -94,5 +99,24 @@ lists them, with what the app does until each is answered.
 - A recovery from a removed key still held sends its gas back to the wallet first (ADR 0085), with
   a service and a hook test.
 - "Revoke everything" disables every live link the app finds for the wallet, those it accepts and
-  those of an earlier version, with service, hook and component tests, then a testnet check on
-  13579 with a test wallet whose link was signed for an earlier version (ADR 0197).
+  those of an earlier version, in one operation, with service, hook and component tests, then a
+  testnet check on 13579 with a test wallet whose link was signed for an earlier version (ADRs
+  0197, 0206). Checked on 13579 on 2026-12-31: a test wallet's two live links, one with the
+  earlier version's terms, disabled in one operation, with one signature and one transaction
+  (`0xe5531a4e5a237d1467c04957a27e5ad6f7e2cb2ad7d16b849e089fe9cda30f56`). The same wallet then
+  set up again on 13579 on 2026-12-31: the setup found no live link and its voting account's
+  deposit approval, read from block 0 (ADRs 0207, 0215), so it funded the budget and signed a new
+  manager link. The wallet published the link itself, as the app does when the Quest publisher
+  does not answer, and its account links were prepared once the link's calls landed (ADR 0053):
+  - `0x556d40db0e06e38604352f72b93923a8311b8cdd5367c8aeb6004462c8eec714`: the budget;
+  - `0x5cf0859addb5a5758385c50404f7865d224bcd77b3ca486108a08b215405290d`: the link's atom and
+    the wallet's;
+  - `0xc46c469c8d983bc9b116a10816709a1a0deeded5cfb66948b02014f75e87221d`: the link's triple;
+  - `0x5bc015455d1b6e30f893937a0b7c8cf905f60adcfa88a2a6da7c46603359c179`: the voting account's
+    atom, alone;
+  - `0xc54ef68cf3e6472fc7b643a22d072978282e8d0d24dbe8c6a792b2bf818649d5`:
+    `(wallet, has voting account, VA)`.
+
+  The new link `0x49c920f5b1d9beca69de6301ecf5f520d2d4b541b63a238b74717a11ab6464d9` is live, and
+  its triple `0x01f0d8715a7c2aa4bfb89c97eccec7fdf8580174bad4572a150694879626ee91` is served under
+  `has delegation account`; the setup has nothing left.

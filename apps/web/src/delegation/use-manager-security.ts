@@ -31,7 +31,7 @@ import {
 } from "@intuition-box/core/delegation/publication";
 import { listSignedByThroughManager } from "@intuition-box/core/delegation/published-delegations";
 import { askPublisher } from "@intuition-box/core/delegation/publisher-client";
-import { revokeManagerLink } from "@intuition-box/core/delegation/revocation";
+import { revokeManagerLinks } from "@intuition-box/core/delegation/revocation";
 import { failedCall } from "@intuition-box/core/delegation/vote";
 import { useQuery } from "@tanstack/react-query";
 import type { Address, Hex } from "viem";
@@ -191,11 +191,12 @@ export function useManagerSecurity() {
   });
 
   /**
-   * "Revoke everything" (ADRs 0039, 0060, 0197): the voting account disables
-   * every live link the wallet signed from it, one operation each, the
-   * wallet signing, then sending. Every delegation the wallet gave and every
-   * voice entrusted to it stop, those under a link signed for an earlier
-   * version of the app too.
+   * "Revoke everything" (ADRs 0039, 0060, 0197, 0206): the voting account
+   * disables every live manager link the app finds for the wallet (ADR 0211) in
+   * one operation, the wallet signing, then sending, whatever their number.
+   * Every delegation the wallet gave and every voice entrusted to it stop,
+   * those under a link signed for an earlier version of the app too. The
+   * operation is all or nothing: when it fails, every link is still live.
    */
   const revokeEverything = useCallback(async () => {
     const { wallet: owner, client: c, walletClient } = await ready();
@@ -206,27 +207,20 @@ export function useManagerSecurity() {
       owner,
     );
     if (links.length === 0) throw new Error("No live manager link to revoke");
-    let revoked = 0;
-    try {
-      for (const link of links) {
-        const result = await revokeManagerLink(c, {
-          chainId: DELEGATION_CHAIN_ID,
-          link,
-          wallet: walletClient,
-          submitter: await walletSubmitter(),
-        });
-        if (!result.ok) throw new Error(`Revoking failed: ${result.message}`);
-        revoked += 1;
-      }
-      // every link is disabled already, so the readers drop the kept one: failing to forget it changes nothing on chain
-      await forgetKeptManagerLink(DELEGATION_CHAIN_ID, owner, keys).catch(
-        (error: unknown) =>
-          logger("Forgetting the revoked manager link failed", error),
-      );
-    } finally {
-      // a link revoked before a later one failed shows as revoked at once
-      if (revoked > 0) await refresh();
-    }
+    const result = await revokeManagerLinks(c, {
+      chainId: DELEGATION_CHAIN_ID,
+      links,
+      wallet: walletClient,
+      submitter: await walletSubmitter(),
+    });
+    if (!result.ok) throw new Error(`Revoking failed: ${result.message}`);
+    // every link is disabled already, so the readers drop the kept one: failing
+    // to forget it changes nothing on chain
+    await forgetKeptManagerLink(DELEGATION_CHAIN_ID, owner, keys).catch(
+      (error: unknown) =>
+        logger("Forgetting the revoked manager link failed", error),
+    );
+    await refresh();
   }, [ready, deployment, everyManagerLink, walletSubmitter, keys, refresh]);
 
   /**

@@ -1,22 +1,29 @@
 import { deriveDelegationAccount } from "@intuition-box/core/delegation/delegation-account";
+import { loadQuestVoteEnforcer } from "@intuition-box/core/delegation/deployments";
 import { FRAMEWORK } from "@intuition-box/core/delegation/framework";
 import { loadManagerKey } from "@intuition-box/core/delegation/manager-key-store";
 import { loadKeptManagerLink } from "@intuition-box/core/delegation/manager-link-store";
+import { encodeManagerPublication } from "@intuition-box/core/delegation/publication";
 import {
   decodeEnforcerTerms,
   TREE_TERMS_LENGTH,
 } from "@intuition-box/core/delegation/quest-vote-enforcer";
 import { deriveVotingAccount } from "@intuition-box/core/delegation/voting-account";
+import { multivaultV2Abi } from "@intuition-box/core/intuition/abi";
 import { INTUITION } from "@intuition-box/core/intuition/network";
 import { failedRead } from "@intuition-box/core/test/failed-read";
 import {
+  accountAtom,
+  atomOf,
   CHAIN,
   memoryKeyStorage,
   net,
   OWNER,
   resetNet,
+  tripleOf,
   type Sent,
 } from "@intuition-box/core/test/fake-network";
+import { earlierManagerLink } from "@intuition-box/core/test/older-terms";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import {
   decodeFunctionData,
@@ -28,6 +35,7 @@ import {
   size,
   zeroHash,
   type Address,
+  type Hex,
 } from "viem";
 import { entryPoint07Abi } from "viem/account-abstraction";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -205,6 +213,53 @@ describe("useAccountSetup: the one-time setup in one guided sequence (ADRs 0042,
     );
   });
 
+  it("publishes from the wallet when the Quest publisher does not answer: a wallet with no atom yet is set up in one run, each term created once (ADR 0053)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+    // the vault holds only what the run creates, and refuses an atom it holds
+    const created: Hex[] = [];
+    net.reads.isTermCreated = (r) => created.some((id) => id === r.args?.[0]);
+    net.onSend = (tx, by, from) => {
+      if (isAddressEqual(tx.to, INTUITION.multivault) && tx.data) {
+        const call = decodeFunctionData({
+          abi: multivaultV2Abi,
+          data: tx.data,
+        });
+        if (call.functionName === "createAtoms") {
+          const atoms = call.args[0].map(atomOf);
+          if (atoms.some((id) => created.includes(id)))
+            throw new Error("MultiVault_AtomExists");
+          created.push(...atoms);
+        }
+        if (call.functionName === "createTriples") {
+          const [subjects, predicates, objects] = call.args;
+          created.push(
+            ...subjects.map((s, i) => tripleOf(s, predicates[i], objects[i])),
+          );
+        }
+        if (call.functionName !== "approve") return;
+      }
+      simulateChain(tx, by, from);
+    };
+    const { result } = await loaded();
+    await result.current.run({ amounts: AMOUNTS });
+
+    // the link's atom, the wallet's and the voting account's, and two triples
+    expect(created).toHaveLength(5);
+    expect(new Set(created).size).toBe(created.length);
+    expect(created).toEqual(
+      expect.arrayContaining([accountAtom(OWNER.address), accountAtom(va)]),
+    );
+    expect(
+      (await loadKeptManagerLink(CHAIN, OWNER.address, memoryKeyStorage()))
+        ?.published,
+    ).toBe(true);
+  });
+
   it("resumes where it stopped: a refused approval leaves the next run with the approval and what follows", async () => {
     const { result } = await loaded();
     net.callError = null;
@@ -301,6 +356,77 @@ describe("useAccountSetup: the one-time setup in one guided sequence (ADRs 0042,
       );
     });
     expect(net.sent).toHaveLength(sent);
+  });
+
+  it("signs no new manager link while one signed for an earlier version is live: the run stops before its first step (ADR 0207)", async () => {
+    const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
+    if (deployment.kind !== "deployed")
+      throw new Error("the 13579 manifest is the fixture");
+    const earlier = await earlierManagerLink(deployment.config, OWNER, dm);
+    net.managerLinkRows.push({
+      creator: OWNER.address,
+      description: encodeManagerPublication({
+        chainId: CHAIN,
+        kind: "manager-link",
+        from: OWNER.address,
+        to: OWNER.address,
+        delegation: earlier,
+      }).description,
+    });
+    const { result } = await loaded();
+    await expect(result.current.run({ amounts: AMOUNTS })).rejects.toThrow(
+      "A manager link you signed for an earlier version of the app is still live: revoke everything on your profile’s delegation account card, then set up again",
+    );
+    expect(net.sent).toEqual([]);
+    expect(await storedKey()).toBeNull();
+  });
+
+  it("runs once that earlier link is revoked", async () => {
+    const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
+    if (deployment.kind !== "deployed")
+      throw new Error("the 13579 manifest is the fixture");
+    const earlier = await earlierManagerLink(deployment.config, OWNER, dm);
+    net.managerLinkRows.push({
+      creator: OWNER.address,
+      description: encodeManagerPublication({
+        chainId: CHAIN,
+        kind: "manager-link",
+        from: OWNER.address,
+        to: OWNER.address,
+        delegation: earlier,
+      }).description,
+    });
+    net.disabled.add(earlier.hash.toLowerCase());
+    const { result } = await loaded();
+    await act(() => result.current.run({ amounts: AMOUNTS }));
+    expect(
+      (await loadKeptManagerLink(CHAIN, OWNER.address, memoryKeyStorage()))
+        ?.published,
+    ).toBe(true);
+  });
+
+  it("does not block a wallet whose own link counts: beside an earlier live link, a run that signs no link funds the voting account again (ADR 0207)", async () => {
+    const deployment = loadQuestVoteEnforcer(CHAIN, INTUITION.multivault);
+    if (deployment.kind !== "deployed")
+      throw new Error("the 13579 manifest is the fixture");
+    const { result } = await loaded();
+    await act(() => result.current.run({ amounts: AMOUNTS }));
+    // the wallet's link is signed and shared; one signed for an earlier
+    // version is live beside it, and the budget is gone
+    const earlier = await earlierManagerLink(deployment.config, OWNER, dm);
+    net.managerLinkRows.push({
+      creator: OWNER.address,
+      description: encodeManagerPublication({
+        chainId: CHAIN,
+        kind: "manager-link",
+        from: OWNER.address,
+        to: OWNER.address,
+        delegation: earlier,
+      }).description,
+    });
+    net.balances[va] = 0n;
+    await act(() => result.current.run({ amounts: AMOUNTS }));
+    expect(net.balances[va]).toBe(AMOUNTS.budget);
   });
 
   it("tops up the key from the wallet: one transfer", async () => {

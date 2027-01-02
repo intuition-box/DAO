@@ -1,7 +1,13 @@
 import { useRef } from "react";
 import { MemoryRouter, useNavigate } from "react-router";
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useArrival } from "./use-arrival";
@@ -23,6 +29,8 @@ function Page() {
       <button onClick={() => void navigate(-1)}>Back</button>
       <section id="results" />
       <section id="activity" />
+      <h2 id="who-signs">Who signs</h2>
+      <button id="save">Save</button>
     </div>
   );
 }
@@ -93,6 +101,46 @@ describe("useArrival", () => {
     scrolled.mockReset();
     fireEvent.click(screen.getByText("Back"));
     expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("moves the focus to the section named, without letting the focus scroll the page (ADR 0214)", async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    open("#activity");
+    const section = document.getElementById("activity");
+    await waitFor(() => expect(document.activeElement).toBe(section));
+    // the hold brings it into sight: the focus moves nothing
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it("lets a section or a heading take the focus from a script only: the Tab key still passes it by", async () => {
+    open("#who-signs");
+    const heading = screen.getByRole("heading", { name: "Who signs" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("leaves a control the Tab key reaches as it is", async () => {
+    open("#save");
+    const save = screen.getByRole("button", { name: "Save" });
+    await waitFor(() => expect(document.activeElement).toBe(save));
+    expect(save.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("moves no focus on a visit the reader moved on, when they come back to it", async () => {
+    open("#activity");
+    fireEvent.pointerDown(window);
+    fireEvent.click(screen.getByText("To the activity"));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.getElementById("activity")),
+    );
+    const back = screen.getByText("Back");
+    back.focus();
+    fireEvent.click(back);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(document.activeElement).toBe(back);
   });
 
   it("stays at the top without a section, or with one the page doesn't have", () => {

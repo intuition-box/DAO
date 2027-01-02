@@ -57,6 +57,11 @@ export function Detail({
   );
 }
 
+/**
+ * What marks a danger zone, for a modal's first focus to pass it by (ADR 0209).
+ */
+export const DANGER_ZONE_SLOT = "danger-zone";
+
 /** The last part of a card's modal, for an action that cannot be undone: what it does, then the red action. */
 export function DangerZone({
   explanation,
@@ -69,6 +74,7 @@ export function DangerZone({
   return (
     <section
       aria-labelledby={id}
+      data-slot={DANGER_ZONE_SLOT}
       className="space-y-3 rounded-lg border border-danger/30 bg-danger/4 p-4"
     >
       <h3 id={id} className={`${eyebrow} text-danger`}>

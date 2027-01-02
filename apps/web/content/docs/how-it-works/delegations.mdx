@@ -374,13 +374,13 @@ Revocation is the framework's own: the delegator calls `disableDelegation`, and 
 </Tab>
 <Tab value="Revoke everything">
 
-- **Who signs:** the wallet, through the voting account: one signature and one transaction for each live manager link.
-- **Effect:** every live manager link the wallet signed is disabled, whatever its terms, a link signed for an earlier version of the app included. Every chain rooted at this owner stops, and every voice delegated to this owner stops too.
-- **Which links:** a delegation with no parent that the wallet signed from its voting account and that is not disabled, found among the manager links published for the wallet and the one this browser keeps. A link that only another browser keeps, or that another server published, is not found.
+- **Who signs:** the wallet, through the voting account: one signature and one transaction, whatever the number of live manager links.
+- **Effect:** every live manager link the app finds for the wallet is disabled, whatever its terms, a link signed for an earlier version of the app included, in one operation that disables them all or none. Every chain rooted at this owner stops, and every voice delegated to this owner stops too.
+- **Which links:** a delegation with no parent that the wallet signed from its voting account and that is not disabled, found among the manager links published for the wallet and the one this browser keeps. The app does not find a link that only another browser keeps, one signed outside the app and never published, one another server published, one the Quest publisher published and no longer holds a position on, nor on testnet one published under `has delegation manager` that this browser does not keep.
 
 </Tab>
 </Tabs>
 
 Changing a delegation means revoking it and signing a new one; a signed delegation cannot be edited. A disabled hash stays disabled, which is why each new delegation gets a fresh salt.
 
-Sources: `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md`; `spec/plan/quest-delegation.md`; `spec/plan/delegation-account.md` ("Chains", "QuestVoteEnforcer checks"); `spec/plan/graph-domains.md`; ADRs 0001, 0004, 0005, 0008, 0012, 0013, 0031, 0033, 0039, 0047, 0052, 0073, 0110, 0121, 0128, 0129, 0130, 0132, 0134, 0150, 0151, 0153, 0154, 0155, 0159, 0167, 0168, 0169, 0186, 0192, 0193, 0195, 0196, 0197, 0205; `packages/core/src/delegation/delegations.ts`, `manager-link.ts`, `delegation-domain.ts`, `signing.ts`, `chain-verification.ts`, `counter-stake.ts`, `revocation.ts`, `active-manager.ts`, `quest-vote-enforcer.ts`.
+Sources: `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md`; `spec/plan/quest-delegation.md`; `spec/plan/delegation-account.md` ("Chains", "QuestVoteEnforcer checks"); `spec/plan/graph-domains.md`; ADRs 0001, 0004, 0005, 0008, 0012, 0013, 0031, 0033, 0039, 0047, 0052, 0073, 0110, 0121, 0128, 0129, 0130, 0132, 0134, 0150, 0151, 0153, 0154, 0155, 0159, 0167, 0168, 0169, 0186, 0192, 0193, 0195, 0196, 0197, 0205, 0206, 0211; `packages/core/src/delegation/delegations.ts`, `manager-link.ts`, `delegation-domain.ts`, `signing.ts`, `chain-verification.ts`, `counter-stake.ts`, `revocation.ts`, `active-manager.ts`, `quest-vote-enforcer.ts`.

@@ -43,10 +43,14 @@ import {
 import { earlierManagerLink } from "@intuition-box/core/test/older-terms";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import {
+  decodeAbiParameters,
   decodeFunctionData,
   getAddress,
   isAddressEqual,
+  parseAbi,
   parseEther,
+  slice,
+  toFunctionSelector,
   type Address,
   type Hex,
 } from "viem";
@@ -100,6 +104,35 @@ const OLD_KEY = {
 const OTHER_DEVICE = privateKeyToAccount(
   "0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e",
 ).address;
+
+/**
+ * `DeleGatorCore.execute(ModeCode, bytes)`: the batch an account runs
+ * (ADR 0206).
+ */
+const executeAbi = parseAbi([
+  "function execute(bytes32 mode, bytes executionCalldata)",
+]);
+
+/** An operation's calls: each call of its batch, or its own call. */
+function callsOf(callData: Hex): Hex[] {
+  if (slice(callData, 0, 4) !== toFunctionSelector(executeAbi[0]))
+    return [callData];
+  const { args } = decodeFunctionData({ abi: executeAbi, data: callData });
+  const [calls] = decodeAbiParameters(
+    [
+      {
+        type: "tuple[]",
+        components: [
+          { type: "address" },
+          { type: "uint256" },
+          { type: "bytes" },
+        ],
+      },
+    ],
+    args[1],
+  );
+  return calls.map(([, , data]) => data);
+}
 
 let manager: DelegationAccount;
 let link: SignedDelegation;
@@ -551,7 +584,10 @@ describe("useManagerSecurity: declare another device’s key lost (ADR 0081)", (
 describe("useManagerSecurity: a manager link signed for an earlier version of the app (ADR 0197)", () => {
   let earlier: SignedDelegation;
 
-  /** What the voting account's operations sent so far call, in order. */
+  /**
+   * What the voting account's operations sent so far call, in order: a batch's
+   * calls one by one (ADR 0206).
+   */
   const sentCalls = () =>
     net.sent.flatMap((tx) => {
       if (!tx.data || !isAddressEqual(tx.to, FRAMEWORK.entryPoint)) return [];
@@ -560,9 +596,20 @@ describe("useManagerSecurity: a manager link signed for an earlier version of th
         data: tx.data,
       });
       return decoded.functionName === "handleOps"
-        ? decoded.args[0].map((op) => op.callData)
+        ? decoded.args[0].flatMap((op) => callsOf(op.callData))
         : [];
     });
+
+  /** How many operations the wallet's transactions carried. */
+  const sentOps = () =>
+    net.sent.flatMap((tx) => {
+      if (!tx.data || !isAddressEqual(tx.to, FRAMEWORK.entryPoint)) return [];
+      const decoded = decodeFunctionData({
+        abi: entryPoint07Abi,
+        data: tx.data,
+      });
+      return decoded.functionName === "handleOps" ? decoded.args[0] : [];
+    }).length;
 
   /** The chain: a link is disabled once the operation that disables it is sent. */
   const disableOnSend = (links: SignedDelegation[]) => {
@@ -606,13 +653,17 @@ describe("useManagerSecurity: a manager link signed for an earlier version of th
     expect(result.current.data?.hasEarlierLink).toBe(false);
   });
 
-  it("revokes the earlier link with the link the app accepts: one operation each", async () => {
+  it("revokes the earlier link with the link the app accepts in one operation: one signature, then one transaction (ADR 0206)", async () => {
     const { result } = await loaded();
     expect(result.current.data?.recovery.kind).toBe("healthy");
     expect(result.current.data?.hasEarlierLink).toBe(true);
     disableOnSend([link, earlier]);
+    const signs = vi.spyOn(net.signer, "signTypedData");
     await act(() => result.current.revokeEverything());
-    expect(net.senders).toEqual(["wallet", "wallet"]);
+    expect(signs).toHaveBeenCalledTimes(1);
+    signs.mockRestore();
+    expect(net.senders).toEqual(["wallet"]);
+    expect(sentOps()).toBe(1);
     expect(sentCalls().sort()).toEqual(
       [disableCalldata(link), disableCalldata(earlier)].sort(),
     );
@@ -645,38 +696,35 @@ describe("useManagerSecurity: a manager link signed for an earlier version of th
     await waitFor(() => expect(result.current.data?.revocable).toBe(false));
   });
 
-  it("shows what was revoked when a later revocation fails", async () => {
-    const { result } = await loaded();
-    expect(result.current.data?.recovery.kind).toBe("healthy");
-    // the chain: the first operation lands, the wallet's next transaction is refused
-    let transactions = 0;
-    net.onSend = () => {
-      transactions += 1;
-      if (transactions > 1) throw new Error("The node refused the transaction");
-      for (const sent of [link, earlier])
-        if (sentCalls().includes(disableCalldata(sent)))
-          net.disabled.add(sent.hash.toLowerCase());
-    };
-    await act(async () => {
-      await expect(result.current.revokeEverything()).rejects.toThrow(
-        /refused the transaction/,
-      );
-    });
-    expect(net.disabled.size).toBe(1);
-    // the link this browser keeps is forgotten only once every link is revoked
-    expect(
-      await loadKeptManagerLink(CHAIN, OWNER.address, memoryKeyStorage()),
-    ).not.toBeNull();
-    const acceptedLeft = !net.disabled.has(link.hash.toLowerCase());
-    const earlierLeft = !net.disabled.has(earlier.hash.toLowerCase());
-    // read again at once, not when the 30 s of the query are over
-    await waitFor(() =>
-      expect({
-        setUp: result.current.data?.recovery.kind === "healthy",
-        hasEarlierLink: result.current.data?.hasEarlierLink,
-      }).toEqual({ setUp: acceptedLeft, hasEarlierLink: earlierLeft }),
+  it("asks for one signature and one transaction whatever the number of links: three live links, one operation (ADR 0206)", async () => {
+    const older = await earlierManagerLink(
+      config,
+      OWNER,
+      manager.address,
+      "0x0f",
     );
-    expect(result.current.data?.revocable).toBe(true);
+    net.managerLinkRows.push({
+      creator: OWNER.address,
+      description: encodeManagerPublication({
+        chainId: CHAIN,
+        kind: "manager-link",
+        from: OWNER.address,
+        to: OWNER.address,
+        delegation: older,
+      }).description,
+    });
+    const { result } = await loaded();
+    disableOnSend([link, earlier, older]);
+    const signs = vi.spyOn(net.signer, "signTypedData");
+    await act(() => result.current.revokeEverything());
+    expect(signs).toHaveBeenCalledTimes(1);
+    signs.mockRestore();
+    expect(net.senders).toEqual(["wallet"]);
+    expect(sentOps()).toBe(1);
+    expect(sentCalls().sort()).toEqual(
+      [link, earlier, older].map((sent) => disableCalldata(sent)).sort(),
+    );
+    await waitFor(() => expect(result.current.data?.revocable).toBe(false));
   });
 
   it.each([
@@ -697,7 +745,7 @@ describe("useManagerSecurity: a manager link signed for an earlier version of th
       message: /^Revoking failed: /,
     },
   ])(
-    "reads nothing again when the first revocation fails: $failure",
+    "reads nothing again when the revocation fails: $failure",
     async ({ fail, message }) => {
       const { result } = await loaded();
       // every read of the security view asks the node for each key's balance
