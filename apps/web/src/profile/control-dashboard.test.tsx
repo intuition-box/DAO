@@ -1027,10 +1027,15 @@ describe("ControlDashboard: while the accounts are read", () => {
 
 describe("ControlDashboard: the control band follows the pointer (ADR 0097)", () => {
   const emphasis = (title: string) => card(title).getAttribute("data-emphasis");
-  /** The pointer enters or leaves a card. */
+  /** The pointer comes onto a card and moves on it, or leaves it. */
   const point = (el: HTMLElement, on: boolean) =>
     act(() => {
-      el.dispatchEvent(new Event(on ? "pointerenter" : "pointerleave"));
+      if (!on) {
+        el.dispatchEvent(new Event("pointerleave"));
+        return;
+      }
+      el.dispatchEvent(new Event("pointerenter"));
+      el.dispatchEvent(new Event("pointermove", { bubbles: true }));
     });
 
   it("lights only the wallet for the voting account", () => {
@@ -1086,6 +1091,16 @@ describe("ControlDashboard: the control band follows the pointer (ADR 0097)", ()
     expect(emphasis("Delegation account")).toBe("related");
   });
 
+  it("lights no card that only comes under a resting pointer, as the page scrolls (ADR 0214)", () => {
+    render_();
+    act(() => {
+      card("Voting account").dispatchEvent(new Event("pointerenter"));
+    });
+    expect(emphasis("Voting account")).toBeNull();
+    expect(emphasis("zet.box")).toBeNull();
+    expect(screen.getByText(/Point at an account/)).toBeTruthy();
+  });
+
   it("does not light the wallet for a delegation account it was removed from", () => {
     render_({ recovery: "taken-over" });
     point(card("Delegation account"), true);
@@ -1095,9 +1110,11 @@ describe("ControlDashboard: the control band follows the pointer (ADR 0097)", ()
 });
 
 describe("ControlDashboard: the MultiVault permission (ADR 0100)", () => {
+  /** The pointer comes onto a card and moves on it. */
   const point = (el: HTMLElement) =>
     act(() => {
       el.dispatchEvent(new Event("pointerenter"));
+      el.dispatchEvent(new Event("pointermove", { bubbles: true }));
     });
   const vault = () =>
     screen.queryByRole("region", { name: "MultiVault permission" });
@@ -1124,6 +1141,7 @@ describe("ControlDashboard: the MultiVault permission (ADR 0100)", () => {
     act(() => {
       card("Voting account").dispatchEvent(new Event("pointerleave"));
       band?.dispatchEvent(new Event("pointerenter"));
+      band?.dispatchEvent(new Event("pointermove", { bubbles: true }));
     });
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(vault()).not.toBeNull();

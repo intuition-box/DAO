@@ -4,13 +4,15 @@
 keyboard's focus to it, which also serves the header's low budget badge; the card it lands on shows
 a ring, and the docs and the account menu follow the same rule. That the focus waits for a closing
 menu, that a section takes it from a script only and the ring's style are Claude's, approved by the
-user on 2026-12-31
+user on 2026-12-31. That the pointer lights a card once it moves or presses on it is Claude's,
+approved by the user on 2027-01-02
 **Date:** 2026-12-31
 **Supersedes in part:** 0208 (on the profile, "the focus stays on the link")
 **Follows:** 0080 (the profile's cards), 0097 (a focused card lights the control band), 0208 (the
 setup's link to the delegation account card)
 **Details:** `apps/web/src/lib/use-arrival.ts` (`useArrival`);
-`apps/web/src/profile/account-card.tsx` (`AccountCard`)
+`apps/web/src/profile/account-card.tsx` (`AccountCard`); `apps/web/src/profile/use-point.ts`
+(`usePoint`)
 
 ## Context
 
@@ -41,6 +43,9 @@ the first control after the link, often back at the top of the page.
   `:focus-visible`, as the app's other rings do.
 - **A visit the reader moved on keeps its focus.** Back to such a visit, the router places the page
   and the focus is not moved.
+- **The pointer lights a card once it moves or presses on it,** not when the card only comes under
+  it. The hold scrolls the page under a resting pointer, and the card it stops on would light the
+  control band (ADR 0097) in place of the card the focus reached.
 
 ## Alternatives considered
 
@@ -55,6 +60,7 @@ the first control after the link, often back at the top of the page.
 - On the profile a focused card lights the control band (ADR 0097): arriving at the voting
   account card or the delegation account card lights the accounts that control it, until the focus
   leaves it.
+- After a click or a tap, the browser shows no focus ring: the band shows where the reader landed.
 - A screen reader reads the section's name, or the heading, where the reader arrives.
 - The cards' ring is `ring-focus` at half opacity, the app's ring, under 3 to 1 against the
   foundation, as every focus ring of the app is.
