@@ -117,7 +117,7 @@ A delegate cannot stake opposite to a position you hold, but it can stake on tho
 | A delegate cannot correct its vote         | Once per quest. Only you can change the positions afterwards.                                              |
 | You choose people, not votes               | You cannot tell a delegate how to vote.                                                                    |
 | Voices can concentrate                     | A few wallets can end up carrying most of them.                                                            |
-| A voice may stay with an inactive delegate | No end date for every quest, and no expiry field in this version. It lasts until you revoke it.            |
+| A voice may stay with an inactive delegate | Up to a year: each delegation ends a year after it is signed, unless you revoke it first.                  |
 | No message outside the app                 | Your [inbox](/docs/guide/inbox) says when a delegate votes for you. A delegate isn't told when you revoke. |
 | Whose voices pick the winners              | Anyone can delegate, but only members' voices decide how the reward is shared.                             |
 
@@ -162,9 +162,9 @@ The damage is misplaced stakes, not stolen TRUST: you withdraw them from your wa
 | Mainnet                                                                      | Delegation is deployed on the Intuition testnet only. Nothing is deployed on mainnet. |
 | Delegations following a delegate who sets up again after revoking everything | Specified, not part of the app's screens yet                                          |
 | Automatic refill of the budget                                               | Designed, not built                                                                   |
-| Expiry date on a delegation                                                  | Supported by the contracts, not offered by the app                                    |
+| Choosing when a delegation ends                                              | Every delegation ends a year after it is signed; no other date is offered             |
 
 </Tab>
 </Tabs>
 
-Sources: spec/CONTEXT.md; spec/plan/quest-delegation.md; spec/plan/delegation-account.md; spec/plan/delegation-account-scenarios.md; spec/brainstorm/onboarding.md; spec/brainstorm/delegate-picker-signals.md; ADRs 0001, 0004, 0005, 0008, 0012, 0013, 0018, 0021, 0024, 0026, 0031, 0032, 0033, 0038, 0039, 0060, 0065, 0073; `contracts/src/QuestVoteEnforcer.sol`; `apps/web/src/onboarding/how-it-works.tsx`, `apps/web/src/delegation/my-delegates.tsx`, `apps/web/src/delegation/manager-security.tsx`, `apps/web/src/routes/delegations.tsx`; `packages/core/deployments/13579.json`.
+Sources: spec/CONTEXT.md; spec/plan/quest-delegation.md; spec/plan/delegation-account.md; spec/plan/delegation-account-scenarios.md; spec/brainstorm/onboarding.md; spec/brainstorm/delegate-picker-signals.md; ADRs 0001, 0004, 0005, 0008, 0012, 0013, 0018, 0021, 0024, 0026, 0031, 0032, 0033, 0038, 0039, 0060, 0065, 0073, 0205; `contracts/src/QuestVoteEnforcer.sol`; `apps/web/src/onboarding/how-it-works.tsx`, `apps/web/src/delegation/my-delegates.tsx`, `apps/web/src/delegation/manager-security.tsx`, `apps/web/src/routes/delegations.tsx`; `packages/core/deployments/13579.json`.

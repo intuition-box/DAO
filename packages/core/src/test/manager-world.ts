@@ -167,7 +167,11 @@ export function relay(
   carrier: Member,
   parent: SignedDelegation,
   next: Member,
-  { capPerQuest, domainId }: { capPerQuest?: bigint; domainId?: Hex } = {},
+  {
+    capPerQuest,
+    domainId,
+    expiresAt,
+  }: { capPerQuest?: bigint; domainId?: Hex; expiresAt?: bigint } = {},
 ): Promise<SignedDelegation> {
   const unsigned = buildRelay({
     config: CONFIG,
@@ -177,6 +181,7 @@ export function relay(
     delegateLink: next.delegateLink,
     capPerQuest,
     domainId,
+    expiresAt,
   });
   return signDelegationWithKey(carrier.key, unsigned, CHAIN);
 }

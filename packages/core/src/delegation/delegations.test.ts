@@ -19,9 +19,12 @@ import { deriveDelegationAccount } from "./delegation-account";
 import {
   buildDelegation,
   buildRelay,
+  DELEGATION_LIFETIME,
+  delegationEndsAt,
   delegationTerms,
   expiryCaveat,
   expiryOf,
+  hasEnded,
   validAfterOf,
 } from "./delegations";
 import { FRAMEWORK } from "./framework";
@@ -285,6 +288,27 @@ const daoLinkA = await buildManagerLink({
   wallet: A,
   capPerQuest: TWO,
   manager: dmA,
+});
+
+describe("the end of a delegation or a relay the app signs (ADR 0205)", () => {
+  it("is a year after its signature: 365 days of the chain's clock", () => {
+    expect(DELEGATION_LIFETIME).toBe(31_536_000n);
+    expect(delegationEndsAt(SIGNED)).toBe(SIGNED + 31_536_000n);
+    const d = delegation({ expiresAt: delegationEndsAt(SIGNED) });
+    expect(expiryOf(d)).toBe(SIGNED + 31_536_000n);
+    expect(expiryOf(relay(d, { expiresAt: delegationEndsAt(SIGNED) }))).toBe(
+      SIGNED + 31_536_000n,
+    );
+  });
+
+  it("has ended from its last second on, as TimestampEnforcer refuses it then; one signed with no end never ends", () => {
+    const end = delegationEndsAt(SIGNED);
+    const d = delegation({ expiresAt: end });
+    expect(hasEnded(d, end - 1n)).toBe(false);
+    expect(hasEnded(d, end)).toBe(true);
+    expect(hasEnded(d, end + 1n)).toBe(true);
+    expect(hasEnded(delegation(), end * 2n)).toBe(false);
+  });
 });
 
 describe("the depth a delegation and a relay sign (ADRs 0159, 0168)", () => {

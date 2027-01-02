@@ -215,6 +215,7 @@ import {
   DrySkip,
   RPC,
   SLIPPAGE_BPS,
+  appFetch,
   assertTestnet,
   cliFlags,
   client,
@@ -1287,29 +1288,6 @@ async function withdrawBudget(
 const lower = (h: string) => h.toLowerCase();
 
 /**
- * The browser's `fetch` of the app's relative routes, sent to the app served
- * locally against 13579 (`--app`) with the wallet cookie the browser sets on
- * connect (`bp-wallet`).
- */
-function appFetch(wallet: Address): typeof fetch {
-  const base = APP_URL;
-  if (!base)
-    throw new Error(
-      "--app=<the app served locally against 13579> is required for the R steps",
-    );
-  const call = (input: RequestInfo | URL, init?: RequestInit) =>
-    fetch(new URL(input instanceof Request ? input.url : input, base), {
-      ...init,
-      headers: {
-        ...Object.fromEntries(new Headers(init?.headers)),
-        cookie: `bp-wallet=${wallet}`,
-      },
-    });
-  // the publisher client only calls it, never `fetch.preconnect`
-  return call as typeof fetch;
-}
-
-/**
  * The hooks' order (ADR 0027): the Quest publisher first when the manifest
  * names one. The local app runs without QUEST_PUBLISHER_WALLET, so it must
  * answer `unavailable`: the signer's wallet then publishes.
@@ -1322,7 +1300,7 @@ async function askPublisherFirst(
     note("the manifest names no publisher: the wallet publishes");
     return;
   }
-  const asked = await askPublisher(publication, appFetch(by.wallet));
+  const asked = await askPublisher(publication, appFetch(APP_URL, by.wallet));
   assert(
     `wallet ${by.n}: askPublisher (payload v2, ${publication.kind}) answers unavailable (no QUEST_PUBLISHER_WALLET): the wallet publishes`,
     asked.kind === "unavailable",
@@ -1416,7 +1394,7 @@ async function saveDelegates(
       }
       askUnpublish(
         planned.revoke.map((d) => d.tripleId),
-        appFetch(m.wallet),
+        appFetch(APP_URL, m.wallet),
       );
       saved.done += 1;
     }

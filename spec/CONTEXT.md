@@ -176,7 +176,7 @@ sends the link code there once limits are signed (ADR 0104).
 wallet through which the wallet voted (ADR 0003); owners now vote directly.
 
 **Delegation**: a signed permission from a voting account to a delegate's wallet, with a domain,
-a cap per quest and an optional expiry (ADR 0012).
+a cap per quest and an end a year after it is signed (ADRs 0012, 0205).
 _Avoid_: proxy, mandate.
 
 **Quest publisher**: the app server's wallet that shares signed delegations and relays on the

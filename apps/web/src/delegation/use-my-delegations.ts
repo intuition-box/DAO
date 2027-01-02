@@ -16,7 +16,10 @@ import type { DomainLevels } from "@intuition-box/core/delegation/delegation-dom
 import {
   buildDelegation,
   buildRelay,
+  delegationEndsAt,
   delegationTerms,
+  expiryOf,
+  hasEnded,
 } from "@intuition-box/core/delegation/delegations";
 import {
   keyAccount,
@@ -134,6 +137,8 @@ export type RelayLine = {
 
 export type GivenDelegation = CurrentDelegation & {
   delegation: SignedDelegation;
+  /** When it ends, in unix seconds (ADR 0205); null for one with no end. */
+  expiresAt: bigint | null;
   relays: RelayLine[];
   /** Its published claim: the Quest publisher withdraws from it once revoked (ADR 0027). */
   tripleId: Hex;
@@ -184,15 +189,46 @@ export type MyDelegations =
 /** Relay levels read under a delegate; the chain verification allows 8 links in all. */
 const RELAY_DEPTH = 3;
 
+/**
+ * The chain's clock, as `TimestampEnforcer` reads it (the browser's may
+ * drift), read once, and only when a link has an end (ADR 0205).
+ */
+function chainClock(client: PublicClient): () => Promise<bigint> {
+  let read: Promise<bigint> | undefined;
+  return () => (read ??= client.getBlock().then((block) => block.timestamp));
+}
+
+/**
+ * The publications that still count: past its end, a link of a chain makes
+ * `TimestampEnforcer` refuse it (ADR 0205).
+ */
+async function inForce(
+  published: ManagerPublishedDelegation[],
+  now: () => Promise<bigint>,
+): Promise<ManagerPublishedDelegation[]> {
+  const ending = published.some(
+    (p) => p.usable && p.chain.some((link) => expiryOf(link) !== null),
+  );
+  if (!ending) return published;
+  const at = await now();
+  return published.filter(
+    (p) => !p.usable || !p.chain.some((link) => hasEnded(link, at)),
+  );
+}
+
 /** The live relays of `parent`, published by `carrier` (its delegate's wallet), and theirs below them. */
 async function relaysOf(
   ctx: PublishedContext,
   carrier: Address,
   parent: SignedDelegation,
   depth: number,
+  now: () => Promise<bigint>,
 ): Promise<RelayLine[]> {
   if (depth >= RELAY_DEPTH) return [];
-  const published = await listPublishedThroughManager(ctx, carrier);
+  const published = await inForce(
+    await listPublishedThroughManager(ctx, carrier),
+    now,
+  );
   const children = published.flatMap((p) =>
     p.usable &&
     p.kind === "relay" &&
@@ -212,7 +248,10 @@ async function relaysOf(
         domainId: terms.domainId,
         cap: terms.capPerQuest,
       };
-      return [line, ...(await relaysOf(ctx, p.delegate, relay, depth + 1))];
+      return [
+        line,
+        ...(await relaysOf(ctx, p.delegate, relay, depth + 1, now)),
+      ];
     }),
   );
   return lines.flat();
@@ -223,6 +262,7 @@ async function readGiven(
   ctx: PublishedContext,
   wallet: Address,
   published: ManagerPublishedDelegation[],
+  now: () => Promise<bigint>,
 ): Promise<GivenDelegation[]> {
   const seen = new Set<string>();
   const given: GivenDelegation[] = [];
@@ -240,8 +280,9 @@ async function readGiven(
       domainId: terms.domainId,
       cap: terms.capPerQuest,
       delegation,
+      expiresAt: expiryOf(delegation),
       tripleId: p.tripleId,
-      relays: await relaysOf(ctx, p.delegate, delegation, 0),
+      relays: await relaysOf(ctx, p.delegate, delegation, 0, now),
     });
   }
   return given;
@@ -274,18 +315,20 @@ export function useMyDelegations() {
   const query = useQuery({
     queryKey: [...DELEGATION_KEY, "given", wallet ?? null],
     queryFn: async (): Promise<MyDelegations> => {
-      if (!wallet) throw new Error("Connect a wallet first");
+      if (!wallet || !client) throw new Error("Connect a wallet first");
       const reads = await published();
       if (reads.kind === "predicate-missing") return reads;
       // the carried voices come from "Voices I carry"'s own query: one read for both sections
-      const [mine, carried] = await Promise.all([
+      const [listed, carried] = await Promise.all([
         listPublishedThroughManager(reads.ctx, wallet),
         queryClient.fetchQuery(
           carriedVoicesQuery({ wallet, client, published }),
         ),
       ]);
+      const now = chainClock(client);
+      const mine = await inForce(listed, now);
       const voices = carried.kind === "found" ? carried.voices : [];
-      const delegations = await readGiven(reads.ctx, wallet, mine);
+      const delegations = await readGiven(reads.ctx, wallet, mine, now);
       return {
         kind: "found",
         wallet,
@@ -533,6 +576,8 @@ export function useMyDelegations() {
       voices: CarriedVoice[],
       revoke: SignedRelay[],
       sign: RelayToSign[],
+      /** When every relay signed here ends (ADR 0205). */
+      expiresAt: bigint,
       onProgress?: SaveProgress,
       saveRun: SaveRun = { hashes: [], done: 0 },
     ): Promise<Hex[]> => {
@@ -562,6 +607,7 @@ export function useMyDelegations() {
           delegateLink: next.delegateLink,
           domainId,
           capPerQuest: cap,
+          expiresAt,
         });
         hashes.push(
           ...(await signAndPublish(
@@ -699,6 +745,11 @@ export function useMyDelegations() {
       )
         throw new Error("Nothing changed.");
       await requireFloat(side, plan.revoke.length + plan.revokeRelays.length);
+      // every delegation and relay this save signs ends a year later, on the
+      // chain's clock (ADR 0205)
+      const expiresAt = delegationEndsAt(
+        (await side.client.getBlock()).timestamp,
+      );
 
       const saveRun: SaveRun = { hashes: [], done: 0 };
       try {
@@ -720,6 +771,7 @@ export function useMyDelegations() {
             delegateLink: to.delegateLink,
             domainId,
             capPerQuest: cap,
+            expiresAt,
           });
           saveRun.hashes.push(
             ...(await signAndPublish(
@@ -738,6 +790,7 @@ export function useMyDelegations() {
           voices,
           plan.revokeRelays,
           plan.signRelays,
+          expiresAt,
           onProgress,
           saveRun,
         );
@@ -809,12 +862,18 @@ export function useMyDelegations() {
         await requireReadableTerms(side.client, ctx.config, side.link);
       await requireFloat(side, plan.revoke.length);
       const voices = query.data?.kind === "found" ? query.data.voices : [];
+      // each relay ends a year after it is signed, on the chain's clock
+      // (ADR 0205)
+      const expiresAt = delegationEndsAt(
+        (await side.client.getBlock()).timestamp,
+      );
       const hashes = await applyRelays(
         ctx,
         side,
         voices,
         plan.revoke,
         plan.sign,
+        expiresAt,
       );
       await refreshAfterTx(queryClient, hashes);
       await refresh();

@@ -1,3 +1,4 @@
+import { delegationEndsAt } from "@intuition-box/core/delegation/delegations";
 import type { DelegationLink } from "@intuition-box/core/delegation/published-delegations";
 import { z } from "zod";
 
@@ -26,6 +27,14 @@ export const endDayOf = (expiresAt: bigint): string =>
     month: "short",
     year: "numeric",
   });
+
+/**
+ * The day a delegation or relay signed at `now` ends, a year later (ADR 0205),
+ * on this browser's clock: the chain's, which the signature reads, is only
+ * seconds away.
+ */
+export const endDayIfSignedNow = (now = new Date()): string =>
+  endDayOf(delegationEndsAt(BigInt(Math.floor(now.getTime() / 1000))));
 
 /** The day a delegation was published, "Dec 11", with its year once that has passed. */
 export const sinceDayOf = (publishedAt: string, now = new Date()): string => {
