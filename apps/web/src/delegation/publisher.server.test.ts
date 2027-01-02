@@ -1,4 +1,9 @@
 import {
+  delegationEndsAt,
+  expiryOf,
+} from "@intuition-box/core/delegation/delegations";
+import {
+  decodeManagerPublication,
   encodeManagerPublication,
   type ManagerPublication,
 } from "@intuition-box/core/delegation/publication";
@@ -433,6 +438,40 @@ describe("publishThroughManager: a delegation or relay", () => {
     }
   });
 
+  it("publishes a delegation and a relay that each end a year after they are signed, and pins each end as signed (ADR 0205)", async () => {
+    const end = delegationEndsAt(1_800_000_000n);
+    const given = await world.delegate(a, b, { expiresAt: end });
+    setup({ rows: [linkRow(a)] });
+    const first = await publishThroughManager(
+      payload(world.publication("delegation", a, b, given)),
+      a.wallet,
+    );
+    if (!first.ok) throw new Error(first.message);
+    // signed an hour later, the relay ends an hour after the voice it passes on
+    const relayEnd = delegationEndsAt(1_800_003_600n);
+    const passed = await world.relay(b, given, c, { expiresAt: relayEnd });
+    setup({
+      rows: [
+        linkRow(a),
+        world.row(world.publication("delegation", a, b, given), {
+          creator: world.PUBLISHER,
+          holders: [world.PUBLISHER],
+        }),
+      ],
+    });
+    const second = await publishThroughManager(
+      payload(world.publication("relay", b, c, passed)),
+      b.wallet,
+    );
+    if (!second.ok) throw new Error(second.message);
+    expect(
+      state.pinned.map((description) => {
+        const pinned = decodeManagerPublication(description);
+        return pinned && expiryOf(pinned.delegation);
+      }),
+    ).toEqual([end, relayEnd]);
+  });
+
   it("refuses a version-1 payload as unreadable (ADR 0047), and anything else that is not a v2 payload", async () => {
     setup({ rows: [linkRow(a)] });
     const v1 = JSON.stringify({
@@ -549,9 +588,9 @@ describe("publishThroughManager: unavailable is not a refusal (ADR 0027)", () =>
     ).rejects.toMatchObject({ status: 503 });
   });
 
-  it("throws a 503 PublisherError, and sends nothing, when the wallet’s derivation path ends in no index", async () => {
+  it("throws a 503 PublisherError, and sends nothing, when the wallet’s derivation path ends in no plain index", async () => {
     setup();
-    state.owsPath = "";
+    state.owsPath = "m/44'/60'/0'/0/0'";
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(
       publishThroughManager(payload(linkOf(a)), a.wallet),
@@ -569,6 +608,15 @@ describe("publishThroughManager: the OWS wallet signs at its own HD index", () =
     if (!outcome.ok) throw new Error(outcome.message);
     expect(state.sent.length).toBeGreaterThan(0);
     expect(state.signedAt).toEqual(state.sent.map(() => 10));
+  });
+
+  it("signs at index 0 for a wallet imported from a private key, whose derivation path is empty (ADR 0027)", async () => {
+    setup();
+    state.owsPath = "";
+    const outcome = await publishThroughManager(payload(linkOf(a)), a.wallet);
+    if (!outcome.ok) throw new Error(outcome.message);
+    expect(state.sent.length).toBeGreaterThan(0);
+    expect(state.signedAt).toEqual(state.sent.map(() => 0));
   });
 });
 

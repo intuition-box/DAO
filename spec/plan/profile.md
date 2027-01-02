@@ -37,7 +37,7 @@ per delegate, percentage and TRUST per quest).
 ## Rules carried from the ADRs
 
 - Delegations add up when they overlap (a general one and a one-quest one both spend).
-- No expiry by default.
+- Every delegation and relay the app signs ends a year after it is signed (ADR 0205).
 - A delegate deposits only, once per quest per delegation, inside start + 3 days .. end - 1 day,
   on quests the verifier (a quest admin of `VITE_QUEST_ADMINS`) validated by holding shares on
   their schedule triples, as the app already requires to show a quest as scheduled.
@@ -80,5 +80,6 @@ per delegate, percentage and TRUST per quest).
    voice B carries, one relay per delegate at B's shares (carried cap × share). A voice received
    later shows "Pass on to my delegates" in "Voices I carry". A voice given on the DAO is passed on
    for the quests (ADR 0193).
-9. No expiry field in v0.1: revocation is the way out (ADR 0017).
+9. No expiry field: every delegation ends a year after it is signed, and revocation is the way
+   out before then (ADRs 0017, 0205).
 

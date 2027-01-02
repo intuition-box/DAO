@@ -25,6 +25,7 @@ import { PageOf } from "@/dao/page-of";
 import { useAuth } from "@/lib/use-auth";
 import { usePeople } from "@/members/use-people";
 
+import { endDayIfSignedNow } from "./delegation-view";
 import type { useCarriedVoices } from "./use-carried-voices";
 import { forgetFailedPassOns, usePassOn } from "./use-pass-on";
 
@@ -93,7 +94,11 @@ function PassOn({
         ) : (
           ", and the Quest publisher shares them"
         )}
-        . Until then you cast it yourself.
+        . Until then you cast it yourself.{" "}
+        <span className="text-muted">
+          {plan.sign.length === 1 ? "The relay" : "Each relay"} ends on{" "}
+          {endDayIfSignedNow()}, or sooner if the voice it passes on ends first.
+        </span>
       </span>
       {error && <TxError message={error} />}
     </div>

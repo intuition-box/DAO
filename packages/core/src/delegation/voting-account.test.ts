@@ -36,7 +36,7 @@ const CHAIN = 13579;
 const VA: Address = "0x3333333333333333333333333333333333333333";
 /** `deployments/13579.json`'s `deployBlock`: v3's deployment. */
 const ENFORCER_DEPLOYED = 10_620_761n;
-/** The latest block of the mocked chain, where a scan that names no first block starts. */
+/** The mocked chain's latest block: a scan with no first block starts there. */
 const LATEST = 10_638_018n;
 
 describe("deriveVotingAccount", () => {

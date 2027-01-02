@@ -103,7 +103,10 @@ export function useDelegationEnv() {
     () => loadQuestVoteEnforcer(DELEGATION_CHAIN_ID, INTUITION.multivault),
     [],
   );
-  /** Where log scans start: the enforcer's deployment block; null where it is not deployed. */
+  /**
+   * Where the delegation log scans start, the vault's approvals aside
+   * (ADR 0215): the enforcer's deployment block; null where it is not deployed.
+   */
   const scanFrom =
     deployment.kind === "deployed" ? deployment.deployBlock : null;
   /** Where this browser keeps its delegation account key and its signed manager link (ADRs 0032, 0071). */

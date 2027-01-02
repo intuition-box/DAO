@@ -203,6 +203,7 @@ export function resetNet(wallet: Address | undefined) {
     callError: null,
     sent: [],
     pinned: [],
+    block: 1_800_000_000n,
     stored: new Map<string, string>(),
     signers: {},
     managerLinkRows: [],
@@ -735,7 +736,11 @@ export async function publishRelay(
   carrier: PrivateKeyAccount,
   parent: SignedDelegation,
   next: Address,
-  { cap, domainId }: { cap?: bigint; domainId?: Hex } = {},
+  {
+    cap,
+    domainId,
+    expiresAt,
+  }: { cap?: bigint; domainId?: Hex; expiresAt?: bigint } = {},
 ): Promise<SignedDelegation> {
   const from = await onboard(config, carrier);
   const to = await delegateSide(config, next);
@@ -749,6 +754,7 @@ export async function publishRelay(
       delegateLink: to.delegateLink,
       capPerQuest: cap,
       domainId,
+      expiresAt,
     }),
     CHAIN,
   );

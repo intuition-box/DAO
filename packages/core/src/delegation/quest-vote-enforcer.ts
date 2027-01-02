@@ -73,7 +73,10 @@ export const ACCOUNT_PREDICATE_LABELS: Record<keyof AccountPredicates, string> =
   };
 
 export type EnforcerDeployment =
-  /** `deployBlock`: where the delegation log scans start; nothing of ours predates the enforcer. */
+  /**
+   * `deployBlock`: where the delegation log scans start; the vault's approvals
+   * are read from block 0 (ADRs 0198, 0215).
+   */
   | {
       kind: "deployed";
       config: QuestVoteEnforcerConfig;

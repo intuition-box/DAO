@@ -77,6 +77,7 @@ import {
 
 import { DelegateReputation, ReputationChips } from "./delegate-reputation";
 import { DelegateSignal, type SignalView } from "./delegate-signal";
+import { endDayIfSignedNow, endDayOf } from "./delegation-view";
 import { ShareSlider } from "./share-slider";
 import { useDelegateReputation } from "./use-delegate-reputation";
 import { useDelegateSignals } from "./use-delegate-signals";
@@ -158,6 +159,8 @@ type StepContext = {
   costs: { atom: bigint; triple: bigint } | null;
   /** The Quest publisher shares new delegations, at its cost (ADR 0027). */
   publisher: boolean;
+  /** The day a delegation or relay signed now ends, a year later (ADR 0205). */
+  endsOn: string;
 };
 
 /** Every delegation, relay and revocation is signed by this browser's key for the delegation account (step 5). */
@@ -173,7 +176,17 @@ const line = (
   kind: "add" | "withdraw" = "add",
 ) => ({ label, text, kind });
 
-/** The rules a signed delegation or relay carries: QuestVoteEnforcer's terms, and nothing else. */
+/**
+ * When a delegation or relay signed now ends (ADR 0205): a year later, sooner
+ * if revoked, and a relay stops sooner too when the voice it passes on ends.
+ */
+const until = (ctx: StepContext, relay: boolean) =>
+  `${ctx.endsOn}, a year after it is signed, unless you revoke it first${relay ? ", or sooner if the voice it passes on ends first" : ""}`;
+
+/**
+ * The rules a signed delegation or relay carries: QuestVoteEnforcer's terms
+ * and the TimestampEnforcer end (ADR 0205).
+ */
 function rules(s: SaveStep, ctx: StepContext) {
   return [
     line("Quests", s.domainId ? ctx.domainLabel(s.domainId) : <NoValue />),
@@ -194,7 +207,7 @@ function rules(s: SaveStep, ctx: StepContext) {
       "Credited to",
       "your wallet, always: the stakes are yours, you can withdraw or change them any time",
     ),
-    line("Until", "you revoke it"),
+    line("Until", until(ctx, s.kind === "relay")),
   ];
 }
 
@@ -890,11 +903,13 @@ export function MyDelegates({
     plan.kind === "ok"
       ? saveSteps(plan, ownerOf, { publisher: !!publisher, manager: true })
       : [];
+  const endsOn = endDayIfSignedNow();
   const stepCtx: StepContext = {
     nameOf,
     domainLabel,
     costs,
     publisher: !!publisher,
+    endsOn,
   };
   // what the wallet is asked for: only the sharing, when no Quest publisher shares (this browser's key signs and revokes)
   const asked = { transactions: steps.reduce((n, s) => n + s.transactions, 0) };
@@ -1094,9 +1109,18 @@ export function MyDelegates({
                         {r.locked ? "Locked" : "Lock"}
                       </Toggle>
                     )}
-                    {given && !changed(r) && (
-                      <span className="text-xs text-subtle">Signed</span>
-                    )}
+                    {given &&
+                      !changed(r) &&
+                      (given.expiresAt === null ? (
+                        <span className="text-xs text-subtle">Signed</span>
+                      ) : (
+                        <span className="text-xs text-muted">
+                          Signed, until{" "}
+                          <span className="whitespace-nowrap">
+                            {endDayOf(given.expiresAt)}
+                          </span>
+                        </span>
+                      ))}
                     {given && changed(r) && (
                       <span className="text-xs text-warning">
                         Saving revokes and re-signs it
@@ -1245,6 +1269,10 @@ export function MyDelegates({
           {rows.length > 0 && sum !== 100 && ". They must add up to 100 %."}
         </p>
         <p className="max-w-prose text-xs leading-relaxed text-subtle">
+          <span className="text-muted">
+            Each new delegation ends on {endsOn}, a year after it is signed, and
+            you can revoke it at any time.
+          </span>{" "}
           A signed delegation cannot be modified. Saving a changed share or
           quest revokes the old delegation and signs a new one. This browser’s
           key signs and revokes for your delegation account, with no popup;
